@@ -6,8 +6,8 @@
       "measuredMs": 64
     },
     "page.back": {
-      "issue": 730,
-      "measuredMs": 63
+      "issue": 675,
+      "measuredMs": 47
     },
     "page.search": {
       "issue": 675,
@@ -28,18 +28,6 @@
     "playback.previous": {
       "issue": 704,
       "measuredMs": 53
-    },
-    "playback.repeat": {
-      "issue": 730,
-      "measuredMs": 60
-    },
-    "playback.seek": {
-      "issue": 730,
-      "measuredMs": 46
-    },
-    "playback.shuffle": {
-      "issue": 730,
-      "measuredMs": 59
     },
     "player.scrub": {
       "issue": 798,
