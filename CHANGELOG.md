@@ -6,19 +6,24 @@ Wax was called Spotiglass until November 2026. Entries from before the rename us
 
 ### Fixed
 
-- Play/pause now always updates right away, instead of sometimes ignoring a press, and responds about 10 ms sooner.
+- Pressing Space or the play/pause button took close to 50 ms to show the new state, the slower presses went over it, and in one test run one press in 8 never showed at all. The player bar shows the new play or pause state about 10 ms sooner, well under 50 ms. ([#678](https://github.com/isaaclins/wax/issues/678), [#788](https://github.com/isaaclins/wax/pull/788))
+
+### Improved
+
+- When a song was paused, a long title stopped short even when the whole title fit beside the Paused label, and sometimes left a gap before Paused. The title now uses all the room up to the Paused label, and Paused sits right after the last letter of the title. ([#678](https://github.com/isaaclins/wax/issues/678), [#788](https://github.com/isaaclins/wax/pull/788))
 
 ## [0.8.108] - 2026-12-01
 
 ### Fixed
 
-- After shift-clicking a song to select upward, the arrow keys now continue from the song you clicked instead of the bottom of the range.
+- After a ⇧-click upwards, the arrow keys carried on from the bottom of the selection instead of the song you clicked. After clicking song 10 and ⇧-clicking song 5, ⇧↓ selected 5 to 11 and ↓ jumped to 11. The arrow keys now carry on from the song you clicked, the way they do in a standard Mac list. ([#718](https://github.com/isaaclins/wax/issues/718), [#789](https://github.com/isaaclins/wax/pull/789))
 
 ## [0.8.107] - 2026-12-01
 
-### Fixed
+### Behind the scenes
 
-- Small fixes behind the scenes.
+- The latency test's sidebar-click step failed on GitHub's macOS runner in all 8 tries. The narrow runner window hid the sidebar, so the probe clicked a row in the page's own list instead. The step brings the sidebar back with ⌘S before it clicks, and a failed try now reports the window size and which panels are showing. ([#688](https://github.com/isaaclins/wax/issues/688), [#793](https://github.com/isaaclins/wax/pull/793))
+- The sidebar-click step had no CI time in the latency baseline, so CI could not tell when it got slower. The step has a CI baseline time of 129 ms, and the latency docs explain where that number comes from. ([#688](https://github.com/isaaclins/wax/issues/688), [#793](https://github.com/isaaclins/wax/pull/793))
 
 ## [0.8.106] - 2026-12-01
 
