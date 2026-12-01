@@ -629,10 +629,18 @@ final class AppleMusicPlaybackProviderTests: XCTestCase {
                 QueueViewModel.displayError(for: mapped, service: .appleMusic),
                 "\(language): a cancelled request put up a banner")
         }
-        // A real connection failure still reaches the listener, as an Apple Music error.
-        let offline = MusicKitApplicationPlayer.mappedError(URLError(.notConnectedToInternet))
-        XCTAssertEqual((offline as? MusicPlaybackError)?.service, .appleMusic)
-        XCTAssertNotNil(QueueViewModel.displayError(for: offline, service: .appleMusic))
+        // A real connection failure still reaches the listener, as an Apple Music error that
+        // carries the app's own sentence in the app's language, not the system's.
+        let timedOut = MusicKitApplicationPlayer.mappedError(URLError(.timedOut))
+        XCTAssertEqual((timedOut as? MusicPlaybackError)?.service, .appleMusic)
+        XCTAssertEqual(
+            (timedOut as? MusicPlaybackError)?.reason,
+            .network(SpotiglassL10n.string("appleMusic.error.network.message")))
+        XCTAssertEqual(
+            SpotiglassL10n.string("appleMusic.error.network.message"),
+            SpotiglassL10n.string("appleMusic.error.network.message", locale: Locale(identifier: "es")),
+            "the sentence should be in the app's last language, Spanish")
+        XCTAssertNotNil(QueueViewModel.displayError(for: timedOut, service: .appleMusic))
     }
 
     // MARK: - Songs this Mac won't play (#429)
