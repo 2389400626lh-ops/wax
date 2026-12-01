@@ -170,6 +170,8 @@ final class PlayPauseRenderScopeTests: XCTestCase {
     /// press took to show.
     func testPlayPauseKeepsThePlayerBarsViews() async throws {
         let playback = try await hostBrowserPlaying()
+        // Without a volume of its own the bar has no volume control to keep.
+        XCTAssertTrue(playback.supportsPlayerVolume, "the bar shows no volume")
         for state: PlaybackConnectionState in [.paused(Self.nowPlaying("t3")), .playing(Self.nowPlaying("t3"))] {
             let counts = await bodies { playback.setConnectionState(state) }
             XCTAssertNotNil(counts["PlaybackControlsView"], "the bar didn't show \(state)")
