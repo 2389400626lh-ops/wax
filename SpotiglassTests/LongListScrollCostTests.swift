@@ -699,9 +699,13 @@ final class LongListScrollCostTests: XCTestCase {
     /// on the sidebar's open playlist leaves it where it was in this window, so the list takes it
     /// directly; it is a SwiftUI list, so SwiftUI's focus moves with it.
     private func giveSidebarTheKeyboard(_ host: Host) throws {
+        // The list left of the songs, not whichever other list (the queue's) comes first.
+        let songsLeftEdge = host.table.convert(host.table.bounds, to: nil).minX
         let sidebar = try XCTUnwrap(
-            AppKitTestSupport.tables(in: host.window.contentView).first { $0 !== host.table },
-            "the window has no sidebar list")
+            AppKitTestSupport.tables(in: host.window.contentView).first {
+                $0 !== host.table && $0.convert($0.bounds, to: nil).maxX <= songsLeftEdge
+            },
+            "the window has no sidebar list left of the songs")
         XCTAssertTrue(host.window.makeFirstResponder(sidebar), "the sidebar's list didn't take the keyboard")
         AppKitTestSupport.settle()
         XCTAssertTrue(host.window.firstResponder === sidebar, "the keyboard didn't stay in the sidebar")
