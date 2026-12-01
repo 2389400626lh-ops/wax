@@ -185,7 +185,8 @@ does something else worth knowing (a fix next to a cleanup, for example), give e
 - "in_app": for fixed/new/improved, one short plain sentence for the update window inside the app, as what now works
   (e.g. "Apple Music covers on Home are sharp again."). For internal, an empty string.
 
-Write plain, specific, everyday English that describes the app, not the code.
+Write plain, specific, everyday English that describes the app, not the code. Write keyboard shortcuts with their
+symbols, like ⌥⌘Q or ⌘A.
 Never write issue or pull request numbers, never use Markdown, never write "null".
 Output ONLY a JSON object: {{"changes": [ ... ]}}
 
@@ -359,7 +360,8 @@ def sync_github(repo: str, notes_dir: Path, since: tuple[int, ...]) -> int:
         if not notes.exists():
             continue
         want = notes.read_text(encoding="utf-8").strip()
-        if (rel.get("body") or "").strip() == want:
+        # GitHub may hand the body back with CRLF line ends: compare without them.
+        if (rel.get("body") or "").replace("\r\n", "\n").strip() == want:
             continue
         subprocess.check_call(["gh", "release", "edit", tag, "-R", repo, "--notes-file", str(notes)])
         print(f"updated {tag}")

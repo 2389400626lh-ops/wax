@@ -2,7 +2,8 @@
 
 - 0.8.85 was #750, which only changed a test, and still offered every
   installed copy an update that said "Small fixes behind the scenes."
-- 0.8.105 was #780, a formatting-only change, with the same line.
+- 0.8.105 was #780, mostly a formatting change, with the same line; on its
+  own that lint half must not offer an update.
 - 0.8.88 (#705 for #673) said one vague sentence with no link to either.
 - 0.8.1 showed "## Fixed and changed / - null (#392)" in the update window.
 """
@@ -135,7 +136,7 @@ class Render(unittest.TestCase):
         self.assertFalse((self.dir / "plain.txt").exists())
         self.assertNotIn("0.8.200", self.changelog.read_text(encoding="utf-8"))
 
-    def test_0_8_105_a_formatting_only_release_offers_no_update(self):
+    def test_0_8_105_the_lint_half_alone_offers_no_update(self):
         result = self.run_render(facts(PR_780), writer(WRITER_780))
         self.assertEqual(result.returncode, rn.EXIT_NOTHING_TO_OFFER, result.stderr)
 

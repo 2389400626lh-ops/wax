@@ -40,7 +40,7 @@ Wax was called Spotiglass until November 2026. Entries from before the rename us
 
 ### Fixed
 
-- Pressing Command-A in a playlist of 2,000 songs froze Wax for several seconds. Shift-clicking a range of songs was also slow. Select All and shift-click are much faster, and they select the same songs as before. ([#694](https://github.com/isaaclins/wax/issues/694), [#710](https://github.com/isaaclins/wax/pull/710))
+- Pressing ⌘A in a playlist of 2,000 songs froze Wax for several seconds. Shift-clicking a range of songs was also slow. Select All and shift-click are much faster, and they select the same songs as before. ([#694](https://github.com/isaaclins/wax/issues/694), [#710](https://github.com/isaaclins/wax/pull/710))
 - With many songs selected, opening the right-click menu repeated the same work for every selected row. The menu works out its details once per row, so it is much lighter with big selections. ([#694](https://github.com/isaaclins/wax/issues/694), [#710](https://github.com/isaaclins/wax/pull/710))
 
 ## [0.8.103] - 2026-11-26
@@ -53,7 +53,7 @@ Wax was called Spotiglass until November 2026. Entries from before the rename us
 
 ### New
 
-- Spotify had no infinity button, so the queue could not keep adding similar songs on its own. Apple Music had this, but Spotify did not. Autoplay now works on Spotify too. It picks songs from the artists in your queue and from artists who share your playlists, and the queue panel says what it is using. ([#617](https://github.com/isaaclins/wax/issues/617), [#769](https://github.com/isaaclins/wax/pull/769))
+- In Spotify mode there was no infinity button, so the queue could not keep adding similar songs on its own the way it does with Apple Music. Autoplay now works on Spotify too. It picks songs from the artists in your queue and from artists who share your playlists, and the queue panel says what it is using. ([#617](https://github.com/isaaclins/wax/issues/617), [#769](https://github.com/isaaclins/wax/pull/769))
 
 ## [0.8.101] - 2026-11-26
 
@@ -173,7 +173,7 @@ Wax was called Spotiglass until November 2026. Entries from before the rename us
 
 ### Fixed
 
-- Opening and closing the queue with Option-Command-Q, or the toolbar button, was slow. Every press redrew the whole window, including the sidebar, the song list and the player bar, even though only the queue and the page width change. Closing the queue takes under 50 ms and opening it is faster, though still a little over that. ([#673](https://github.com/isaaclins/wax/issues/673), [#705](https://github.com/isaaclins/wax/pull/705))
+- Opening and closing the queue with ⌥⌘Q, or the toolbar button, was slow. Every press redrew the whole window, including the sidebar, the song list and the player bar, even though only the queue and the page width change. Closing the queue now takes under 50 ms. Opening it is faster too, though still a little over 50 ms. ([#673](https://github.com/isaaclins/wax/issues/673), [#705](https://github.com/isaaclins/wax/pull/705))
 
 ## [0.8.87] - 2026-11-26
 
