@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.109] - 2026-12-02
+
+### Fixed
+
+- Play/pause now always updates right away, instead of sometimes ignoring a press, and responds about 10 ms sooner.
+
 ## [0.8.108] - 2026-12-01
 
 ### Fixed
