@@ -99,6 +99,9 @@ struct PlaybackTransportArrangementLayout: Layout {
         var frames: [CGFloat?: Frames] = [:]
     }
 
+    /// How many widths the cache keeps before it starts over.
+    static let cachedWidthLimit = 8
+
     func makeCache(subviews: Subviews) -> Cache { Cache() }
 
     /// SwiftUI calls this when a part changed (a new song, the play state, a resize of a part):
@@ -150,6 +153,9 @@ struct PlaybackTransportArrangementLayout: Layout {
     private func frames(forWidth proposedWidth: CGFloat?, subviews: Subviews, cache: inout Cache) -> Frames {
         if let frames = cache.frames[proposedWidth] { return frames }
         let frames = frames(forWidth: proposedWidth, subviews: subviews)
+        // One update asks about a handful of widths. A window dragged wider while nothing in the
+        // bar changes would add one per step, so start over past that.
+        if cache.frames.count >= Self.cachedWidthLimit { cache.frames.removeAll(keepingCapacity: true) }
         cache.frames[proposedWidth] = frames
         return frames
     }
