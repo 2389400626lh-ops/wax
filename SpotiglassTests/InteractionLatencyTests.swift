@@ -152,4 +152,48 @@ final class InteractionLatencyTests: XCTestCase {
         }
         XCTAssertNil(InteractionLatencyProbe.keyCode(typing: "\u{2603}"), "no key types a snowman")
     }
+
+    /// The probe clicks Play or Pause in the player bar only (#680). A Home card or a song row
+    /// with a Play button found first in the window would otherwise take the click, and
+    /// `playback.toggle.click` would time out instead of timing play/pause.
+    @MainActor
+    func testPlayPauseIsLookedUpInThePlayerBarOnly() throws {
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 800, height: 600),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        let content = NSView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
+        window.contentView = content
+        // A Home card first in the window, with the same label.
+        let page = NSView(frame: NSRect(x: 0, y: 120, width: 800, height: 480))
+        let cardPlay = NSButton(frame: NSRect(x: 40, y: 300, width: 44, height: 44))
+        cardPlay.setAccessibilityLabel("Play")
+        page.addSubview(cardPlay)
+        content.addSubview(page)
+        // The bar along the bottom, its button inside a group as in the app.
+        let bar = NSView(frame: NSRect(x: 0, y: 0, width: 800, height: 114))
+        let controls = NSView(frame: bar.bounds)
+        let barPlay = NSButton(frame: NSRect(x: 380, y: 60, width: 28, height: 28))
+        barPlay.setAccessibilityLabel("Play")
+        controls.addSubview(barPlay)
+        controls.addSubview(ScrubberTrackCanvasView(frame: NSRect(x: 200, y: 20, width: 400, height: 18)))
+        bar.addSubview(controls)
+        content.addSubview(bar)
+
+        // Where the probe clicks: the middle of the frame it found.
+        func clicks(_ frame: NSRect?, _ button: NSButton) -> Bool {
+            guard let frame else { return false }
+            return window.convertToScreen(button.convert(button.bounds, to: nil)).contains(
+                NSPoint(x: frame.midX, y: frame.midY))
+        }
+        XCTAssertTrue(InteractionLatencyProbe.playerBar(in: content) === bar)
+        let frame = try XCTUnwrap(InteractionLatencyProbe.playerBarFrame(in: window, labelledAnyOf: ["Pause", "Play"]))
+        XCTAssertTrue(clicks(frame, barPlay))
+        // Searched in the whole window, the card comes first.
+        XCTAssertTrue(
+            clicks(InteractionLatencyProbe.accessibilityFrames(under: content, labelledAnyOf: ["Play"]).first, cardPlay)
+        )
+    }
 }

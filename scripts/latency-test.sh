@@ -19,7 +19,7 @@ cd "$(dirname "$0")/.."
 OUT="$PWD/build/latency"
 REPORT="$OUT/report.json"
 mkdir -p "$OUT"
-rm -f "$REPORT"
+rm -f "$REPORT" "$REPORT.progress"
 
 start_args=()
 mode=mac
@@ -39,11 +39,6 @@ WAX_LATENCY_PROBE="$REPORT" scripts/screenshots.sh start --release --long-playli
 
 pid="$(pgrep -f "$PWD/build/screenshot-mode/Wax.app/Contents/MacOS/Wax" | head -1 || true)"
 echo "==> measuring (the app quits by itself when it's done)"
-for _ in $(seq 1 600); do
-    [ -f "$REPORT" ] && break
-    [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null && break
-    sleep 1
-done
-[ -f "$REPORT" ] || { echo "latency: the app wrote no report" >&2; exit 1; }
+scripts/latency-wait.sh "$REPORT" "$pid"
 
 python3 scripts/latency_gate.py "$REPORT" scripts/latency-baseline.json "$mode"

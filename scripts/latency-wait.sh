@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Waits for the latency probe's report (#680), as scripts/latency-test.sh runs it:
+#
+#   scripts/latency-wait.sh <report.json> <app pid>
+#
+# The app writes the id of each step it starts into <report.json>.progress. There's no limit for
+# the whole run, which grows with every step added: it waits as long as each step starts within
+# LATENCY_STEP_LIMIT seconds (default 300) of the last one, launching and loading the library
+# counting as the first. A step is 8 tries of at most a 10 s setup, a 3 s timeout and a few
+# seconds of putting the app back, about 3 minutes at worst. Fails with the step that got stuck,
+# or when the app quit without a report.
+set -euo pipefail
+
+report="${1:?report path}"
+pid="${2:-}"
+limit="${LATENCY_STEP_LIMIT:-300}"
+progress="$report.progress"
+
+step="" since=0
+while [ ! -f "$report" ]; do
+    current="$(cat "$progress" 2>/dev/null || true)"
+    [ "$current" = "$step" ] || since=0
+    step="$current"
+    [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null && break
+    if [ "$since" -ge "$limit" ]; then
+        echo "latency: ${step:-the launch} took over $limit s, stopping" >&2
+        exit 1
+    fi
+    sleep 1
+    since=$((since + 1))
+done
+[ -f "$report" ] || { echo "latency: the app quit during ${step:-the launch} and wrote no report" >&2; exit 1; }

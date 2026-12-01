@@ -559,7 +559,8 @@ struct RootView: View {
                 sceneRegistry?.register(sceneHost)
                 wireSceneCallbacks()
                 // Only in screenshot mode with scripts/latency-test.sh asking for it (#656).
-                InteractionLatencyProbe.startIfRequested(scene: sceneHost, playbackHosts: playbackHosts)
+                InteractionLatencyProbe.startIfRequested(
+                    scene: sceneHost, playbackHosts: playbackHosts, pinnedStore: pinnedStore)
             }
             .onDisappear {
                 if let sceneRegistry {

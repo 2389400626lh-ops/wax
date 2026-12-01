@@ -1,6 +1,10 @@
 {
-  "_comment": "known: interactions over 50 ms on a Mac today, each with the issue that fixes it (#656) and its checked time when it was listed (measuredMs, null: never showed within 3 s); remove an entry when its fix lands. ci: every interaction's median on GitHub's macOS runner, which is 2-4 times slower than a Mac (null: never shows there); set it from the CI job's report when a change makes one faster, with room for the runner's swings (docs/latency.md). The rules are in scripts/latency_gate.py and docs/latency.md.",
+  "_comment": "known: interactions over 50 ms on a Mac today, each with the issue that fixes it (#656) and its checked time when it was listed (measuredMs, null: never showed within 3 s); remove an entry when its fix lands. ci: every interaction's median on GitHub's macOS runner, which is 2-4 times slower than a Mac (null: never shows there, or not timed there yet: interactions added since the last CI run, #680); set it from the CI job's report when a change makes one faster, with room for the runner's swings (docs/latency.md). The rules are in scripts/latency_gate.py and docs/latency.md.",
   "known": {
+    "page.artistFromSong": {
+      "issue": 798,
+      "measuredMs": 64
+    },
     "page.back": {
       "issue": 730,
       "measuredMs": 63
@@ -12,6 +16,14 @@
     "page.sidebarClick": {
       "issue": 675,
       "measuredMs": 54
+    },
+    "palette.pick": {
+      "issue": 799,
+      "measuredMs": 60
+    },
+    "palette.pin": {
+      "issue": 797,
+      "measuredMs": 79
     },
     "playback.previous": {
       "issue": 704,
@@ -29,9 +41,25 @@
       "issue": 730,
       "measuredMs": 59
     },
+    "player.scrub": {
+      "issue": 798,
+      "measuredMs": 61
+    },
+    "player.volume": {
+      "issue": 798,
+      "measuredMs": 62
+    },
     "queue.toggle": {
       "issue": 673,
       "measuredMs": 61
+    },
+    "settings.colorScheme": {
+      "issue": 796,
+      "measuredMs": 178
+    },
+    "settings.language": {
+      "issue": 796,
+      "measuredMs": 177
     },
     "settings.open": {
       "issue": 676,
@@ -57,6 +85,18 @@
     "page.sidebarClick": 129,
     "list.scroll": 37,
     "settings.open": 47,
-    "playback.toggle.longList": 60
+    "playback.toggle.longList": 60,
+    "menu.song": null,
+    "menu.playlist": null,
+    "menu.album": null,
+    "player.scrub": null,
+    "player.volume": null,
+    "page.artistFromSong": null,
+    "queue.playNow": null,
+    "switcher.open": null,
+    "palette.pick": null,
+    "palette.pin": null,
+    "settings.colorScheme": null,
+    "settings.language": null
   }
 }
