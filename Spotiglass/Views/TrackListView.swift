@@ -442,7 +442,8 @@ struct TrackListSelectionShortcuts: NSViewRepresentable {
         /// still those of the last click it got, so it would go on from there. Once a click
         /// reaches the table again, the arrow keys are the table's again.
         private func arrow(down: Bool, extending: Bool, in table: NSTableView) -> Bool {
-            guard let shortcuts, let rowsAbove = shortcuts.rowsAboveTracks,
+            // Most arrow presses are the table's: they don't pay for looking up every song.
+            guard shiftClick.leadID != nil, let shortcuts, let rowsAbove = shortcuts.rowsAboveTracks,
                 let moved = shiftClick.arrow(
                     down: down, extending: extending,
                     positions: TrackListSelectionShortcuts.positions(of: shortcuts.tracks), tracks: shortcuts.tracks
@@ -564,6 +565,9 @@ struct TrackListShiftClick: Equatable {
     private(set) var leadID: String?
     /// The selection last set here, to tell it from a change made elsewhere.
     private var selectionSetHere: Set<String>?
+    /// Where shift-arrow extends from right after ⌘A: the first song, as with the table's own ⌘A,
+    /// though a shift-click still extends from the song last clicked.
+    private var arrowAnchorID: String?
 
     /// A click without shift on `id` (plain, ⌘ or ⌘-shift), which the table makes: the selection
     /// it leaves, worked out ahead, is what the next shift-clicks keep.
@@ -575,10 +579,12 @@ struct TrackListShiftClick: Equatable {
     }
 
     /// ⌘A: a shift-click after it selects the range alone, as the table's does. The arrow keys
-    /// go on from the last song, as the table's do after its own ⌘A.
+    /// go on from the last song and shift-arrow extends from the first, as the table's do after
+    /// its own ⌘A.
     mutating func selectedAll(tracks: [TrackRowViewModel]) {
         base = []
         leadID = tracks.last?.id
+        arrowAnchorID = tracks.first?.id
         selectionSetHere = Set(tracks.map(\.id))
     }
 
@@ -621,7 +627,7 @@ struct TrackListShiftClick: Equatable {
             base = [id]
             return (setHere([id], lead: id), index)
         }
-        let from = anchorID.flatMap { positions[$0] } != nil ? anchorID : leadID
+        let from = [arrowAnchorID, anchorID].compactMap { $0 }.first { positions[$0] != nil } ?? leadID
         anchorID = from
         return (
             setHere(
@@ -634,12 +640,14 @@ struct TrackListShiftClick: Equatable {
 
     private mutating func setHere(_ selection: Set<String>, lead: String) -> Set<String> {
         leadID = lead
+        arrowAnchorID = nil
         selectionSetHere = selection
         return selection
     }
 
     private mutating func handBackToTable() {
         leadID = nil
+        arrowAnchorID = nil
         selectionSetHere = nil
     }
 }

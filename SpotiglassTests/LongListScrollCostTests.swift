@@ -191,8 +191,11 @@ final class LongListScrollCostTests: XCTestCase {
             XCTAssertEqual(browser.selectedDetailTrackIDs, Set((start...(start + 27)).map { "t\($0)" } + [picked]))
             // A shift-click upwards, then the arrow keys: they go on from the clicked song, as a
             // plain table's do, not from the bottom of the range (#718).
-            let bottom = start + 27
+            // Below the range: a posted click on a song already selected among others doesn't
+            // reach the table as a click that selects it alone.
+            let bottom = start + 28
             click(host, row: bottom)
+            XCTAssertTrue(clicksReachTheWindow, "the click the arrow keys start from didn't reach the window")
             click(host, row: bottom - 7, modifiers: .shift)
             XCTAssertEqual(browser.selectedDetailTrackIDs, Set(((bottom - 7)...bottom).map { "t\($0)" }))
             measure("shift-down") { press(host, arrow: .down, modifiers: .shift) }
@@ -213,15 +216,13 @@ final class LongListScrollCostTests: XCTestCase {
             XCTAssertEqual(browser.selectedDetailTrackIDs, ["t\(bottom - 6)"])
             // Held down, the key repeats faster than the page hands each selection back: every
             // repeat still goes on from the song the one before moved to.
-            click(host, row: bottom)
-            click(host, row: bottom - 7, modifiers: .shift)
             press(host, arrow: .down, modifiers: .shift, repeats: 4)
             XCTAssertEqual(
-                browser.selectedDetailTrackIDs, Set(((bottom - 3)...bottom).map { "t\($0)" }),
+                browser.selectedDetailTrackIDs, Set(((bottom - 6)...(bottom - 2)).map { "t\($0)" }),
                 "a held shift-down went back to the table's arrow keys")
             press(host, arrow: .down, repeats: 4)
             XCTAssertEqual(
-                browser.selectedDetailTrackIDs, ["t\(bottom + 1)"], "a held down went back to the table's arrow keys")
+                browser.selectedDetailTrackIDs, ["t\(bottom + 2)"], "a held down went back to the table's arrow keys")
             let back = host.scrollView.contentView.bounds.origin.y
             scrollTo(host, y: back - (table.rect(ofRow: start + 29).minY - table.rect(ofRow: start + 1).minY))
         }
@@ -457,13 +458,30 @@ final class LongListScrollCostTests: XCTestCase {
         press(down: false, shift: true)
         XCTAssertEqual(selection, ids(0...1))
 
-        // After ⌘A they go on from the last song, as the table's do after its own ⌘A.
+        // After ⌘A they go on from the last song and shift-arrow extends from the first, as a
+        // plain table's do after its own ⌘A: click 4, ⌘A, shift-up selects 0 to 18 there.
+        func selectAll() {
+            selection = Set(tracks.map(\.id))
+            state.selectedAll(tracks: tracks)
+            state.selectionChanged(to: selection)
+        }
         click(4)
-        selection = Set(tracks.map(\.id))
-        state.selectedAll(tracks: tracks)
-        state.selectionChanged(to: selection)
+        selectAll()
         press(down: false, shift: true)
-        XCTAssertEqual(selection, ids(4...18))
+        XCTAssertEqual(selection, ids(0...18), "shift-up after ⌘A didn't extend from the first song")
+        press(down: false, shift: true)
+        XCTAssertEqual(selection, ids(0...17))
+        click(4)
+        selectAll()
+        press(down: false)
+        XCTAssertEqual(selection, ["t18"])
+        // A shift-click after ⌘A still extends from the song last clicked, and shift-down then
+        // from there too: 4 to 9 in a plain table.
+        click(4)
+        selectAll()
+        shiftClick(8)
+        press(down: true, shift: true)
+        XCTAssertEqual(selection, ids(4...9))
 
         // A change made elsewhere (a song removed from the list) gives the keys back to the table.
         click(10)
