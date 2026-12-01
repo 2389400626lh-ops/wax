@@ -1,5 +1,6 @@
 import AppKit
 import XCTest
+
 @testable import Spotiglass
 
 /// ⌥⌘S, ⌥⌘R and ⌘[ run their menu items from the key monitor instead of waiting for the menu

@@ -24,8 +24,9 @@ enum MenuOnlyShortcuts {
     static func perform(_ event: NSEvent, in menu: NSMenu? = NSApp.mainMenu, titles: Set<String>? = nil) -> Bool {
         // All three carry ⌘: every other key (Space, typing) is past here at once.
         guard event.type == .keyDown, event.modifierFlags.contains(.command), let menu,
-              let item = item(for: event, in: menu, titles: titles ?? Self.titles),
-              let owner = item.menu else { return false }
+            let item = item(for: event, in: menu, titles: titles ?? Self.titles),
+            let owner = item.menu
+        else { return false }
         owner.performActionForItem(at: owner.index(of: item))
         return true
     }

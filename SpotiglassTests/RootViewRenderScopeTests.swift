@@ -1,6 +1,7 @@
 import Combine
 import SwiftUI
 import XCTest
+
 @testable import Spotiglass
 
 /// What the menu bar shows (shuffle's checkmark, repeat, whether Back is enabled) is mirrored on

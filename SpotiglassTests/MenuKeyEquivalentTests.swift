@@ -151,7 +151,8 @@ final class MenuKeyEquivalentTests: XCTestCase {
         AppKitTestSupport.activateAppIfNeeded()
         XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { NSApp.mainMenu != nil }))
         let menu = try XCTUnwrap(NSApp.mainMenu)
-        let keyedTitles = Set(menuKeyEquivalentItems(in: menu).compactMap { $0.path.components(separatedBy: " > ").last })
+        let keyedTitles = Set(
+            menuKeyEquivalentItems(in: menu).compactMap { $0.path.components(separatedBy: " > ").last })
         for title in MenuOnlyShortcuts.titles {
             XCTAssertTrue(keyedTitles.contains(title), "no menu item with a shortcut is titled \"\(title)\"")
         }
@@ -176,9 +177,10 @@ final class MenuKeyEquivalentTests: XCTestCase {
                 InteractionLatencyProbe.keyCode(typing: item.keyEquivalent),
                 "no key on this Mac's layout types \"\(item.keyEquivalent)\", the key \(title) shows"
             )
-            let event = try XCTUnwrap(InteractionLatencyProbe.keyEvent(
-                code: code, item.keyEquivalentModifierMask, arrow: false, keyDown: true
-            ))
+            let event = try XCTUnwrap(
+                InteractionLatencyProbe.keyEvent(
+                    code: code, item.keyEquivalentModifierMask, arrow: false, keyDown: true
+                ))
             XCTAssertTrue(MenuOnlyShortcuts.matches(event, item), "\(title)'s key doesn't reach the key monitor")
         }
     }

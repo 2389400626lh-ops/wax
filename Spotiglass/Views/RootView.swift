@@ -371,7 +371,8 @@ struct RootView: View {
         commandPaletteManager: CommandPaletteManager,
         playbackHost: SpotiglassPlaybackHost
     ) {
-        _sceneHostOwner = StateObject(wrappedValue: SceneHostOwner(SpotiglassSceneHost(commandPaletteManager: commandPaletteManager)))
+        _sceneHostOwner = StateObject(
+            wrappedValue: SceneHostOwner(SpotiglassSceneHost(commandPaletteManager: commandPaletteManager)))
         sceneRegistry = nil
         playbackHosts = Self.hosts(spotify: playbackHost)
         _serviceStore = ObservedObject(
@@ -394,9 +395,11 @@ struct RootView: View {
         }
     ) {
         _sceneHostOwner = StateObject(
-            wrappedValue: SceneHostOwner(SpotiglassSceneHost(
-                commandPaletteManager: CommandPaletteManager(keymapStore: keymapStore, recentSearches: recentSearches)
-            ))
+            wrappedValue: SceneHostOwner(
+                SpotiglassSceneHost(
+                    commandPaletteManager: CommandPaletteManager(
+                        keymapStore: keymapStore, recentSearches: recentSearches)
+                ))
         )
         self.sceneRegistry = sceneRegistry
         self.playbackHosts = playbackHosts
