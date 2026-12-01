@@ -613,6 +613,28 @@ final class AppleMusicPlaybackProviderTests: XCTestCase {
         XCTAssertFalse(displayError.message.contains("Spotify"))
     }
 
+    /// A cancelled MusicKit request (a newer queue edit replaced it) must not put up a banner.
+    /// The queue's banner skips a cancelled request by its type, or, for a network failure, by
+    /// the English word "cancelled" in its sentence, so with the app in German the sentence alone
+    /// would not be enough (#365).
+    func testACancelledMusicKitRequestStaysQuietInEveryLanguage() throws {
+        let store = try ViewTestHost.makeSettingsStore()
+        SpotiglassL10n.settingsStore = store
+        defer { SpotiglassL10n.settingsStore = nil }
+        for language in [AppLanguage.english, .german, .spanish] {
+            try store.mutate { $0.appearance.language = language }
+            let mapped = MusicKitApplicationPlayer.mappedError(URLError(.cancelled))
+            XCTAssertTrue(mapped is CancellationError, "\(language): \(mapped)")
+            XCTAssertNil(
+                QueueViewModel.displayError(for: mapped, service: .appleMusic),
+                "\(language): a cancelled request put up a banner")
+        }
+        // A real connection failure still reaches the listener, as an Apple Music error.
+        let offline = MusicKitApplicationPlayer.mappedError(URLError(.notConnectedToInternet))
+        XCTAssertEqual((offline as? MusicPlaybackError)?.service, .appleMusic)
+        XCTAssertNotNil(QueueViewModel.displayError(for: offline, service: .appleMusic))
+    }
+
     // MARK: - Songs this Mac won't play (#429)
 
     /// The first songs of "Your top tracks" as they came from MusicKit when #429 was reported.

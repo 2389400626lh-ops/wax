@@ -868,7 +868,7 @@ final class MusicKitApplicationPlayer: AppleMusicPlayerControlling {
     }
 
     /// A MusicKit failure as the ``MusicPlaybackError`` (or cancellation) the provider passes on.
-    private static func mappedError(_ error: Error) -> Error {
+    static func mappedError(_ error: Error) -> Error {
         switch error {
         case let error as MusicPlaybackError:
             return error
@@ -882,6 +882,10 @@ final class MusicKitApplicationPlayer: AppleMusicPlayerControlling {
             default:
                 return MusicPlaybackError(service: .appleMusic, reason: .failed, detail: String(describing: error))
             }
+        case let error as URLError where error.code == .cancelled:
+            // A cancelled request is a cancellation, whatever language the app speaks: callers
+            // stay quiet about it by its type, not by reading its sentence.
+            return CancellationError()
         case let error as URLError:
             return MusicPlaybackError(
                 service: .appleMusic,
