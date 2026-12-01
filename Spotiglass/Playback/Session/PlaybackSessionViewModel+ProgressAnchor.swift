@@ -43,8 +43,7 @@ extension PlaybackSessionViewModel {
     /// long the main thread took to get to it in a test, only on the time the clock says passed.
     var currentPositionMilliseconds: Int? {
         guard let anchor = progressAnchor, let anchoredAt = progressAnchoredAt else { return nil }
-        let elapsed = clock.now - anchoredAt
-        let seconds = Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18
+        let seconds = (clock.now - anchoredAt) / .seconds(1)
         return anchor.interpolatedPositionMs(at: anchor.anchorDate.addingTimeInterval(seconds))
     }
 

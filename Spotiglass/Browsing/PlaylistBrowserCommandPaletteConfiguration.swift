@@ -131,8 +131,9 @@ enum PlaylistBrowserCommandPaletteConfiguration {
             await browser?.navigateBack()
         }
         manager.seekBy = { [weak session = dependencies.playbackViewModel] delta in
-            guard let playback = session?.audiblePlayer, let anchor = playback.progressAnchor else { return }
-            let current = anchor.interpolatedPositionMs(at: Date())
+            guard let playback = session?.audiblePlayer, let anchor = playback.progressAnchor,
+                let current = playback.currentPositionMilliseconds
+            else { return }
             let target = min(max(current + delta, 0), anchor.durationMilliseconds)
             await playback.seek(to: target)
         }
