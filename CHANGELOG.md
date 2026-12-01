@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.104] - 2026-12-01
+
+### Fixed
+
+- Pressing ⌘A or shift-clicking in a long playlist no longer slows the app down.
+
 ## [0.8.103] - 2026-11-26
 
 ### Fixed
