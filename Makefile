@@ -205,6 +205,12 @@ test: audit-eq-permission audit-error-handling test-make-targets
 # Times the long-list tests (#655) in an optimized build, where they mean what someone using
 # the app sees, and fails on any frame or click over 50 ms. `make test` runs the same tests in
 # Debug and checks only what made the list slow, not the times.
+#
+# `make test-speed SPEED_ACTION=build-for-testing` only builds the Release test bundle. CI does
+# that on every push to main: a Release test bundle can fail to link while `make test` (Debug)
+# is fine, and nothing else builds one (#782).
+SPEED_ACTION ?= test
+SPEED_ONLY_TESTING := $(if $(filter test,$(SPEED_ACTION)),-only-testing:SpotiglassTests/LongListScrollCostTests)
 test-speed:
 	xcodebuild \
 		-project $(PROJECT) \
@@ -217,8 +223,8 @@ test-speed:
 		SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG \
 		$(CODE_SIGN_FLAGS) \
 		$(XCODE_EXTRA) \
-		-only-testing:SpotiglassTests/LongListScrollCostTests \
-		test
+		$(SPEED_ONLY_TESTING) \
+		$(SPEED_ACTION)
 
 coverage:
 	./scripts/coverage.sh

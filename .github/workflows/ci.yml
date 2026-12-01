@@ -286,6 +286,12 @@ jobs:
       - name: Time every interaction
         run: ./scripts/latency-test.sh --ci
 
+      - name: Build the Release test bundle
+        # `make test-speed` measures the long-list times in this bundle. It can fail to link
+        # while the Debug one the unit tests use is fine (#782), so it's built here too.
+        if: ${{ !cancelled() }}
+        run: make test-speed SPEED_ACTION=build-for-testing UNSIGNED=1
+
       - name: Upload the report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
