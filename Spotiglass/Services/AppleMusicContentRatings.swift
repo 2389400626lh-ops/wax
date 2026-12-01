@@ -27,8 +27,9 @@ import MusicKit
 final class AppleMusicContentRatings: @unchecked Sendable {
     static let shared = AppleMusicContentRatings()
 
-    /// Posted (on any thread) after a lookup found release covers, so covers drawn before it
-    /// answered can swap in the catalog cover (#737, ``AppleMusicArtworkRegistry/registerLaterCover(for:_:)``).
+    /// Posted (on any thread) after a lookup found release covers, or a library read gave rows a
+    /// release whose cover was already known (#745), so covers drawn before then can swap in the
+    /// catalog cover (#737, ``AppleMusicArtworkRegistry/registerLaterCover(for:_:)``).
     static let catalogCoversArrived = Notification.Name("AppleMusicContentRatings.catalogCoversArrived")
 
     /// The catalog's answer for these catalog song IDs.
@@ -58,7 +59,7 @@ final class AppleMusicContentRatings: @unchecked Sendable {
     }
 
     /// What the library says about a persistent ID.
-    private enum LibrarySong {
+    private enum LibrarySong: Equatable {
         /// The library song names this catalog release.
         case release(String)
         /// The library song names none (an upload).
@@ -298,7 +299,7 @@ final class AppleMusicContentRatings: @unchecked Sendable {
             }
             return foundCovers
         }
-        if foundCovers { NotificationCenter.default.post(name: Self.catalogCoversArrived, object: self) }
+        if foundCovers { postCoversArrived() }
     }
 
     /// The releases of `persistentIDs` after a library read; those it didn't list are noted, so
@@ -329,10 +330,11 @@ final class AppleMusicContentRatings: @unchecked Sendable {
                 let catalogID = Self.identifiers(of: song.playParameters).catalogID,
                 catalogID != songID, MusicKitLibraryLookup.isCatalogID(catalogID)
             else { return known }
-            lock.withLock {
+            let gaveCover = lock.withLock {
                 releasesBySongID.setValue(.catalog(catalogID), forKey: songID)
-                learn(.release(catalogID), persistentID: persistentID)
+                return learn(.release(catalogID), persistentID: persistentID)
             }
+            if gaveCover { postCoversArrived() }
             return .catalog(catalogID)
         }
         let isLibraryRow = MusicKitLibraryLookup.isPersistentID(songID)
@@ -353,24 +355,36 @@ final class AppleMusicContentRatings: @unchecked Sendable {
             } else {
                 .none
             }
-        lock.withLock {
+        let gaveCover = lock.withLock { () -> Bool in
             releasesBySongID.setValue(release, forKey: songID)
             // A library song tells what its playlist and album rows name. Only the release it
             // names: that it names none is only concluded by a library read, as a form with
             // fewer IDs would otherwise make its rows read as clean.
-            if let catalogID, let persistentID = ids.persistentID, persistentID != songID {
-                learn(.release(catalogID), persistentID: persistentID)
-            }
+            guard let catalogID, let persistentID = ids.persistentID, persistentID != songID else { return false }
+            return learn(.release(catalogID), persistentID: persistentID)
         }
+        if gaveCover { postCoversArrived() }
         return release
     }
 
     /// Records what the library says about a persistent ID (call with the lock held). A read
     /// that names no release doesn't undo one another read found: some reads carry fewer IDs,
     /// and taking the song for an upload would make it read as clean.
-    private func learn(_ song: LibrarySong, persistentID: String) {
-        if case .noRelease = song, case .release? = librarySongsByPersistentID.value(forKey: persistentID) { return }
+    ///
+    /// `true` when it gave the persistent ID a new release whose cover is already known: no
+    /// lookup will run for it, so its rows on screen only hear of the cover from the caller (#745).
+    @discardableResult
+    private func learn(_ song: LibrarySong, persistentID: String) -> Bool {
+        let known = librarySongsByPersistentID.value(forKey: persistentID)
+        if case .noRelease = song, case .release? = known { return false }
         librarySongsByPersistentID.setValue(song, forKey: persistentID)
+        guard case .release(let catalogID) = song, known != song else { return false }
+        return artworkByCatalogID.value(forKey: catalogID) != nil
+    }
+
+    /// Tells covers drawn before their catalog cover was known to ask again.
+    private func postCoversArrived() {
+        NotificationCenter.default.post(name: Self.catalogCoversArrived, object: self)
     }
 
     // MARK: - Reading the library
@@ -402,11 +416,12 @@ final class AppleMusicContentRatings: @unchecked Sendable {
                 let catalogID = ids.catalogID.flatMap { MusicKitLibraryLookup.isCatalogID($0) ? $0 : nil }
                 learned.append((persistentID, catalogID.map(LibrarySong.release) ?? .noRelease))
             }
-            lock.withLock {
-                for (persistentID, song) in learned {
-                    learn(song, persistentID: persistentID)
-                }
+            // A release looked up before (from Liked Songs, say) starts no lookup, so nothing
+            // else tells this page's rows on screen that their catalog cover is known (#745).
+            let gaveCovers = lock.withLock {
+                learned.reduce(false) { gave, entry in learn(entry.song, persistentID: entry.persistentID) || gave }
             }
+            if gaveCovers { postCoversArrived() }
             offset += songs.count
             if songs.count < libraryPageSize { break }
         }
