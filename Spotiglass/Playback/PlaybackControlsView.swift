@@ -421,8 +421,9 @@ struct PlaybackTransportVolumeSlot<Full: View, Compact: View>: View {
 
 /// The player bar's title with Paused after it (#496, #678): the title at the
 /// width its text needs and Paused right after it, once the whole title fits
-/// beside it; a long title cut to `titleMinimumBesideBadge` beside it when
-/// that fits; otherwise the title alone with all the room. Its subviews are
+/// beside it; a long title cut to the room beside it, once that room is at
+/// least `titleMinimumBesideBadge`; otherwise the title alone with all the
+/// room. Its subviews are
 /// the title and the badge, and the badge is offered no width when it doesn't
 /// show. Both stay in place playing or paused, so play/pause only moves them.
 struct PlaybackTitleRowLayout: Layout {
@@ -487,10 +488,11 @@ struct PlaybackTitleRowLayout: Layout {
         }
         let title = subviews[0]
         let badge = subviews[1]
-        func titleArrangement(_ offer: CGFloat?, minimum: CGFloat = 0) -> (CGSize, CGFloat) {
-            let proposal = ProposedViewSize(width: offer, height: nil)
-            var size = title.sizeThatFits(proposal)
-            size.width = max(size.width, minimum)
+        // The title is as wide as its text, cut or whole, so Paused follows its last letter.
+        // Widened to `titleMinimumBesideBadge`, a title cut a little shorter than that left a
+        // gap before Paused.
+        func titleArrangement(_ offer: CGFloat?) -> (CGSize, CGFloat) {
+            let size = title.sizeThatFits(ProposedViewSize(width: offer, height: nil))
             return (size, title.dimensions(in: ProposedViewSize(size))[.firstTextBaseline])
         }
         if showsBadge {
@@ -506,8 +508,7 @@ struct PlaybackTitleRowLayout: Layout {
                 default: .none
                 }
             if let titleOffer {
-                let (size, baseline) = titleArrangement(
-                    titleOffer, minimum: titleOffer == nil ? 0 : titleMinimumBesideBadge)
+                let (size, baseline) = titleArrangement(titleOffer)
                 return Arrangement(
                     titleSize: size,
                     titleBaseline: baseline,
