@@ -66,8 +66,8 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 
 | Interaction | What you do | Median | Checked | Issue |
 |---|---|---|---|---|
-| `playback.toggle.key` | Space pauses or resumes | 40-48 → 31-34 | 43-50 → 32-36 | #678 |
-| `playback.toggle.click` | Click the play/pause button | 39-47 → 31-35 | 41-47 → 35-38 | #678 |
+| `playback.toggle.key` | Space pauses or resumes | 40-48 → 31-34 | 43-50 → 32-36 | #678, #726§ |
+| `playback.toggle.click` | Click the play/pause button | 39-47 → 31-35 | 41-47 → 35-38 | #678, #726§ |
 | `playback.next` | ⇧⌘→ skips to the next song | 37 | 39 | fixed in #687 (was never) |
 | `playback.previous` | ⇧⌘← goes back a song | 38 | 39-53 | #704 (was never; shows at once since #687) |
 | `playback.seek` | ⌘→ jumps ahead in the song | 24-30 | 30-46 | #730 (was never) |
@@ -82,9 +82,19 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `page.search` | ⌘F opens Search | 86 | 89 | #675 |
 | `page.back` | ⌘[ goes back a page | 41-62 | 45-63 | #730 (was never) |
 | `page.sidebarClick` | Click a playlist in the sidebar | 60 | 66 | #675 |
-| `playback.toggle.longList` | Space with the 1000-song playlist open | 40-52 → 30-36 | 44-63 → 31-48 | #678 |
+| `playback.toggle.longList` | Space with the 1000-song playlist open | 40-52 → 30-36 | 44-63 → 31-48 | #678, #726§ |
 | `list.scroll` | Scrolling a 1000-song playlist | 30 | 37 | |
 | `settings.open` | ⌘, opens Settings (Settings on screen) | 99 → 43-53 | 113 → 46-61 | #676 |
+
+§ Play/pause had crept up to 45-49 ms (#726), close to the line and over it in some runs with
+the long playlist open. It wasn't one release: 0.8.72 and 0.8.73 measured the same (39-43 ms) on the
+same afternoon, and three runs of main (0.8.105) the same evening had medians of 40-54 ms. What sat near the line
+was the player bar's layout: on a play or pause SwiftUI asked it for its size, its placement and
+its alignment guides at the bar's width, and each answer measured every part of the bar (the song,
+the buttons, the scrubber, the device menu, the volume) again, three times per update at that
+width plus once more for each of the window's size limits. The bar now works its frames out once
+per width until a part changes, and has no alignment guides of its own. Five runs in a row
+after the fix, on a Mac with a load average of 22-35: medians 35-45 ms, checked 37-48 ms.
 
 † After #673's first part (median 52, checked 61 on a busy Mac): closing takes 36-47 ms, opening
 50-61 ms. Opening still builds the queue's list in its first frame; the rest of the window no
@@ -113,8 +123,8 @@ German keyboard ⌘[ is ⌘ö. Once they did, shuffle and repeat took 65 ms and 
 change rebuilt the menu bar inside the frame that showed it and the next shortcut first brought
 the menu bar's items up to date. The menu bar now hears of a change once, right after that frame,
 and updates its items then. The lower times are from one run under load 5; on the final #677
-branch, three runs under load 3-7 gave the higher ones. Play/pause is at 45-47 ms on main too
-(#726), so that's not only load. Shuffle, repeat and ⌘[ stay on the `known` list until #730 gets
+branch, three runs under load 3-7 gave the higher ones. Play/pause was at 45-47 ms on main too
+(#726, fixed since: see § above), so that's not only load. Shuffle, repeat and ⌘[ stay on the `known` list until #730 gets
 them to 40 ms checked, and so does seek: it passes, but its checked time reached 45-46 ms in two
 runs, too close to 50 for the list's 40 ms rule (#678).
 
