@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.105] - 2026-12-01
+
+### Fixed
+
+- Small fixes behind the scenes.
+
 ## [0.8.104] - 2026-12-01
 
 ### Fixed
