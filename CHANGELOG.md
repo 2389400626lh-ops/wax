@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.108] - 2026-12-01
+
+### Fixed
+
+- After shift-clicking a song to select upward, the arrow keys now continue from the song you clicked instead of the bottom of the range.
+
 ## [0.8.107] - 2026-12-01
 
 ### Fixed
