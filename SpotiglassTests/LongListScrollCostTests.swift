@@ -208,9 +208,20 @@ final class LongListScrollCostTests: XCTestCase {
                 browser.selectedDetailTrackIDs, ["t\(bottom - 7)"],
                 "down after a shift-click upwards didn't go to the song below the clicked one"
             )
-            // From there the table's own arrow keys and the ones handled here agree.
+            // Down again goes on from there, not from the table's own older state.
             press(host, arrow: .down)
             XCTAssertEqual(browser.selectedDetailTrackIDs, ["t\(bottom - 6)"])
+            // Held down, the key repeats faster than the page hands each selection back: every
+            // repeat still goes on from the song the one before moved to.
+            click(host, row: bottom)
+            click(host, row: bottom - 7, modifiers: .shift)
+            press(host, arrow: .down, modifiers: .shift, repeats: 4)
+            XCTAssertEqual(
+                browser.selectedDetailTrackIDs, Set(((bottom - 3)...bottom).map { "t\($0)" }),
+                "a held shift-down went back to the table's arrow keys")
+            press(host, arrow: .down, repeats: 4)
+            XCTAssertEqual(
+                browser.selectedDetailTrackIDs, ["t\(bottom + 1)"], "a held down went back to the table's arrow keys")
             let back = host.scrollView.contentView.bounds.origin.y
             scrollTo(host, y: back - (table.rect(ofRow: start + 29).minY - table.rect(ofRow: start + 1).minY))
         }
@@ -662,26 +673,33 @@ final class LongListScrollCostTests: XCTestCase {
     }
 
     /// An arrow key, as the keyboard sends it: with its function-key character and key code.
-    private func press(_ host: Host, arrow: Arrow, modifiers: NSEvent.ModifierFlags = []) {
+    private func press(_ host: Host, arrow: Arrow, modifiers: NSEvent.ModifierFlags = [], repeats: Int = 1) {
         let key = arrow == .down ? NSDownArrowFunctionKey : NSUpArrowFunctionKey
         press(
             host, String(Character(UnicodeScalar(UInt16(key))!)),
-            modifiers: modifiers.union([.numericPad, .function]), keyCode: arrow == .down ? 125 : 126)
+            modifiers: modifiers.union([.numericPad, .function]), keyCode: arrow == .down ? 125 : 126,
+            repeats: repeats)
     }
 
     /// A key press posted to the app's event queue and handed out from it, like `click`.
-    private func press(_ host: Host, _ key: String, modifiers: NSEvent.ModifierFlags = [], keyCode: UInt16 = 0) {
+    /// With `repeats` above 1, the key is held: its repeats are all in the queue before the
+    /// first is handed out, as when they come faster than the app handles them.
+    private func press(
+        _ host: Host, _ key: String, modifiers: NSEvent.ModifierFlags = [], keyCode: UInt16 = 0, repeats: Int = 1
+    ) {
         for type in [NSEvent.EventType.keyDown, .keyUp] {
-            guard
-                let event = NSEvent.keyEvent(
-                    with: type, location: .zero, modifierFlags: modifiers,
-                    timestamp: ProcessInfo.processInfo.systemUptime,
-                    windowNumber: host.window.windowNumber, context: nil, characters: key,
-                    charactersIgnoringModifiers: key,
-                    isARepeat: false, keyCode: keyCode
-                )
-            else { return XCTFail("no \(type) event") }
-            NSApp.postEvent(event, atStart: false)
+            for repeated in 0..<(type == .keyDown ? max(repeats, 1) : 1) {
+                guard
+                    let event = NSEvent.keyEvent(
+                        with: type, location: .zero, modifierFlags: modifiers,
+                        timestamp: ProcessInfo.processInfo.systemUptime,
+                        windowNumber: host.window.windowNumber, context: nil, characters: key,
+                        charactersIgnoringModifiers: key,
+                        isARepeat: repeated > 0, keyCode: keyCode
+                    )
+                else { return XCTFail("no \(type) event") }
+                NSApp.postEvent(event, atStart: false)
+            }
             while let next = NSApp.nextEvent(matching: .any, until: Date(), inMode: .default, dequeue: true) {
                 NSApp.sendEvent(next)
             }
