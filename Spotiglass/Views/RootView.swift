@@ -318,11 +318,11 @@ private final class SceneHostActivationProbeView: NSView {
 }
 
 /// Keeps a window's scene host as long as the window, without watching it. The scene host passes
-/// on every change of the command palette manager and the lyrics controller, so the menu bar can
-/// follow shuffle, repeat and whether Back is enabled. As the root view's own `@StateObject`, each
-/// of those changes also ran the root view's body, and with it the whole browser's, in the frame
-/// that showed the change: ⌥⌘S took 20 ms to draw where ⌘→ took 5 (#730). The root view reads
-/// nothing from either of them; the views that show their state observe them themselves.
+/// on every change of the command palette manager, so the menu bar can follow shuffle, repeat and
+/// whether Back is enabled. As the root view's own `@StateObject`, each of those changes also ran
+/// the root view's body, and with it the whole browser's, in the frame that showed the change:
+/// ⌥⌘S took 20 ms to draw where ⌘→ took 5 (#730). The root view reads nothing from the manager;
+/// the views that show its state observe it themselves.
 @MainActor
 private final class SceneHostOwner: ObservableObject {
     let host: SpotiglassSceneHost

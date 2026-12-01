@@ -201,6 +201,8 @@ page a second time), the same work as ⌘F and a sidebar click. It stays listed,
 Again on top of #675's page-change work above (2026-11-26, five runs in a row, load 3-4, median /
 checked): shuffle 30-31 / 30-33 ms, repeat 30-31 / 31-34, seek 28-29 / 29-45, ⌘[ 31-40 / 38-45.
 Shuffle and repeat stayed under 40 checked in all five; ⌘[ only in two, so it stays listed with #675.
+On main of 2026-12-01 (with #674's lyrics work), five more runs in a row under load 10-33: shuffle
+27 / 27-37 ms, repeat 28-31 / 29-39, seek 25-27 / 26-43, ⌘[ 31-32 / 43-49.
 
 Seek stays listed with #730. Its median is 24-29 ms and this work didn't change its path (it runs
 from the key monitor already), but its checked time still reaches 45 ms now and then, also in one
