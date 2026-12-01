@@ -189,6 +189,28 @@ final class LongListScrollCostTests: XCTestCase {
             // swaps only the range.
             click(host, row: start + 27, modifiers: .shift)
             XCTAssertEqual(browser.selectedDetailTrackIDs, Set((start...(start + 27)).map { "t\($0)" } + [picked]))
+            // A shift-click upwards, then the arrow keys: they go on from the clicked song, as a
+            // plain table's do, not from the bottom of the range (#718).
+            let bottom = start + 27
+            click(host, row: bottom)
+            click(host, row: bottom - 7, modifiers: .shift)
+            XCTAssertEqual(browser.selectedDetailTrackIDs, Set(((bottom - 7)...bottom).map { "t\($0)" }))
+            measure("shift-down") { press(host, arrow: .down, modifiers: .shift) }
+            XCTAssertEqual(
+                browser.selectedDetailTrackIDs, Set(((bottom - 6)...bottom).map { "t\($0)" }),
+                "shift-down after a shift-click upwards didn't shrink the range from the top"
+            )
+            press(host, arrow: .up, modifiers: .shift)
+            press(host, arrow: .up, modifiers: .shift)
+            XCTAssertEqual(browser.selectedDetailTrackIDs, Set(((bottom - 8)...bottom).map { "t\($0)" }))
+            measure("down") { press(host, arrow: .down) }
+            XCTAssertEqual(
+                browser.selectedDetailTrackIDs, ["t\(bottom - 7)"],
+                "down after a shift-click upwards didn't go to the song below the clicked one"
+            )
+            // From there the table's own arrow keys and the ones handled here agree.
+            press(host, arrow: .down)
+            XCTAssertEqual(browser.selectedDetailTrackIDs, ["t\(bottom - 6)"])
             let back = host.scrollView.contentView.bounds.origin.y
             scrollTo(host, y: back - (table.rect(ofRow: start + 29).minY - table.rect(ofRow: start + 1).minY))
         }
@@ -312,7 +334,7 @@ final class LongListScrollCostTests: XCTestCase {
         // After ⌘A a shift-click selects the range from the last clicked song alone.
         click(4)
         selection = ids(Array(0..<20))
-        state.selectedAll()
+        state.selectedAll(tracks: tracks)
         state.selectionChanged(to: selection)
         shiftClick(8)
         XCTAssertEqual(selection, ids(Array(4...8)), "a shift-click after ⌘A kept every song")
@@ -343,11 +365,101 @@ final class LongListScrollCostTests: XCTestCase {
         shiftClick(6)
         XCTAssertEqual(selection, ids(Array(4...6)))
 
+        // After a click the table made, the arrow keys are the table's again (#718).
+        click(7)
+        XCTAssertNil(
+            state.arrow(down: true, extending: false, positions: positions, tracks: tracks),
+            "the arrow keys after a click the table made aren't the table's")
+
         // No start yet: the song alone, and the next shift-click extends from it.
         var fresh = TrackListShiftClick()
         XCTAssertEqual(fresh.shiftClicked("t7", positions: positions, tracks: tracks), ids([7]))
         fresh.selectionChanged(to: ids([7]))
         XCTAssertEqual(fresh.shiftClicked("t9", positions: positions, tracks: tracks), ids([7, 8, 9]))
+    }
+
+    /// After a shift-click upwards, down and shift-down go on from the clicked song, the way a
+    /// plain `NSTableView` given the same clicks and keys does: click 10, shift-click 5, shift-down
+    /// selects 6 to 10 and down selects 6. Before, the table went on from the bottom of the range
+    /// it never saw: 5 to 11, and 11 (#718).
+    func testArrowKeysAfterAShiftClickUpwardsGoOnFromTheClickedSong() throws {
+        let covers = [try XCTUnwrap(URL(string: "https://covers.invalid/cover.jpg"))]
+        let tracks = TrackRowViewModel.numberedPlaylistRows((0..<20).map { track($0, covers: covers) })
+        let positions = TrackListSelectionShortcuts.positions(of: tracks)
+        func ids(_ rows: ClosedRange<Int>) -> Set<String> { Set(rows.map { "t\($0)" }) }
+        var selection: Set<String> = []
+        var state = TrackListShiftClick()
+        func click(_ row: Int) {
+            state.clicked("t\(row)", command: false, shift: false, selection: selection)
+            selection = ["t\(row)"]
+            state.selectionChanged(to: selection)
+        }
+        func shiftClick(_ row: Int) {
+            selection = state.shiftClicked("t\(row)", positions: positions, tracks: tracks)
+            state.selectionChanged(to: selection)
+        }
+        func press(down: Bool, shift: Bool = false, file: StaticString = #filePath, line: UInt = #line) {
+            guard let moved = state.arrow(down: down, extending: shift, positions: positions, tracks: tracks) else {
+                return XCTFail("the arrow key went to the table", file: file, line: line)
+            }
+            selection = moved.selection
+            state.selectionChanged(to: selection)
+        }
+
+        click(10)
+        shiftClick(5)
+        press(down: true, shift: true)
+        XCTAssertEqual(selection, ids(6...10), "shift-down grew the range at the bottom")
+        press(down: true, shift: true)
+        XCTAssertEqual(selection, ids(7...10))
+        press(down: false, shift: true)
+        press(down: false, shift: true)
+        press(down: false, shift: true)
+        XCTAssertEqual(selection, ids(4...10), "shift-up didn't grow the range at the top")
+
+        click(10)
+        shiftClick(5)
+        press(down: true)
+        XCTAssertEqual(selection, ["t6"], "down jumped below the range's last song")
+        press(down: true)
+        XCTAssertEqual(selection, ["t7"])
+        press(down: true, shift: true)
+        XCTAssertEqual(selection, ids(7...8), "shift-down after down didn't start from the song it selected")
+        press(down: false)
+        XCTAssertEqual(selection, ["t7"])
+
+        // Shift-clicking downwards, then shift-up: the range shrinks from the bottom.
+        click(3)
+        shiftClick(8)
+        press(down: false, shift: true)
+        XCTAssertEqual(selection, ids(3...7))
+        press(down: false)
+        XCTAssertEqual(selection, ["t6"])
+
+        // The ends of the list hold.
+        click(18)
+        shiftClick(19)
+        press(down: true)
+        XCTAssertEqual(selection, ["t19"])
+        click(1)
+        shiftClick(0)
+        press(down: false, shift: true)
+        XCTAssertEqual(selection, ids(0...1))
+
+        // After ⌘A they go on from the last song, as the table's do after its own ⌘A.
+        click(4)
+        selection = Set(tracks.map(\.id))
+        state.selectedAll(tracks: tracks)
+        state.selectionChanged(to: selection)
+        press(down: false, shift: true)
+        XCTAssertEqual(selection, ids(4...18))
+
+        // A change made elsewhere (a song removed from the list) gives the keys back to the table.
+        click(10)
+        shiftClick(5)
+        selection = ids(5...9)
+        state.selectionChanged(to: selection)
+        XCTAssertNil(state.arrow(down: true, extending: false, positions: positions, tracks: tracks))
     }
 
     /// Which song a row of the table is, with the rows that aren't songs above or below them: Home
@@ -370,6 +482,16 @@ final class LongListScrollCostTests: XCTestCase {
         XCTAssertNil(index(-1, .noRows, rows: 10, tracks: 10))
         XCTAssertNil(index(11, .allOtherRows, rows: 11, tracks: 10))
         XCTAssertNil(index(0, .allOtherRows, rows: 5, tracks: 10))
+        // And back: the row an arrow key scrolls to (#718).
+        for (rowsAbove, rows) in [(TrackListSelectionShortcuts.RowsAboveTracks.noRows, 11), (.allOtherRows, 11)] {
+            for track in 0..<10 {
+                let row = TrackListSelectionShortcuts.row(
+                    ofTrackAt: track, rowsAbove: rowsAbove, rowCount: rows, trackCount: 10)
+                XCTAssertEqual(row.flatMap { index($0, rowsAbove, rows: rows, tracks: 10) }, track)
+            }
+        }
+        XCTAssertNil(
+            TrackListSelectionShortcuts.row(ofTrackAt: 0, rowsAbove: .allOtherRows, rowCount: 5, trackCount: 10))
     }
 
     // MARK: - Hosting
@@ -535,8 +657,20 @@ final class LongListScrollCostTests: XCTestCase {
         }
     }
 
+    enum Arrow {
+        case up, down
+    }
+
+    /// An arrow key, as the keyboard sends it: with its function-key character and key code.
+    private func press(_ host: Host, arrow: Arrow, modifiers: NSEvent.ModifierFlags = []) {
+        let key = arrow == .down ? NSDownArrowFunctionKey : NSUpArrowFunctionKey
+        press(
+            host, String(Character(UnicodeScalar(UInt16(key))!)),
+            modifiers: modifiers.union([.numericPad, .function]), keyCode: arrow == .down ? 125 : 126)
+    }
+
     /// A key press posted to the app's event queue and handed out from it, like `click`.
-    private func press(_ host: Host, _ key: String, modifiers: NSEvent.ModifierFlags = []) {
+    private func press(_ host: Host, _ key: String, modifiers: NSEvent.ModifierFlags = [], keyCode: UInt16 = 0) {
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             guard
                 let event = NSEvent.keyEvent(
@@ -544,7 +678,7 @@ final class LongListScrollCostTests: XCTestCase {
                     timestamp: ProcessInfo.processInfo.systemUptime,
                     windowNumber: host.window.windowNumber, context: nil, characters: key,
                     charactersIgnoringModifiers: key,
-                    isARepeat: false, keyCode: 0
+                    isARepeat: false, keyCode: keyCode
                 )
             else { return XCTFail("no \(type) event") }
             NSApp.postEvent(event, atStart: false)
