@@ -35,6 +35,17 @@ extension PlaybackSessionViewModel {
             durationMilliseconds: nowPlaying.durationMilliseconds,
             isAdvancing: isAdvancing
         )
+        progressAnchoredAt = clock.now
+    }
+
+    /// Where the song is now, timed by ``clock`` from when the position was last reported. A
+    /// decision such as whether previous starts the song again (#707) then doesn't depend on how
+    /// long the main thread took to get to it in a test, only on the time the clock says passed.
+    var currentPositionMilliseconds: Int? {
+        guard let anchor = progressAnchor, let anchoredAt = progressAnchoredAt else { return nil }
+        let elapsed = clock.now - anchoredAt
+        let seconds = Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18
+        return anchor.interpolatedPositionMs(at: anchor.anchorDate.addingTimeInterval(seconds))
     }
 
     func syncProgressAnchorWithConnectionState() {

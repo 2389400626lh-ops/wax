@@ -165,9 +165,7 @@ extension PlaybackSessionViewModel {
     private func showPlayPause(shouldPause: Bool) {
         let nowPlaying = currentNowPlaying ?? latestPlayerSnapshot?.playbackNowPlaying
         let optimisticNowPlaying = nowPlaying.map { nowPlaying in
-            let position =
-                progressAnchor?.interpolatedPositionMs(at: Date())
-                ?? nowPlaying.positionMilliseconds
+            let position = currentPositionMilliseconds ?? nowPlaying.positionMilliseconds
             return nowPlaying.with(positionMilliseconds: position)
         }
         if shouldPause {
