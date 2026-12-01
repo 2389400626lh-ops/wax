@@ -368,7 +368,7 @@ final class DetailSurfaceRegressionTests: XCTestCase {
             ),
         ]
         let application = AXUIElementCreateApplication(ProcessInfo.processInfo.processIdentifier)
-        guard (try? Self.axChildren(of: application, attribute: kAXWindowsAttribute)) != nil else {
+        guard AppKitTestSupport.axAttribute(application, kAXWindowsAttribute) != nil else {
             throw XCTSkip("The test host has no accessibility tree in this environment.")
         }
 
@@ -398,34 +398,31 @@ final class DetailSurfaceRegressionTests: XCTestCase {
         }
     }
 
-    /// The song's own element: the first one, top down, whose description names the song. That is
-    /// the row VoiceOver reads, since the row combines its children into one element.
+    /// The song's own element: the first one, top down, that can be pressed and whose description
+    /// names the song. That is the row VoiceOver reads, since the row combines its children into
+    /// one element; a plain label with the same text can't be pressed, so it is never taken instead.
     private static func songRowElement(titled title: String, inWindowTitled windowTitle: String) -> AXUIElement? {
         let application = AXUIElementCreateApplication(ProcessInfo.processInfo.processIdentifier)
-        guard let windows = try? axChildren(of: application, attribute: kAXWindowsAttribute),
-            let window = windows.first(where: { axString($0, attribute: kAXTitleAttribute) == windowTitle })
+        guard
+            let windows = AppKitTestSupport.axAttribute(application, kAXWindowsAttribute) as? [AXUIElement],
+            let window = windows.first(where: {
+                AppKitTestSupport.axAttribute($0, kAXTitleAttribute) as? String == windowTitle
+            })
         else { return nil }
         func find(_ element: AXUIElement) -> AXUIElement? {
-            if axString(element, attribute: kAXDescriptionAttribute).contains(title) { return element }
-            for child in (try? axChildren(of: element, attribute: kAXChildrenAttribute)) ?? [] {
+            let description = AppKitTestSupport.axAttribute(element, kAXDescriptionAttribute) as? String ?? ""
+            var names: CFArray?
+            if description.contains(title), AXUIElementCopyActionNames(element, &names) == .success,
+                ((names as? [String]) ?? []).contains(kAXPressAction)
+            {
+                return element
+            }
+            for child in AppKitTestSupport.axAttribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? [] {
                 if let found = find(child) { return found }
             }
             return nil
         }
         return find(window)
-    }
-
-    private static func axChildren(of element: AXUIElement, attribute: String) throws -> [AXUIElement] {
-        var value: CFTypeRef?
-        let result = AXUIElementCopyAttributeValue(element, attribute as CFString, &value)
-        guard result == .success else { throw NSError(domain: "Accessibility", code: Int(result.rawValue)) }
-        return (value as? [AXUIElement]) ?? []
-    }
-
-    private static func axString(_ element: AXUIElement, attribute: String) -> String {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else { return "" }
-        return value as? String ?? ""
     }
 
     private static func firstTableView(in view: NSView) -> NSTableView? {
