@@ -254,7 +254,9 @@ final class InteractionLatencyProbe {
                 id: "page.sidebarClick",
                 title: "Click a playlist in the sidebar",
                 prepare: { probe in
-                    guard await probe.showPage(.home), let row = probe.sidebarPlaylistRow() else { return false }
+                    guard await probe.showPage(.home), await probe.showSidebar(),
+                        let row = probe.sidebarPlaylistRow()
+                    else { return false }
                     row.list.scrollRowToVisible(row.index)
                     return true
                 },
@@ -378,7 +380,11 @@ final class InteractionLatencyProbe {
         let key =
             NSApp.keyWindow.map { $0 === window ? "main" : ($0.identifier?.rawValue ?? "\(type(of: $0))") } ?? "none"
         let page = browser?.sidebarSelection.map { "\($0)" } ?? "none"
-        return "key window \(key), page \(page), palette \(palette.isPresented ? "open" : "closed"), "
+        let size = window.map { "\(Int($0.frame.width))×\(Int($0.frame.height))" } ?? "none"
+        let sidebar = browser.map { $0.isSidebarShown ? "shown" : "hidden" } ?? "none"
+        return "key window \(key), window \(size), page \(page), sidebar \(sidebar), "
+            + "queue \(StoredFlag.queuePanelVisible.isOn ? "open" : "closed"), "
+            + "palette \(palette.isPresented ? "open" : "closed"), "
             + "player \(isPlaying ? "playing" : "not playing"), skip pending \(playback.isSkipCommandPending), "
             + "app active \(NSApp.isActive), focus \(Self.focusDescription(NSApp.keyWindow)), "
             + "menu items off: \(Self.disabledMenuShortcuts())"
@@ -454,6 +460,15 @@ final class InteractionLatencyProbe {
             press(.escape)
             await waitUntil { !$0.palette.isPresented }
         }
+    }
+
+    /// Brings the sidebar back with ⌘S, untimed, when it is hidden. In a window too narrow for the
+    /// sidebar and the queue side by side, opening the queue folds the sidebar away and closing it
+    /// leaves it folded, which is how the queue step left it on CI's smaller screen (#688).
+    private func showSidebar() async -> Bool {
+        guard let browser else { return false }
+        if !browser.isSidebarShown { press(.s, [.command]) }
+        return await waitUntil { $0.browser?.isSidebarShown == true && $0.sidebarPlaylistRow() != nil }
     }
 
     private func showPage(_ selection: SidebarSelection) async -> Bool {
@@ -641,13 +656,18 @@ final class InteractionLatencyProbe {
 
     /// The sidebar's list and the row of its second-to-last playlist. The sidebar's rows aren't in
     /// the in-app accessibility tree, so the row is found by place: playlists are its last rows,
-    /// and the last one is the long playlist the scroll step opens.
+    /// and the last one is the long playlist the scroll step opens. `nil` while the sidebar is
+    /// hidden: the list at the window's left edge is then the page's, and a click there picks a
+    /// song instead of opening a playlist (#688).
     private func sidebarPlaylistRow() -> (list: NSTableView, index: Int)? {
-        var queue: [NSView] = window?.contentView.map { [$0] } ?? []
+        guard browser?.isSidebarShown == true, let window else { return nil }
+        let windowWidth = window.contentLayoutRect.width
+        var queue: [NSView] = window.contentView.map { [$0] } ?? []
         while !queue.isEmpty {
             let view = queue.removeFirst()
-            if let list = view as? NSTableView, list.numberOfRows >= 3,
-                let window, list.convert(list.bounds, to: nil).minX < window.contentLayoutRect.width * 0.3
+            if let list = view as? NSTableView, list.numberOfRows >= 3, !list.isHiddenOrHasHiddenAncestor,
+                case let frame = list.convert(list.bounds, to: nil),
+                frame.minX < windowWidth * 0.3, frame.width < windowWidth * 0.5
             {
                 return (list, list.numberOfRows - 2)
             }
