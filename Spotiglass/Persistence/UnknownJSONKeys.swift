@@ -44,7 +44,7 @@ final class UnknownJSONKeys: @unchecked Sendable {
         schema: JSONKeySchema,
         encoder: JSONEncoder
     ) -> UnknownJSONKeysResult {
-        guard case let .object(old)? = Self.parse(previous), case let .object(new)? = Self.parse(encoded) else {
+        guard case .object(let old)? = Self.parse(previous), case .object(let new)? = Self.parse(encoded) else {
             return UnknownJSONKeysResult(data: encoded)
         }
         var result = UnknownJSONKeysResult(data: encoded)
@@ -61,7 +61,7 @@ final class UnknownJSONKeys: @unchecked Sendable {
         idKey: String,
         encoder: JSONEncoder
     ) -> UnknownJSONKeysResult {
-        guard case let .array(oldRows)? = Self.parse(previous), case let .array(newRows)? = Self.parse(encoded) else {
+        guard case .array(let oldRows)? = Self.parse(previous), case .array(let newRows)? = Self.parse(encoded) else {
             return UnknownJSONKeysResult(data: encoded)
         }
         var result = UnknownJSONKeysResult(data: encoded)
@@ -86,7 +86,8 @@ final class UnknownJSONKeys: @unchecked Sendable {
         return try? JSONDecoder().decode(JSONValue.self, from: data)
     }
 
-    private func finish(merged: JSONValue, result: UnknownJSONKeysResult, encoder: JSONEncoder) -> UnknownJSONKeysResult {
+    private func finish(merged: JSONValue, result: UnknownJSONKeysResult, encoder: JSONEncoder) -> UnknownJSONKeysResult
+    {
         guard !result.carried.isEmpty else { return result }
         // try?: JSON that was just decoded always encodes; if it didn't, saving what this build knows still works.
         guard let data = try? encoder.encode(merged) else {
@@ -110,12 +111,15 @@ final class UnknownJSONKeys: @unchecked Sendable {
                 merged[key] = value
                 result.carried.append(name)
             } else if let nested = schema.objects[key],
-                      case let .object(oldObject) = value,
-                      case let .object(newObject)? = merged[key] {
-                merged[key] = .object(merge(old: oldObject, into: newObject, schema: nested, path: name, result: &result))
+                case .object(let oldObject) = value,
+                case .object(let newObject)? = merged[key]
+            {
+                merged[key] = .object(
+                    merge(old: oldObject, into: newObject, schema: nested, path: name, result: &result))
             } else if let rows = schema.rows[key],
-                      case let .array(oldRows) = value,
-                      case let .array(newRows)? = merged[key] {
+                case .array(let oldRows) = value,
+                case .array(let newRows)? = merged[key]
+            {
                 merged[key] = .array(mergeRows(old: oldRows, into: newRows, schema: rows, path: name, result: &result))
             }
         }
@@ -132,21 +136,22 @@ final class UnknownJSONKeys: @unchecked Sendable {
         guard let idKey = schema.idKey else {
             // No identity to match a row by: name the keys that can't be put back.
             var names: Set<String> = []
-            for case let .object(row) in old {
+            for case .object(let row) in old {
                 for key in row.keys where !schema.row.known.contains(key) { names.insert("\(path)[].\(key)") }
             }
             result.dropped.append(contentsOf: names.sorted())
             return new
         }
         var oldByID: [String: [String: JSONValue]] = [:]
-        for case let .object(row) in old {
-            if case let .string(id)? = row[idKey], oldByID[id] == nil { oldByID[id] = row }
+        for case .object(let row) in old {
+            if case .string(let id)? = row[idKey], oldByID[id] == nil { oldByID[id] = row }
         }
         return new.map { row -> JSONValue in
-            guard case let .object(newRow) = row, case let .string(id)? = newRow[idKey], let oldRow = oldByID[id] else {
+            guard case .object(let newRow) = row, case .string(let id)? = newRow[idKey], let oldRow = oldByID[id] else {
                 return row
             }
-            return .object(merge(old: oldRow, into: newRow, schema: schema.row, path: "\(path)[\(id)]", result: &result))
+            return .object(
+                merge(old: oldRow, into: newRow, schema: schema.row, path: "\(path)[\(id)]", result: &result))
         }
     }
 }

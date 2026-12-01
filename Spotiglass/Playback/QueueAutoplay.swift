@@ -73,7 +73,7 @@ struct QueueAutoplayUpcoming: Equatable {
 
     var tracks: [MusicTrack] {
         items.compactMap { item in
-            if case let .track(track) = item { return track }
+            if case .track(let track) = item { return track }
             return nil
         }
     }
@@ -81,7 +81,7 @@ struct QueueAutoplayUpcoming: Equatable {
     /// Right after a song change Spotify can still answer with the queue from before it, which
     /// lists the song that just started first. That song is playing, not ahead.
     func withoutPlaying(_ playingKeys: Set<String>) -> QueueAutoplayUpcoming {
-        guard case let .track(first) = items.first,
+        guard case .track(let first) = items.first,
             !QueueAutoplayIdentity.keys(first).isDisjoint(with: playingKeys)
         else { return self }
         return QueueAutoplayUpcoming(items: Array(items.dropFirst()))
@@ -163,7 +163,9 @@ enum QueueAutoplayArtistWeights {
             }
         }
         return artists.enumerated()
-            .sorted { $0.element.weight != $1.element.weight ? $0.element.weight > $1.element.weight : $0.offset < $1.offset }
+            .sorted {
+                $0.element.weight != $1.element.weight ? $0.element.weight > $1.element.weight : $0.offset < $1.offset
+            }
             .map(\.element)
     }
 }
@@ -415,7 +417,7 @@ final class QueueAutoplay: ObservableObject {
         switch state {
         // Only a song that plays counts: a paused one (restored at launch, or skipped to while
         // paused) counts once it plays.
-        case let .playing(item):
+        case .playing(let item):
             nowPlayingChanged(QueueAutoplaySeed(uri: item.uri, title: item.name, artists: item.artists))
         case .disconnected, .unavailable:
             sessionEnded()
@@ -582,7 +584,8 @@ final class QueueAutoplay: ObservableObject {
                 guard !Task.isCancelled else { return }
                 // The catalog read's own line in the call log already has MusicKit's status and code;
                 // this one says what Autoplay did about it (#631).
-                SpotiglassLog.error(.playback, "Autoplay added nothing: its suggestions didn't load; the next song tries again")
+                SpotiglassLog.error(
+                    .playback, "Autoplay added nothing: its suggestions didn't load; the next song tries again")
                 status = .failed
                 owed = 0
                 return
@@ -590,7 +593,8 @@ final class QueueAutoplay: ObservableObject {
             guard isEnabled, !Task.isCancelled else { return }
             var excluded = heardKeys.union(addedKeys).union(failedKeys).union(currentKeys).union(removedKeys)
             for track in upcoming { excluded.formUnion(QueueAutoplayIdentity.keys(track)) }
-            let lastArtist = upcoming.last.map(QueueAutoplayIdentity.artistKey)
+            let lastArtist =
+                upcoming.last.map(QueueAutoplayIdentity.artistKey)
                 ?? currentSeed.flatMap { $0.artists.first }.map(QueueAutoplayIdentity.normalized)
             // Every suggestion in order: the next one stands in for a song the player refuses,
             // chosen against the artist that really went in last.
@@ -647,7 +651,9 @@ final class QueueAutoplay: ObservableObject {
                         stalled = true
                         break
                     }
-                    SpotiglassLog.error(.playback, "Autoplay couldn't add \(track.uri), trying the next suggestion: \(String(describing: error))")
+                    SpotiglassLog.error(
+                        .playback,
+                        "Autoplay couldn't add \(track.uri), trying the next suggestion: \(String(describing: error))")
                     plainlyFailed = track
                 }
             }

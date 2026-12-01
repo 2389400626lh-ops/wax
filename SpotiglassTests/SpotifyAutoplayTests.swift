@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import Spotiglass
 
 /// Autoplay on Spotify (#617): a queue that behaves like Spotify's (songs added go after the
@@ -33,7 +34,9 @@ final class SpotifyAutoplayTests: XCTestCase {
 
         XCTAssertEqual(
             Array(played.prefix(8)),
-            ["album-1", "album-2", "mine-1", "mine-2", "album-3", "album-4", "album-5", "album-6"].map { "spotify:track:\($0)" },
+            ["album-1", "album-2", "mine-1", "mine-2", "album-3", "album-4", "album-5", "album-6"].map {
+                "spotify:track:\($0)"
+            },
             "my songs and the album play as Spotify queued them, with nothing of Autoplay's in between"
         )
         XCTAssertTrue(played.dropFirst(8).allSatisfy { $0.contains(":new-") }, "only new songs after the album")
@@ -46,7 +49,9 @@ final class SpotifyAutoplayTests: XCTestCase {
     /// or Spotify would play the song before them.
     func testEpisodesLeftInThePlaylistCountAsAhead() async throws {
         let h = makeHarness()
-        h.queue.play([Self.track("song-1", artist: "Seed Artist"), Self.track("song-2", artist: "Seed Artist")], episodesAfter: 2)
+        h.queue.play(
+            [Self.track("song-1", artist: "Seed Artist"), Self.track("song-2", artist: "Seed Artist")], episodesAfter: 2
+        )
         try await h.notePlaying()
         h.autoplay.setEnabled(true)
         await h.autoplay.settle()
@@ -99,7 +104,10 @@ final class SpotifyAutoplayTests: XCTestCase {
         let catalog = SampleSpotifyAutoplayCatalog()
         catalog.playlists = [
             [Self.track("p1-a", artist: "Seed Artist"), Self.track("p1-b", artist: "Close Friend")],
-            [Self.track("p2-a", artist: "Seed Artist"), Self.track("p2-b", artist: "Close Friend"), Self.track("p2-c", artist: "Distant")],
+            [
+                Self.track("p2-a", artist: "Seed Artist"), Self.track("p2-b", artist: "Close Friend"),
+                Self.track("p2-c", artist: "Distant"),
+            ],
             [Self.track("p3-a", artist: "Unrelated")],
         ]
         catalog.searchResults["Close Friend"] = [
@@ -108,7 +116,9 @@ final class SpotifyAutoplayTests: XCTestCase {
         ]
         let source = SpotifyAutoplaySource(catalog: catalog)
 
-        let candidates = try await source.candidates(for: [QueueAutoplaySeed(track: Self.track("seed", artist: "Seed Artist"))])
+        let candidates = try await source.candidates(for: [
+            QueueAutoplaySeed(track: Self.track("seed", artist: "Seed Artist"))
+        ])
         let ordered = QueueAutoplayRanking.ordered(candidates, excluded: []).map(\.id)
 
         XCTAssertFalse(ordered.contains("cf-feature"), "the artist only features on it")
@@ -165,12 +175,16 @@ final class SpotifyAutoplayTests: XCTestCase {
     func testSpotifyTextSaysWhatAutoplayUsesAndWhereSongsGo() {
         XCTAssertEqual(QueueAutoplayStatusLine.key(for: .on, service: .spotify), "queue.autoplay.status.on.spotify")
         XCTAssertEqual(QueueAutoplayStatusLine.key(for: .on, service: .appleMusic), "queue.autoplay.status.on")
-        XCTAssertEqual(QueueAutoplayButton.helpKey(isEnabled: false, service: .spotify), "queue.autoplay.help.off.spotify")
+        XCTAssertEqual(
+            QueueAutoplayButton.helpKey(isEnabled: false, service: .spotify), "queue.autoplay.help.off.spotify")
         XCTAssertEqual(QueueAutoplayButton.helpKey(isEnabled: true, service: .appleMusic), "queue.autoplay.help.on")
-        for key in ["queue.autoplay.status.on.spotify", "queue.autoplay.help.off.spotify", "queue.autoplay.help.on.spotify"] {
+        for key in [
+            "queue.autoplay.status.on.spotify", "queue.autoplay.help.off.spotify", "queue.autoplay.help.on.spotify",
+        ] {
             XCTAssertNotEqual(SpotiglassL10n.string(key), key, "\(key) has no text")
         }
-        XCTAssertNotEqual(SpotiglassL10n.string("queue.autoplay.help.off.spotify"), SpotiglassL10n.string("queue.autoplay.help.off"))
+        XCTAssertNotEqual(
+            SpotiglassL10n.string("queue.autoplay.help.off.spotify"), SpotiglassL10n.string("queue.autoplay.help.off"))
         XCTAssertEqual(QueueAutoplay.fillTarget(for: .spotify), 1)
     }
 
@@ -218,7 +232,8 @@ final class SpotifyAutoplayTests: XCTestCase {
             snapshotID: "s1"
         )
         let reads = SpotifyAutoplayReads(
-            api: SpotifyAPIClient(tokenProvider: StaticSpotifyAccessTokenProvider(token: "token"), httpClient: QueueHTTPClient([])),
+            api: SpotifyAPIClient(
+                tokenProvider: StaticSpotifyAccessTokenProvider(token: "token"), httpClient: QueueHTTPClient([])),
             cache: cache
         )
 
@@ -235,7 +250,8 @@ final class SpotifyAutoplayTests: XCTestCase {
             LibraryContinuationLibrary(playlists: [LibraryContinuationPlaylist(id: "p.9", tracks: [song])])
         )
         let reads = SpotifyAutoplayReads(
-            api: SpotifyAPIClient(tokenProvider: StaticSpotifyAccessTokenProvider(token: "token"), httpClient: QueueHTTPClient([])),
+            api: SpotifyAPIClient(
+                tokenProvider: StaticSpotifyAccessTokenProvider(token: "token"), httpClient: QueueHTTPClient([])),
             cache: cache
         )
 
@@ -285,7 +301,8 @@ final class SpotifyAutoplayTests: XCTestCase {
     }
 
     static func summary(_ id: String, snapshot: String) -> MusicPlaylistSummary {
-        MusicPlaylistSummary(id: id, name: id, ownerID: "me", ownerName: "Me", imageURL: nil, trackCount: 2, snapshotID: snapshot)
+        MusicPlaylistSummary(
+            id: id, name: id, ownerID: "me", ownerName: "Me", imageURL: nil, trackCount: 2, snapshotID: snapshot)
     }
 
     static func track(_ id: String, artist: String) -> MusicTrack {
@@ -350,10 +367,11 @@ final class SpotifyLikeQueue: QueueAutoplayPlayer {
 
     private var aheadNow: [MusicPlaybackItem] {
         let episodes = (0..<contextEpisodes).map { index in
-            MusicPlaybackItem.episode(MusicEpisode(
-                id: "ep-\(index)", name: "Episode \(index)", showName: "Show", artworkURL: nil,
-                durationMilliseconds: 1_000_000, isPlayable: true, uri: "spotify:episode:ep-\(index)"
-            ))
+            MusicPlaybackItem.episode(
+                MusicEpisode(
+                    id: "ep-\(index)", name: "Episode \(index)", showName: "Show", artworkURL: nil,
+                    durationMilliseconds: 1_000_000, isPlayable: true, uri: "spotify:episode:ep-\(index)"
+                ))
         }
         return (userQueue + context).map { .track($0) } + episodes
     }

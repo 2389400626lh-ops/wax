@@ -2,6 +2,18 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.106] - 2026-12-01
+
+### Fixed
+
+- Artist names with a comma, like Tyler, The Creator, now show in full in the queue, even past the first 25 songs.
+
+## [0.8.105] - 2026-12-01
+
+### Fixed
+
+- Small fixes behind the scenes.
+
 ## [0.8.104] - 2026-12-01
 
 ### Fixed

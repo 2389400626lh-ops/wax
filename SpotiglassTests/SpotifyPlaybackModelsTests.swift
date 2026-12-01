@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import Spotiglass
 
 final class SpotifyPlaybackModelsTests: XCTestCase {
@@ -11,7 +12,8 @@ final class SpotifyPlaybackModelsTests: XCTestCase {
         )
         let now = Date(timeIntervalSinceReferenceDate: 105)
         XCTAssertEqual(anchor.interpolatedPositionMs(at: now), 15_000)
-        XCTAssertEqual(ScrubberProgress(anchor: anchor, durationMilliseconds: 0).fraction(at: now), 0.25, accuracy: 0.001)
+        XCTAssertEqual(
+            ScrubberProgress(anchor: anchor, durationMilliseconds: 0).fraction(at: now), 0.25, accuracy: 0.001)
         let paused = PlaybackProgressAnchor(
             positionMilliseconds: 10_000,
             anchorDate: now,
@@ -160,8 +162,8 @@ final class SpotifyPlaybackModelsTests: XCTestCase {
 
     func testQueueItemArtistTapTargetsFromRefsAndFallback() {
         let refs = [MusicArtistRef(id: "1", name: "One")]
-        XCTAssertEqual(QueueItem.artistTapTargets(artistRefs: refs, fallbackSubtitle: "ignored").count, 1)
-        let fallback = QueueItem.artistTapTargets(artistRefs: [], fallbackSubtitle: "Alpha, Beta")
+        XCTAssertEqual(QueueItem.artistTapTargets(artistRefs: refs, fallbackNames: ["ignored"]).count, 1)
+        let fallback = QueueItem.artistTapTargets(artistRefs: [], fallbackNames: ["Alpha", "Beta"])
         XCTAssertEqual(fallback.count, 2)
     }
 

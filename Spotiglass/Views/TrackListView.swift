@@ -98,7 +98,7 @@ struct TrackListView<Row: View>: View {
 
     var body: some View {
         #if DEBUG
-        let _ = ViewBodyTally.record("TrackListView")
+            let _ = ViewBodyTally.record("TrackListView")
         #endif
         let tracksGeneration = realizedRows.generation(of: tracks)
         let _ = selectionFeed.store(selection)
@@ -106,7 +106,7 @@ struct TrackListView<Row: View>: View {
         // `contextMenu(forSelectionType:)`) held every mouse-down back until the mouse-up and then
         // handed the table both at once: the table waited for a mouse-up that had already come,
         // and the next click only ended that wait instead of selecting its row (#689).
-        let _ = tableFocus.onDoubleClick = doubleClickAction
+        let _ = tableFocus.setDoubleClick(doubleClickAction)
         List(selection: liveSelection()) {
             if let headerContent {
                 headerContent
@@ -147,15 +147,16 @@ struct TrackListView<Row: View>: View {
             playSelection(selection)
             return .handled
         }
-        .background(TrackListSelectionShortcuts(
-            tracks: tracks,
-            liveSelection: liveSelection,
-            shownSelection: selection,
-            // A row of the table is a song only once the rows above the songs are known:
-            // with a header and a footer they aren't, and the table keeps its own ⌘A and
-            // shift-click (artist pages, whose top tracks are few).
-            rowsAboveTracks: headerContent == nil ? .noRows : footerContent == nil ? .allOtherRows : nil
-        ))
+        .background(
+            TrackListSelectionShortcuts(
+                tracks: tracks,
+                liveSelection: liveSelection,
+                shownSelection: selection,
+                // A row of the table is a song only once the rows above the songs are known:
+                // with a header and a footer they aren't, and the table keeps its own ⌘A and
+                // shift-click (artist pages, whose top tracks are few).
+                rowsAboveTracks: headerContent == nil ? .noRows : footerContent == nil ? .allOtherRows : nil
+            ))
     }
 
     /// What a double-click on a selected row does: plays (or pauses) the first selected song.
@@ -198,11 +199,16 @@ final class TrackListTableFocus {
     private weak var probe: NSView?
     private weak var table: NSTableView?
     /// Runs on a double-click on a selected row.
-    var onDoubleClick: (() -> Void)?
+    private(set) var onDoubleClick: (() -> Void)?
     private var monitor: Any?
     /// The mouse-down last taken for a double-click. AppKit can hand a held-back mouse-down to
     /// the monitor a second time, and a second run would pause what the first one played.
     private var lastDoubleClick: TimeInterval?
+
+    /// What a double-click on a selected row does, handed in as the list's body runs.
+    func setDoubleClick(_ action: (() -> Void)?) {
+        onDoubleClick = action
+    }
 
     /// Makes the list's table the first responder unless it already is.
     func focusTable() {
@@ -240,9 +246,9 @@ final class TrackListTableFocus {
 
     private func handleMouseDown(_ event: NSEvent) {
         guard let window = probe?.window, event.window === window,
-              let table = currentTable(),
-              // On the table itself, not on something over it (a banner, a toast) that covers a row.
-              let hit = window.contentView?.hitTest(event.locationInWindow), hit.isDescendant(of: table)
+            let table = currentTable(),
+            // On the table itself, not on something over it (a banner, a toast) that covers a row.
+            let hit = window.contentView?.hitTest(event.locationInWindow), hit.isDescendant(of: table)
         else { return }
         // A click on a row that was selected already changes no selection, so nothing else gives
         // the table the keyboard back when it went elsewhere.
@@ -250,9 +256,9 @@ final class TrackListTableFocus {
             DispatchQueue.main.async { [weak self] in self?.focusTable() }
         }
         guard event.clickCount == 2,
-              event.modifierFlags.isDisjoint(with: [.command, .shift]),
-              let onDoubleClick,
-              event.timestamp != lastDoubleClick
+            event.modifierFlags.isDisjoint(with: [.command, .shift]),
+            let onDoubleClick,
+            event.timestamp != lastDoubleClick
         else { return }
         let point = table.convert(event.locationInWindow, from: nil)
         let row = table.row(at: point)
@@ -273,7 +279,8 @@ final class TrackListTableFocus {
             var stack: [NSView] = [current]
             while let view = stack.popLast() {
                 if let table = view as? NSTableView, let scroll = table.enclosingScrollView,
-                   scroll.convert(scroll.bounds, to: nil).contains(middle) {
+                    scroll.convert(scroll.bounds, to: nil).contains(middle)
+                {
                     return table
                 }
                 stack.append(contentsOf: view.subviews)
@@ -398,9 +405,11 @@ private struct TrackListRowActionsModifier: ViewModifier {
     private func menu(for ids: Set<String>, actions: TrackListRowActions) -> some View {
         let targets = tracks.filter { ids.contains($0.id) }
         if let first = targets.first {
-            TrackRowMenuContent(invocation: actions.invocation(first), activate: { actions.activate(first) }) {
-                actions.menuItems(targets)
-            }
+            TrackRowMenuContent(
+                invocation: actions.invocation(first),
+                activate: { actions.activate(first) },
+                items: { actions.menuItems(targets) }
+            )
         }
     }
 }
@@ -419,7 +428,7 @@ private struct TrackListRows<Row: View>: View, Equatable {
 
     var body: some View {
         #if DEBUG
-        let _ = ViewBodyTally.record("TrackListRows")
+            let _ = ViewBodyTally.record("TrackListRows")
         #endif
         ForEach(tracks) { track in
             // One view per song, whatever the row builder returns: a builder's view
@@ -431,7 +440,8 @@ private struct TrackListRows<Row: View>: View, Equatable {
                     changes: selectionFeed.selectedChanges(of: track.id)
                 ) { isSelected in
                     TrackListRowSlot(
-                        key: TrackListRowKey(trackID: track.id, isSelected: isSelected, tracks: tracksGeneration, list: rowContentKey),
+                        key: TrackListRowKey(
+                            trackID: track.id, isSelected: isSelected, tracks: tracksGeneration, list: rowContentKey),
                         track: track,
                         content: rowBuilder
                     )
@@ -441,12 +451,14 @@ private struct TrackListRows<Row: View>: View, Equatable {
             .frame(height: TrackListRow.listRowHeight)
             // With the list's own inset the row's edge lands on the
             // page margin, under the header's artwork and titles.
-            .listRowInsets(EdgeInsets(
-                top: 0,
-                leading: SpotiglassDesign.Layout.insetListContentInset,
-                bottom: 0,
-                trailing: SpotiglassDesign.Layout.insetListContentInset
-            ))
+            .listRowInsets(
+                EdgeInsets(
+                    top: 0,
+                    leading: SpotiglassDesign.Layout.insetListContentInset,
+                    bottom: 0,
+                    trailing: SpotiglassDesign.Layout.insetListContentInset
+                )
+            )
             .tag(track.id)
             // The table's realized rows, which run one row wide of the visible ones: their menus
             // get what they show from the network before one opens (#689).
@@ -598,7 +610,8 @@ struct TrackListSelectionShortcuts: NSViewRepresentable {
 
         func start() {
             guard monitor == nil else { return }
-            monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .leftMouseUp]) { [weak self] event in
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .leftMouseUp]) {
+                [weak self] event in
                 MainActor.assumeIsolated {
                     // Not `self?.handle(event) ?? event`: that hands on an event `handle` kept.
                     guard let self else { return event }
@@ -613,14 +626,15 @@ struct TrackListSelectionShortcuts: NSViewRepresentable {
         }
 
         private func handle(_ event: NSEvent) -> NSEvent? {
-            guard isEnabled, let shortcuts, shortcuts.rowsAboveTracks != nil, let window = marker?.window, event.window === window
+            guard isEnabled, let shortcuts, shortcuts.rowsAboveTracks != nil, let window = marker?.window,
+                event.window === window
             else { return event }
             let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
             switch event.type {
             case .keyDown:
                 guard modifiers.subtracting([.capsLock, .numericPad, .function]) == .command,
-                      event.charactersIgnoringModifiers?.lowercased() == "a",
-                      let table = window.firstResponder as? NSTableView, isOurs(table)
+                    event.charactersIgnoringModifiers?.lowercased() == "a",
+                    let table = window.firstResponder as? NSTableView, isOurs(table)
                 else { return event }
                 shortcuts.selection = Set(shortcuts.tracks.map(\.id))
                 shiftClick.selectedAll()
@@ -636,7 +650,7 @@ struct TrackListSelectionShortcuts: NSViewRepresentable {
                 // A control-click opens the row's menu: the table leaves the selection and the
                 // song a shift-click starts from as they are.
                 guard !modifiers.contains(.control), let table = table(at: event.locationInWindow, in: window),
-                      let id = trackID(atRow: table.row(at: table.convert(event.locationInWindow, from: nil)), of: table)
+                    let id = trackID(atRow: table.row(at: table.convert(event.locationInWindow, from: nil)), of: table)
                 else { return event }
                 guard modifiers.subtracting([.capsLock, .numericPad, .function]) == .shift, event.clickCount == 1 else {
                     // A plain click, a ⌘-click, a ⌘-shift-click or a double-click: the table's,
@@ -676,7 +690,7 @@ struct TrackListSelectionShortcuts: NSViewRepresentable {
             // Only a click the table itself gets: not one on the scroll bar or on something drawn
             // over the list, like a toast.
             guard let table, table.visibleRect.contains(table.convert(point, from: nil)),
-                  window.contentView?.hitTest(point)?.isDescendant(of: table) == true
+                window.contentView?.hitTest(point)?.isDescendant(of: table) == true
             else { return nil }
             return table
         }
@@ -689,9 +703,9 @@ struct TrackListSelectionShortcuts: NSViewRepresentable {
 
         private func trackID(atRow row: Int, of table: NSTableView) -> String? {
             guard let shortcuts, let rowsAbove = shortcuts.rowsAboveTracks,
-                  let index = TrackListSelectionShortcuts.trackIndex(
-                      atRow: row, rowsAbove: rowsAbove, rowCount: table.numberOfRows, trackCount: shortcuts.tracks.count
-                  )
+                let index = TrackListSelectionShortcuts.trackIndex(
+                    atRow: row, rowsAbove: rowsAbove, rowCount: table.numberOfRows, trackCount: shortcuts.tracks.count
+                )
             else { return nil }
             return shortcuts.tracks[index].id
         }
@@ -719,7 +733,7 @@ struct TrackListSelectionShortcuts: NSViewRepresentable {
         positions: [String: Int], tracks: [TrackRowViewModel]
     ) -> Set<String> {
         guard let to = positions[id], let from = anchor.flatMap({ positions[$0] }),
-              tracks.indices.contains(to), tracks.indices.contains(from)
+            tracks.indices.contains(to), tracks.indices.contains(from)
         else { return [id] }
         return base.filter { positions[$0] != nil }.union(tracks[min(from, to)...max(from, to)].map(\.id))
     }
@@ -763,6 +777,7 @@ struct TrackListShiftClick: Equatable {
             base = []
             return [id]
         }
-        return TrackListSelectionShortcuts.extend(to: id, from: anchorID, keeping: base, positions: positions, tracks: tracks)
+        return TrackListSelectionShortcuts.extend(
+            to: id, from: anchorID, keeping: base, positions: positions, tracks: tracks)
     }
 }

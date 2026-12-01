@@ -1,5 +1,6 @@
 import Combine
 import XCTest
+
 @testable import Spotiglass
 
 /// The menu bar's Add to Queue and Pin items act on the track table's
@@ -139,11 +140,13 @@ final class TrackSelectionMenuStateTests: XCTestCase {
     func testALookupOnItsWayAtSignOutLeavesTheCacheEmpty() async {
         let asked = AsyncSignal()
         let answer = AsyncSignal()
-        let api = MockBrowsingAPI(playlistResults: [], trackResults: [:], savedTrackStatusesHandler: { ids in
-            asked.signal()
-            await answer.wait()
-            return ids.map { _ in true }
-        })
+        let api = MockBrowsingAPI(
+            playlistResults: [], trackResults: [:],
+            savedTrackStatusesHandler: { ids in
+                asked.signal()
+                await answer.wait()
+                return ids.map { _ in true }
+            })
         let viewModel = PlaylistBrowserViewModel(api: api, cache: MockBrowsingCache())
         let lookup = Task { await viewModel.loadSavedTrackStates(for: [makeRow(id: "saved", playable: true)]) }
         await asked.wait()
@@ -160,7 +163,8 @@ final class TrackSelectionMenuStateTests: XCTestCase {
     /// play/pause. Only a song menu reads them, when it opens, so they don't draw the browser
     /// again: published, each one drew the sidebar and the detail column (#689).
     func testALikedSongsAnswerDoesNotDrawTheBrowserAgain() async {
-        let api = MockBrowsingAPI(playlistResults: [], trackResults: [:], savedTrackStatusesHandler: { ids in ids.map { _ in true } })
+        let api = MockBrowsingAPI(
+            playlistResults: [], trackResults: [:], savedTrackStatusesHandler: { ids in ids.map { _ in true } })
         let viewModel = PlaylistBrowserViewModel(api: api, cache: MockBrowsingCache())
         var browserChanges = 0
         let browser = viewModel.objectWillChange.sink { browserChanges += 1 }

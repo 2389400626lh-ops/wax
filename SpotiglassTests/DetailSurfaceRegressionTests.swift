@@ -48,7 +48,8 @@ final class DetailSurfaceRegressionTests: XCTestCase {
         .environmentObject(pinnedStore())
 
         ViewTestHost.host(view, size: CGSize(width: 800, height: 700))
-        XCTAssertNoThrow(try view.inspect().find(TrackListView<PlaybackValueReader<TrackRowPlaybackMark, TrackListRow>>.self))
+        XCTAssertNoThrow(
+            try view.inspect().find(TrackListView<PlaybackValueReader<TrackRowPlaybackMark, TrackListRow>>.self))
 
         browserViewModel.detailState = .loaded(.artist(detail))
         browserViewModel.selectedDetailTrackIDs = [detail.tracks[0].id]
@@ -75,14 +76,17 @@ final class DetailSurfaceRegressionTests: XCTestCase {
     /// menu: the table's doesn't reach them (#689, #658).
     func testTheArtistPageTableAndItsLibrarySongsEachHaveTheirSongMenu() throws {
         let artist = MusicArtistDetail(
-            id: "artist-1", name: "Artist", imageURL: nil, followersTotal: nil, genres: [], uri: "spotify:artist:artist-1"
+            id: "artist-1", name: "Artist", imageURL: nil, followersTotal: nil, genres: [],
+            uri: "spotify:artist:artist-1"
         )
         let top = PlaylistBrowsingTestFixtures.fallbackTrack(id: "top", name: "Top", artistId: artist.id)
         let saved = PlaylistBrowsingTestFixtures.fallbackTrack(id: "saved", name: "Saved", artistId: artist.id)
         let detail = ArtistDetailViewModel(
-            artist: artist, tracks: [top], albums: [], extras: MusicArtistPageExtras(topTracks: [top], libraryTracks: [saved])
+            artist: artist, tracks: [top], albums: [],
+            extras: MusicArtistPageExtras(topTracks: [top], libraryTracks: [saved])
         )
-        let browserViewModel = PlaylistBrowserViewModel(api: MockBrowsingAPI(playlistResults: [], trackResults: [:]), cache: MockBrowsingCache())
+        let browserViewModel = PlaylistBrowserViewModel(
+            api: MockBrowsingAPI(playlistResults: [], trackResults: [:]), cache: MockBrowsingCache())
         var played: [String] = []
         let view = ArtistDetailContent(
             detail: detail,
@@ -100,7 +104,8 @@ final class DetailSurfaceRegressionTests: XCTestCase {
         .environmentObject(pinnedStore())
         ViewTestHost.host(view, size: CGSize(width: 800, height: 700))
 
-        let table = try view.inspect().find(TrackListView<PlaybackValueReader<TrackRowPlaybackMark, TrackListRow>>.self).actualView()
+        let table = try view.inspect().find(TrackListView<PlaybackValueReader<TrackRowPlaybackMark, TrackListRow>>.self)
+            .actualView()
         let actions = try XCTUnwrap(table.rowActions, "the artist page's table has no double-click or song menu")
         let topRow = detail.tracks[0]
         actions.activate(topRow)
@@ -108,10 +113,14 @@ final class DetailSurfaceRegressionTests: XCTestCase {
         let tableMenu = try actions.menuItems([topRow]).inspect().find(TrackOpsMenuItems.self).actualView()
         XCTAssertEqual(tableMenu.targets.map(\.id), [topRow.id], "the table's menu isn't for its row")
 
-        let libraryRow = try view.inspect().find(TrackListRow.self, where: { try $0.actualView().track.id == detail.libraryTracks[0].id }).actualView()
+        let libraryRow = try view.inspect().find(
+            TrackListRow.self, where: { try $0.actualView().track.id == detail.libraryTracks[0].id }
+        ).actualView()
         XCTAssertTrue(libraryRow.handlesClicks, "a library song lost its own double-click and menu")
         let libraryMenu = try XCTUnwrap(libraryRow.trackOpsMenuItems, "a library song has no song menu")()
-        XCTAssertEqual(try libraryMenu.inspect().find(TrackOpsMenuItems.self).actualView().targets.map(\.id), [detail.libraryTracks[0].id])
+        XCTAssertEqual(
+            try libraryMenu.inspect().find(TrackOpsMenuItems.self).actualView().targets.map(\.id),
+            [detail.libraryTracks[0].id])
     }
 
     func testNativeTrackListWritesSelectionBinding() throws {
@@ -380,9 +389,10 @@ final class DetailSurfaceRegressionTests: XCTestCase {
     /// menu was built on every mouse-down. And the selection reached the rows through the list,
     /// so a click on a freshly opened 2,000-song playlist went through all of them.
     func testTheTableDoubleClicksAndOpensTheSongMenuForItsRows() async throws {
-        let tracks = TrackRowViewModel.numberedTopTracks((0..<6).map {
-            PlaylistBrowsingTestFixtures.fallbackTrack(id: "t\($0)", name: "Track \($0)", artistId: "a")
-        })
+        let tracks = TrackRowViewModel.numberedTopTracks(
+            (0..<6).map {
+                PlaylistBrowsingTestFixtures.fallbackTrack(id: "t\($0)", name: "Track \($0)", artistId: "a")
+            })
         final class Record {
             var selection: Set<String> = []
             var activated: [String] = []
@@ -419,13 +429,15 @@ final class DetailSurfaceRegressionTests: XCTestCase {
         window.setContentSize(NSSize(width: 700, height: 400))
         window.orderFrontRegardless()
         var found: NSTableView?
-        XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: {
-            found = Self.firstTableView(in: controller.view)
-            return found.map { $0.numberOfRows == tracks.count && $0.visibleRect.height > 0 } ?? false
-        }), "the table never showed the songs")
+        XCTAssertTrue(
+            AppKitTestSupport.pumpRunLoop(until: {
+                found = Self.firstTableView(in: controller.view)
+                return found.map { $0.numberOfRows == tracks.count && $0.visibleRect.height > 0 } ?? false
+            }), "the table never showed the songs")
         let table = try XCTUnwrap(found)
         await AppKitTestSupport.settle()
-        XCTAssertGreaterThan(table.visibleRect.height, table.rect(ofRow: tracks.count - 1).maxY - 1, "not every row is on screen")
+        XCTAssertGreaterThan(
+            table.visibleRect.height, table.rect(ofRow: tracks.count - 1).maxY - 1, "not every row is on screen")
         let row = { (id: String) in try XCTUnwrap(tracks.firstIndex { $0.id == id }) }
         // What a menu shows from the network (whether a song is liked) is asked for as its row comes
         // on screen: built when it opens, a menu showed "Add to Liked Songs" greyed out the first time.
@@ -440,11 +452,13 @@ final class DetailSurfaceRegressionTests: XCTestCase {
             let rect = table.rect(ofRow: index)
             let point = table.convert(NSPoint(x: rect.minX + rect.width * 0.4, y: rect.midY), to: nil)
             for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                guard let event = NSEvent.mouseEvent(
-                    with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: clickCount,
-                    pressure: type == .leftMouseUp ? 0 : 1
-                ) else { return XCTFail("no \(type) event") }
+                guard
+                    let event = NSEvent.mouseEvent(
+                        with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                        windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: clickCount,
+                        pressure: type == .leftMouseUp ? 0 : 1
+                    )
+                else { return XCTFail("no \(type) event") }
                 NSApp.postEvent(event, atStart: false)
             }
             while let next = NSApp.nextEvent(matching: .any, until: Date(), inMode: .default, dequeue: true) {
@@ -458,16 +472,20 @@ final class DetailSurfaceRegressionTests: XCTestCase {
         }
         func select(_ ids: Set<String>) throws {
             table.selectRowIndexes(IndexSet(try ids.map { try row($0) }), byExtendingSelection: false)
-            XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { record.selection == ids }), "the selection never reached the binding")
+            XCTAssertTrue(
+                AppKitTestSupport.pumpRunLoop(until: { record.selection == ids }),
+                "the selection never reached the binding")
         }
         /// The titles of the menu a right-click on `index` opens.
         func menuTitles(_ index: Int) throws -> [String] {
             let rect = table.rect(ofRow: index)
             let point = table.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
-            let event = try XCTUnwrap(NSEvent.mouseEvent(
-                with: .rightMouseDown, location: point, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
-                context: nil, eventNumber: 0, clickCount: 1, pressure: 1
-            ))
+            let event = try XCTUnwrap(
+                NSEvent.mouseEvent(
+                    with: .rightMouseDown, location: point, modifierFlags: [], timestamp: 0,
+                    windowNumber: window.windowNumber,
+                    context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+                ))
             var view = window.contentView?.hitTest(point)
             while let current = view {
                 if let menu = current.menu(for: event) {
@@ -526,9 +544,11 @@ final class DetailSurfaceRegressionTests: XCTestCase {
 
         // A right-click on a row of a selection acts on the selection, anywhere else on that row.
         try select(["t1", "t3"])
-        XCTAssertTrue(try menuTitles(try row("t3")).contains("Rows t1,t3"), "the menu on a selected row isn't for the selection")
+        XCTAssertTrue(
+            try menuTitles(try row("t3")).contains("Rows t1,t3"), "the menu on a selected row isn't for the selection")
         XCTAssertTrue(try menuTitles(try row("t5")).contains("Rows t5"), "the menu on another row isn't for that row")
-        XCTAssertTrue(try menuTitles(try row("t5")).contains(SpotiglassL10n.string("browser.track.play")), "the menu has no Play")
+        XCTAssertTrue(
+            try menuTitles(try row("t5")).contains(SpotiglassL10n.string("browser.track.play")), "the menu has no Play")
     }
 
     private static func firstTableView(in view: NSView) -> NSTableView? {

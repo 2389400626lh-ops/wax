@@ -126,7 +126,7 @@ struct ArtistDetailContent: View {
                 rowBuilder: { track, isSelected in trackRow(for: track, marks: marks, isSelected: isSelected) },
                 playSelection: { selectedIDs in
                     guard let track = detail.tracks.first(where: { selectedIDs.contains($0.id) }),
-                          let uri = track.playableURI
+                        let uri = track.playableURI
                     else { return }
                     playTrack(uri)
                 },
@@ -159,7 +159,8 @@ struct ArtistDetailContent: View {
         VStack(alignment: .leading, spacing: SpotiglassDesign.Layout.sectionSpacing) {
             albumStrip(title: SpotiglassL10n.string("browser.albums"), albums: detail.albums, group: .album)
             albumStrip(title: SpotiglassL10n.string("browser.singles"), albums: detail.singles, group: .single)
-            albumStrip(title: SpotiglassL10n.string("browser.compilations"), albums: detail.compilations, group: .compilation)
+            albumStrip(
+                title: SpotiglassL10n.string("browser.compilations"), albums: detail.compilations, group: .compilation)
             albumStrip(title: SpotiglassL10n.string("browser.appearsOn"), albums: detail.appearsOn, group: .appearsOn)
             if detail.canLoadMoreAlbums || detail.isLoadingMoreAlbums {
                 loadMoreButton
@@ -175,7 +176,8 @@ struct ArtistDetailContent: View {
                 // the sibling playlist screen explains itself (#135).
                 EmptyStateView(
                     title: SpotiglassL10n.string("browser.artist.empty.title"),
-                    message: SpotiglassL10n.format("browser.artist.empty.message", MusicServiceSelection.current.displayName)
+                    message: SpotiglassL10n.format(
+                        "browser.artist.empty.message", MusicServiceSelection.current.displayName)
                 )
             }
         }
@@ -194,7 +196,9 @@ struct ArtistDetailContent: View {
                 let selectedRows = browserViewModel.selectedRowsForMenus
                 VStack(spacing: 0) {
                     ForEach(detail.libraryTracks) { track in
-                        marks.row(for: track) { mark in libraryTrackRow(for: track, mark: mark, selectedRows: selectedRows) }
+                        marks.row(for: track) { mark in
+                            libraryTrackRow(for: track, mark: mark, selectedRows: selectedRows)
+                        }
                     }
                 }
                 .padding(.horizontal, SpotiglassDesign.Layout.insetListContentInset)
@@ -306,29 +310,34 @@ struct ArtistDetailContent: View {
             isSelected: browserViewModel.selectedDetailTrackIDs.contains(track.id),
             drawsRowHighlights: false,
             isKeyboardFocusable: false,
-            trackOpsMenuItems: { trackMenu(for: browserViewModel.effectiveTrackTargets(for: track, selectedRows: selectedRows)) }
+            trackOpsMenuItems: {
+                trackMenu(for: browserViewModel.effectiveTrackTargets(for: track, selectedRows: selectedRows))
+            }
         )
     }
 
     /// The song menu for `targets`, after its Play item: the table's rows and the library's.
     private func trackMenu(for targets: [TrackRowViewModel]) -> AnyView {
-        AnyView(TrackOpsMenuItems(
-            targets: targets,
-            browserViewModel: browserViewModel,
-            sourcePlaylistID: nil,
-            onRequestCreatePlaylist: onRequestCreatePlaylist,
-            onRequestLibraryContinuation: onRequestLibraryContinuation,
-            openArtist: { target in
-                if let id = target.id { openArtist(MusicArtistRef(id: id, name: target.name)) }
-            },
-            addToQueue: addToQueue,
-            hasPlaybackDevice: hasPlaybackDevice,
-            copyableURI: targets.count == 1 ? targets.first?.playableURI : nil
-        ))
+        AnyView(
+            TrackOpsMenuItems(
+                targets: targets,
+                browserViewModel: browserViewModel,
+                sourcePlaylistID: nil,
+                onRequestCreatePlaylist: onRequestCreatePlaylist,
+                onRequestLibraryContinuation: onRequestLibraryContinuation,
+                openArtist: { target in
+                    if let id = target.id { openArtist(MusicArtistRef(id: id, name: target.name)) }
+                },
+                addToQueue: addToQueue,
+                hasPlaybackDevice: hasPlaybackDevice,
+                copyableURI: targets.count == 1 ? targets.first?.playableURI : nil
+            ))
     }
 
     @ViewBuilder
-    private func albumStrip(title: String?, albums: [ArtistAlbumRowViewModel], group: MusicArtistAlbumGroup) -> some View {
+    private func albumStrip(title: String?, albums: [ArtistAlbumRowViewModel], group: MusicArtistAlbumGroup)
+        -> some View
+    {
         if albums.isEmpty {
             EmptyView()
         } else {
@@ -448,7 +457,10 @@ struct ArtistDetailContent: View {
                     ProgressView()
                         .controlSize(.small)
                 }
-                Text(detail.isLoadingMoreAlbums ? SpotiglassL10n.string("browser.artist.loadingMore") : SpotiglassL10n.string("browser.artist.loadMore"))
+                Text(
+                    detail.isLoadingMoreAlbums
+                        ? SpotiglassL10n.string("browser.artist.loadingMore")
+                        : SpotiglassL10n.string("browser.artist.loadMore"))
             }
             .frame(maxWidth: .infinity)
         }
