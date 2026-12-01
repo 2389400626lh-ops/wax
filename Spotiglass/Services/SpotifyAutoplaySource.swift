@@ -293,8 +293,8 @@ struct SpotifyAutoplayReads: SpotifyAutoplayCatalog, @unchecked Sendable {
         // try?: a cache file that can't be read only leaves its songs out; search still works.
         if let summaries = try? cache.loadPlaylistsBundle()?.playlists, !summaries.isEmpty {
             let playlists = summaries.compactMap { summary -> [MusicTrack]? in
-                // try?: as above, an unreadable playlist file leaves that playlist out.
                 guard
+                    // try?: as above, an unreadable playlist file leaves that playlist out.
                     let items = try? cache.loadTracksIgnoringAge(playlistID: summary.id, snapshotID: summary.snapshotID)
                 else { return nil }
                 return items.compactMap(\.continuationTrack)

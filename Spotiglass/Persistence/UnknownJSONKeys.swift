@@ -144,7 +144,7 @@ final class UnknownJSONKeys: @unchecked Sendable {
         }
         var oldByID: [String: [String: JSONValue]] = [:]
         for case .object(let row) in old {
-            if case let .string(id)? = row[idKey], oldByID[id] == nil { oldByID[id] = row }
+            if case .string(let id)? = row[idKey], oldByID[id] == nil { oldByID[id] = row }
         }
         return new.map { row -> JSONValue in
             guard case .object(let newRow) = row, case .string(let id)? = newRow[idKey], let oldRow = oldByID[id] else {
