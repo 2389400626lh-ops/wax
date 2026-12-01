@@ -175,7 +175,8 @@ struct BrowserToolbarItems<RefreshButton: View>: ToolbarContent {
                 .hiddenFromAccessibilityBehindPalette()
             } else if canDisconnect {
                 Button(action: confirmDisconnect) {
-                    Label(SpotiglassL10n.string("browser.disconnect"), systemImage: "rectangle.portrait.and.arrow.right")
+                    Label(
+                        SpotiglassL10n.string("browser.disconnect"), systemImage: "rectangle.portrait.and.arrow.right")
                 }
                 .help(SpotiglassL10n.string("browser.disconnect"))
                 .accessibilityHint(disconnectHint)

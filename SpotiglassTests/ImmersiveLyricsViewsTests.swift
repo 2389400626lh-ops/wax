@@ -2,6 +2,7 @@ import MusicKit
 import SwiftUI
 import ViewInspector
 import XCTest
+
 @testable import Spotiglass
 
 @MainActor
@@ -122,7 +123,8 @@ final class ImmersiveLyricsViewsTests: XCTestCase {
     func testMainLayoutWideShowsTrackTitle() async throws {
         let settings = try ViewTestHost.makeSettingsStore()
         let api = MockPlaybackAPI()
-        let playback = PlaybackSessionViewModel(provider: SpotifyPlaybackProvider(playbackAPI: api, webCommander: MockWebPlaybackCommander()))
+        let playback = PlaybackSessionViewModel(
+            provider: SpotifyPlaybackProvider(playbackAPI: api, webCommander: MockWebPlaybackCommander()))
         let queue = QueueViewModel(
             provider: SpotifyPlaybackProvider(playbackAPI: api),
             playbackSession: playback,
@@ -158,7 +160,8 @@ final class ImmersiveLyricsViewsTests: XCTestCase {
     func testImmersiveLyricsViewHostsWhenPlaying() async throws {
         let settings = try ViewTestHost.makeSettingsStore()
         let api = MockPlaybackAPI()
-        let playback = PlaybackSessionViewModel(provider: SpotifyPlaybackProvider(playbackAPI: api, webCommander: MockWebPlaybackCommander()))
+        let playback = PlaybackSessionViewModel(
+            provider: SpotifyPlaybackProvider(playbackAPI: api, webCommander: MockWebPlaybackCommander()))
         let queue = QueueViewModel(
             provider: SpotifyPlaybackProvider(playbackAPI: api),
             playbackSession: playback,
@@ -193,7 +196,8 @@ final class ImmersiveLyricsViewsTests: XCTestCase {
     func testClosedLyricsLoadNothingAndOpeningAgainLoadsTheSongNow() async throws {
         let settings = try ViewTestHost.makeSettingsStore()
         let api = MockPlaybackAPI()
-        let playback = PlaybackSessionViewModel(provider: SpotifyPlaybackProvider(playbackAPI: api, webCommander: MockWebPlaybackCommander()))
+        let playback = PlaybackSessionViewModel(
+            provider: SpotifyPlaybackProvider(playbackAPI: api, webCommander: MockWebPlaybackCommander()))
         let queue = QueueViewModel(
             provider: SpotifyPlaybackProvider(playbackAPI: api),
             playbackSession: playback,
@@ -244,7 +248,8 @@ final class ImmersiveLyricsViewsTests: XCTestCase {
     func testClosingLyricsStopsTheirWaitForTheConnection() async throws {
         let settings = try ViewTestHost.makeSettingsStore()
         let api = MockPlaybackAPI()
-        let playback = PlaybackSessionViewModel(provider: SpotifyPlaybackProvider(playbackAPI: api, webCommander: MockWebPlaybackCommander()))
+        let playback = PlaybackSessionViewModel(
+            provider: SpotifyPlaybackProvider(playbackAPI: api, webCommander: MockWebPlaybackCommander()))
         let queue = QueueViewModel(
             provider: SpotifyPlaybackProvider(playbackAPI: api),
             playbackSession: playback,
@@ -291,7 +296,8 @@ final class ImmersiveLyricsViewsTests: XCTestCase {
         await fulfillment(of: [waitEnded], timeout: 10)
         await lyrics.networkCameBack()
         await AppKitTestSupport.settle(passes: 3)
-        XCTAssertEqual(fetched.uris, [track.uri], "the closed lyrics loaded their song again when the network came back")
+        XCTAssertEqual(
+            fetched.uris, [track.uri], "the closed lyrics loaded their song again when the network came back")
     }
 
     /// #438: a small repeat button sat next to the song title in the lyrics, a second copy of
@@ -313,27 +319,27 @@ final class ImmersiveLyricsViewsTests: XCTestCase {
 
         for mode in [MusicRepeatMode.off, .context, .track] {
             for isCompact in [false, true] {
-            playback.repeatMode = mode
-            let column = ImmersiveLyricsLeftColumnView(
-                playbackViewModel: playback,
-                queueViewModel: queue,
-                navigateToArtist: { _ in },
-                navigateToAlbum: { _, _, _ in },
-                currentTrack: track,
-                isCompact: isCompact
-            )
-            ViewTestHost.host(column, size: CGSize(width: 320, height: 640))
-            XCTAssertNoThrow(try column.inspect().find(text: "Title"), "the title is missing")
-            // ViewInspector can't read accessibility labels on macOS 26+, so look for the icon:
-            // the stray button drew "infinity.circle" / "infinity.circle.fill".
-            let symbols = try column.inspect().findAll(ViewType.Image.self)
-                .compactMap { try? $0.actualImage().name() }
-            XCTAssertFalse(symbols.isEmpty, "the column's images were not read")
-            let repeatSymbols = symbols.filter { $0.contains("infinity") || $0.contains("repeat") }
-            XCTAssertEqual(
-                repeatSymbols, [],
-                "a repeat button is back next to the title with repeat \(mode), compact \(isCompact)"
-            )
+                playback.repeatMode = mode
+                let column = ImmersiveLyricsLeftColumnView(
+                    playbackViewModel: playback,
+                    queueViewModel: queue,
+                    navigateToArtist: { _ in },
+                    navigateToAlbum: { _, _, _ in },
+                    currentTrack: track,
+                    isCompact: isCompact
+                )
+                ViewTestHost.host(column, size: CGSize(width: 320, height: 640))
+                XCTAssertNoThrow(try column.inspect().find(text: "Title"), "the title is missing")
+                // ViewInspector can't read accessibility labels on macOS 26+, so look for the icon:
+                // the stray button drew "infinity.circle" / "infinity.circle.fill".
+                let symbols = try column.inspect().findAll(ViewType.Image.self)
+                    .compactMap { try? $0.actualImage().name() }
+                XCTAssertFalse(symbols.isEmpty, "the column's images were not read")
+                let repeatSymbols = symbols.filter { $0.contains("infinity") || $0.contains("repeat") }
+                XCTAssertEqual(
+                    repeatSymbols, [],
+                    "a repeat button is back next to the title with repeat \(mode), compact \(isCompact)"
+                )
             }
         }
     }
@@ -366,7 +372,8 @@ final class ImmersiveLyricsViewsTests: XCTestCase {
                 linksToLibrary: linksToLibrary
             )
             ViewTestHost.host(column, size: CGSize(width: 320, height: 640))
-            XCTAssertNoThrow(try column.inspect().find(text: "Album"), "the album name is missing, links \(linksToLibrary)")
+            XCTAssertNoThrow(
+                try column.inspect().find(text: "Album"), "the album name is missing, links \(linksToLibrary)")
             let buttons = try column.inspect().findAll(ViewType.Button.self)
             let showsQueue = (try? column.inspect().find(text: nextInQueue)) != nil
             if linksToLibrary {
@@ -425,18 +432,21 @@ final class ImmersiveLyricsViewsTests: XCTestCase {
     func testBackgroundLayerBuildsAllTransparencyAndArtworkBranches() {
         let url = URL(string: "https://example.com/cover.png")!
 
-        _ = ImmersiveLyricsBackgroundLayer(
-            reduceTransparency: true,
-            albumArtURL: nil
-        ).body
-        _ = ImmersiveLyricsBackgroundLayer(
-            reduceTransparency: false,
-            albumArtURL: nil
-        ).body
-        _ = ImmersiveLyricsBackgroundLayer(
-            reduceTransparency: false,
-            albumArtURL: url
-        ).body
+        _ =
+            ImmersiveLyricsBackgroundLayer(
+                reduceTransparency: true,
+                albumArtURL: nil
+            ).body
+        _ =
+            ImmersiveLyricsBackgroundLayer(
+                reduceTransparency: false,
+                albumArtURL: nil
+            ).body
+        _ =
+            ImmersiveLyricsBackgroundLayer(
+                reduceTransparency: false,
+                albumArtURL: url
+            ).body
     }
 
     func testBlurredArtworkRendersInitialImageWithoutInspection() {
@@ -550,9 +560,10 @@ final class ImmersiveLyricsViewsTests: XCTestCase {
             return true
         }
 
-        let host = NSHostingView(rootView: AnyView(
-            ImmersiveBlurredArtwork(url: catalog, initialImage: red, registry: registry)
-        ))
+        let host = NSHostingView(
+            rootView: AnyView(
+                ImmersiveBlurredArtwork(url: catalog, initialImage: red, registry: registry)
+            ))
         host.frame = NSRect(x: 0, y: 0, width: 360, height: 280)
         host.layoutSubtreeIfNeeded()
         // The cover can fade in: wait until it shows, however late a busy machine draws it (#567).
@@ -711,7 +722,10 @@ final class ImmersiveLyricsViewsTests: XCTestCase {
         let active = ImmersiveLyricsLineText("Active line", distance: 0, size: .medium)
         let inactive = ImmersiveLyricsLineText("Far line", distance: 3, size: .large)
         ViewTestHost.host(
-            VStack { active; inactive },
+            VStack {
+                active
+                inactive
+            },
             size: CGSize(width: 360, height: 120)
         )
         XCTAssertNoThrow(try active.inspect().find(text: "Active line"))
@@ -763,10 +777,9 @@ final class ImmersiveLyricsViewsTests: XCTestCase {
         let line = TappableLyricLine(
             isActive: false,
             reduceMotion: true,
-            onTap: { tapped = true }
-        ) {
-            Text("First")
-        }
+            onTap: { tapped = true },
+            content: { Text("First") }
+        )
 
         ViewTestHost.host(line, size: CGSize(width: 400, height: 80))
         try line.inspect().button().tap()
@@ -800,22 +813,24 @@ final class ImmersiveLyricsViewsTests: XCTestCase {
 
     func testNextInQueueSectionEmptyAndPopulated() async throws {
         let api = MockPlaybackAPI()
-        let playback = PlaybackSessionViewModel(provider: SpotifyPlaybackProvider(playbackAPI: api, webCommander: MockWebPlaybackCommander()))
+        let playback = PlaybackSessionViewModel(
+            provider: SpotifyPlaybackProvider(playbackAPI: api, webCommander: MockWebPlaybackCommander()))
         let queue = QueueViewModel(
             provider: SpotifyPlaybackProvider(playbackAPI: api),
             playbackSession: playback,
             pollIntervalNanoseconds: 60_000_000_000
         )
         playback.handle(.ready(deviceID: "device-1"))
-        playback.handle(.stateChanged(
-            PlaybackNowPlaying(
-                name: "Current", artists: ["A"], albumName: "Al", albumID: "al-1",
-                albumArtURL: nil, durationMilliseconds: 180_000, positionMilliseconds: 0,
-                uri: "spotify:track:cur"
-            ),
-            isPaused: false,
-            nextTracks: []
-        ))
+        playback.handle(
+            .stateChanged(
+                PlaybackNowPlaying(
+                    name: "Current", artists: ["A"], albumName: "Al", albumID: "al-1",
+                    albumArtURL: nil, durationMilliseconds: 180_000, positionMilliseconds: 0,
+                    uri: "spotify:track:cur"
+                ),
+                isPaused: false,
+                nextTracks: []
+            ))
         playback.repeatMode = .track
 
         let emptySection = ImmersiveLyricsNextInQueueSectionView(
@@ -838,15 +853,16 @@ final class ImmersiveLyricsViewsTests: XCTestCase {
                 uri: "spotify:track:next"
             )
         ]
-        playback.handle(.stateChanged(
-            PlaybackNowPlaying(
-                name: "Current", artists: ["A"], albumName: "Al", albumID: "al-1",
-                albumArtURL: nil, durationMilliseconds: 180_000, positionMilliseconds: 0,
-                uri: "spotify:track:cur"
-            ),
-            isPaused: false,
-            nextTracks: sdkNext
-        ))
+        playback.handle(
+            .stateChanged(
+                PlaybackNowPlaying(
+                    name: "Current", artists: ["A"], albumName: "Al", albumID: "al-1",
+                    albumArtURL: nil, durationMilliseconds: 180_000, positionMilliseconds: 0,
+                    uri: "spotify:track:cur"
+                ),
+                isPaused: false,
+                nextTracks: sdkNext
+            ))
         playback.repeatMode = .off
         await queue.refreshQueue()
 
@@ -940,8 +956,8 @@ private struct StandInCover: View {
     }
 }
 
-private extension NSColor {
-    var redOverBlack: CGFloat { redComponent * alphaComponent }
+extension NSColor {
+    fileprivate var redOverBlack: CGFloat { redComponent * alphaComponent }
 }
 
 /// The songs a test's lyrics were fetched for.
