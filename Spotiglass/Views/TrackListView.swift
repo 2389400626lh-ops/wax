@@ -394,12 +394,14 @@ struct TrackListSelectionShortcuts: NSViewRepresentable {
             let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
             switch event.type {
             case .keyDown:
-                guard modifiers.subtracting([.capsLock, .numericPad, .function]) == .command,
-                    event.charactersIgnoringModifiers?.lowercased() == "a",
-                    let table = window.firstResponder as? NSTableView, isOurs(table)
-                else { return event }
+                guard let table = window.firstResponder as? NSTableView, isOurs(table) else { return event }
+                let keys = modifiers.subtracting([.capsLock, .numericPad, .function])
+                if let down = TrackListSelectionShortcuts.arrowDirection(of: event), keys.isSubset(of: .shift) {
+                    return arrow(down: down, extending: keys == .shift, in: table) ? nil : event
+                }
+                guard keys == .command, event.charactersIgnoringModifiers?.lowercased() == "a" else { return event }
                 shortcuts.selection = Set(shortcuts.tracks.map(\.id))
-                shiftClick.selectedAll()
+                shiftClick.selectedAll(tracks: shortcuts.tracks)
                 return nil
             case .leftMouseUp:
                 // The table selects on a mouse-up too: given the shift-click's, it made the
@@ -433,6 +435,28 @@ struct TrackListSelectionShortcuts: NSViewRepresentable {
             default:
                 return event
             }
+        }
+
+        /// Up or down, with or without shift, after a selection set here (#718). The table never
+        /// saw that selection: its own selected rows and the row its arrow keys go on from are
+        /// still those of the last click it got, so it would go on from there. Once a click
+        /// reaches the table again, the arrow keys are the table's again.
+        private func arrow(down: Bool, extending: Bool, in table: NSTableView) -> Bool {
+            // Most arrow presses are the table's: they don't pay for looking up every song.
+            guard shiftClick.leadID != nil, let shortcuts, let rowsAbove = shortcuts.rowsAboveTracks,
+                let moved = shiftClick.arrow(
+                    down: down, extending: extending,
+                    positions: TrackListSelectionShortcuts.positions(of: shortcuts.tracks), tracks: shortcuts.tracks
+                )
+            else { return false }
+            shortcuts.selection = moved.selection
+            if let row = TrackListSelectionShortcuts.row(
+                ofTrackAt: moved.leadIndex, rowsAbove: rowsAbove, rowCount: table.numberOfRows,
+                trackCount: shortcuts.tracks.count
+            ) {
+                table.scrollRowToVisible(row)
+            }
+            return true
         }
 
         /// The table this list is: the one whose scroll view covers the marker.
@@ -482,6 +506,27 @@ struct TrackListSelectionShortcuts: NSViewRepresentable {
         return index
     }
 
+    /// The table's row of the song at `index`: ``trackIndex(atRow:rowsAbove:rowCount:trackCount:)`` the
+    /// other way round.
+    static func row(ofTrackAt index: Int, rowsAbove: RowsAboveTracks, rowCount: Int, trackCount: Int) -> Int? {
+        let first = rowsAbove == .noRows ? 0 : rowCount - trackCount
+        let row = first + index
+        guard first >= 0, (0..<trackCount).contains(index), row < rowCount else { return nil }
+        return row
+    }
+
+    /// `true` for the down arrow, `false` for the up arrow, `nil` for any other key.
+    static func arrowDirection(of event: NSEvent) -> Bool? {
+        guard event.type == .keyDown, let key = event.charactersIgnoringModifiers?.unicodeScalars.first else {
+            return nil
+        }
+        switch Int(key.value) {
+        case NSDownArrowFunctionKey: return true
+        case NSUpArrowFunctionKey: return false
+        default: return nil
+        }
+    }
+
     /// Each song's place in the list, worked out when a shift-click needs it.
     static func positions(of tracks: [TrackRowViewModel]) -> [String: Int] {
         Dictionary(tracks.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -505,28 +550,49 @@ struct TrackListSelectionShortcuts: NSViewRepresentable {
 /// keeps them (#694): the song last clicked without shift, and the selection that click left.
 /// So songs picked with ⌘-click stay, a second shift-click swaps only the range, and a selection
 /// made since by ⌘A or shift-arrow is replaced by the range.
+///
+/// After a selection set here (a shift-click or ⌘A), it also keeps the song the arrow keys go on
+/// from (#718), since the table never saw that selection.
 struct TrackListShiftClick: Equatable {
     /// The song a shift-click extends from: the last one clicked without shift, or the song
     /// selected alone (an arrow key moves it).
     private(set) var anchorID: String?
     /// What a shift-click adds its range to.
     private(set) var base: Set<String> = []
+    /// The song the arrow keys go on from while the selection is one set here: the song a
+    /// shift-click clicked, the end shift-arrow moved, the song an arrow key selected. `nil` while
+    /// the table's own selection is the shown one, and its arrow keys are right.
+    private(set) var leadID: String?
+    /// The selection last set here, to tell it from a change made elsewhere.
+    private var selectionSetHere: Set<String>?
+    /// Where shift-arrow extends from right after ⌘A: the first song, as with the table's own ⌘A,
+    /// though a shift-click still extends from the song last clicked.
+    private var arrowAnchorID: String?
 
     /// A click without shift on `id` (plain, ⌘ or ⌘-shift), which the table makes: the selection
     /// it leaves, worked out ahead, is what the next shift-clicks keep.
     mutating func clicked(_ id: String, command: Bool, shift: Bool, selection: Set<String>) {
         anchorID = id
         base = !command ? [id] : shift ? selection.union([id]) : selection.symmetricDifference([id])
+        // The table selects this click itself, and its arrow keys go on from it.
+        handBackToTable()
     }
 
-    /// ⌘A: a shift-click after it selects the range alone, as the table's does.
-    mutating func selectedAll() {
+    /// ⌘A: a shift-click after it selects the range alone, as the table's does. The arrow keys
+    /// go on from the last song and shift-arrow extends from the first, as the table's do after
+    /// its own ⌘A.
+    mutating func selectedAll(tracks: [TrackRowViewModel]) {
         base = []
+        leadID = tracks.last?.id
+        arrowAnchorID = tracks.first?.id
+        selectionSetHere = Set(tracks.map(\.id))
     }
 
     /// A song selected alone other than by the last click (an arrow key) is where the next
-    /// shift-click starts.
+    /// shift-click starts. A change not made here (a song removed, the page's own code) hands the
+    /// arrow keys back to the table.
     mutating func selectionChanged(to selection: Set<String>) {
+        if selection != selectionSetHere { handBackToTable() }
         guard selection.count == 1, selection != base else { return }
         anchorID = selection.first
         base = selection
@@ -537,9 +603,51 @@ struct TrackListShiftClick: Equatable {
         guard let anchorID, positions[anchorID] != nil else {
             anchorID = id
             base = []
-            return [id]
+            return setHere([id], lead: id)
         }
-        return TrackListSelectionShortcuts.extend(
-            to: id, from: anchorID, keeping: base, positions: positions, tracks: tracks)
+        return setHere(
+            TrackListSelectionShortcuts.extend(
+                to: id, from: anchorID, keeping: base, positions: positions, tracks: tracks),
+            lead: id)
+    }
+
+    /// Up or down (`extending` with shift) after a selection set here: the selection it makes and
+    /// where the song it moved to is, the way a plain table moves from the song last clicked. Down
+    /// selects the song below that one alone; shift-down moves that end of the range, so after a
+    /// shift-click upwards it shrinks the range from the top. `nil` when the arrow keys are the
+    /// table's.
+    mutating func arrow(
+        down: Bool, extending: Bool, positions: [String: Int], tracks: [TrackRowViewModel]
+    ) -> (selection: Set<String>, leadIndex: Int)? {
+        guard let leadID, let lead = positions[leadID], tracks.indices.contains(lead) else { return nil }
+        let index = min(max(lead + (down ? 1 : -1), 0), tracks.count - 1)
+        let id = tracks[index].id
+        guard extending else {
+            anchorID = id
+            base = [id]
+            return (setHere([id], lead: id), index)
+        }
+        let from = [arrowAnchorID, anchorID].compactMap { $0 }.first { positions[$0] != nil } ?? leadID
+        anchorID = from
+        return (
+            setHere(
+                TrackListSelectionShortcuts.extend(
+                    to: id, from: from, keeping: base, positions: positions, tracks: tracks),
+                lead: id),
+            index
+        )
+    }
+
+    private mutating func setHere(_ selection: Set<String>, lead: String) -> Set<String> {
+        leadID = lead
+        arrowAnchorID = nil
+        selectionSetHere = selection
+        return selection
+    }
+
+    private mutating func handBackToTable() {
+        leadID = nil
+        arrowAnchorID = nil
+        selectionSetHere = nil
     }
 }
