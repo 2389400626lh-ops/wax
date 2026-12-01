@@ -163,6 +163,21 @@ final class PlayPauseRenderScopeTests: XCTestCase {
         assertOnlyTheRowsChanged(resumed, tracks: ["t3"], playlists: ["p1"])
     }
 
+    /// Play/pause changes the bar's views, it doesn't build them again (#678). The title used to
+    /// swap between a row with Paused and one without, building the title anew (three times over,
+    /// inside a `ViewThatFits`) on every press, and the volume control ran again with the bar and
+    /// built its slider and its button anew to measure them: together about a third of the time a
+    /// press took to show.
+    func testPlayPauseKeepsThePlayerBarsViews() async throws {
+        let playback = try await hostBrowserPlaying()
+        for state: PlaybackConnectionState in [.paused(Self.nowPlaying("t3")), .playing(Self.nowPlaying("t3"))] {
+            let counts = await bodies { playback.setConnectionState(state) }
+            XCTAssertNotNil(counts["PlaybackControlsView"], "the bar didn't show \(state)")
+            XCTAssertNil(counts["PlaybackControlsView.title.appeared"], "the bar built its title again for \(state)")
+            XCTAssertNil(counts["PlaybackVolumeControl"], "the volume ran again for \(state)")
+        }
+    }
+
     func testANewTrackRerendersOnlyTheOldAndTheNewPlayingRow() async throws {
         let playback = try await hostBrowserPlaying()
 

@@ -66,8 +66,8 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 
 | Interaction | What you do | Median | Checked | Issue |
 |---|---|---|---|---|
-| `playback.toggle.key` | Space pauses or resumes | 38 | 40 | |
-| `playback.toggle.click` | Click the play/pause button | 36 | 38 | |
+| `playback.toggle.key` | Space pauses or resumes | 40-48 → 31-34 | 43-50 → 32-36 | #678 |
+| `playback.toggle.click` | Click the play/pause button | 39-47 → 31-35 | 41-47 → 35-38 | #678 |
 | `playback.next` | ⇧⌘→ skips to the next song | 37 | 39 | fixed in #687 (was never) |
 | `playback.previous` | ⇧⌘← goes back a song | 38 | 39-53 | #704 (was never; shows at once since #687) |
 | `playback.seek` | ⌘→ jumps ahead in the song | 24-30 | 30-46 | #730 (was never) |
@@ -82,7 +82,7 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `page.search` | ⌘F opens Search | 86 | 89 | #675 |
 | `page.back` | ⌘[ goes back a page | 41-62 | 45-63 | #730 (was never) |
 | `page.sidebarClick` | Click a playlist in the sidebar | 60 | 66 | #675 |
-| `playback.toggle.longList` | Space with the 1000-song playlist open | 36 | 37 | |
+| `playback.toggle.longList` | Space with the 1000-song playlist open | 40-52 → 30-36 | 44-63 → 31-48 | #678 |
 | `list.scroll` | Scrolling a 1000-song playlist | 30 | 37 | |
 | `settings.open` | ⌘, opens Settings (Settings on screen) | 99 → 43-53 | 113 → 46-61 | #676 |
 
@@ -117,6 +117,15 @@ branch, three runs under load 3-7 gave the higher ones. Play/pause is at 45-47 m
 (#726), so that's not only load. Shuffle, repeat and ⌘[ stay on the `known` list until #730 gets
 them to 40 ms checked, and so does seek: it passes, but its checked time reached 45-46 ms in two
 runs, too close to 50 for the list's 40 ms rule (#678).
+
+Play/pause after #678 (2026-12-01, three runs each of the old and the new bar taking turns, on a
+Mac mini under load 9-51): about 10 ms less per press. The bar built views again on every press:
+the title swapped between a row with Paused and one without, which built the title three times
+over inside a `ViewThatFits` and measured it again, and the volume control ran again with the bar
+and built its slider and its compact button anew to measure them. The title row now keeps the
+title and Paused and only places them, and the volume runs again only when the volume changes. The
+old bar went over 50 ms in one of the three runs; the new one's highest checked time was 48 ms,
+once, with the long playlist open while the Mac was under load 22.
 
 After #675 (same Mac, with other builds running beside it, so all four times are higher than the
 table's): ⌘F to Search went from 94 / 110 to 36 / 39 ms, a sidebar click from 82 / 88 to 51 / 54.
