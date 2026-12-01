@@ -207,8 +207,8 @@ final class TrackListTableFocus {
         if window.firstResponder !== found { window.makeFirstResponder(found) }
     }
 
-    /// Watches the window's mouse-downs for a double-click on the table, and leaves each one to
-    /// the table as it is.
+    /// Watches the window's mouse-downs for a click on the table (the keyboard) and a double-click
+    /// (playing the row), and leaves each one to the table as it is.
     func watchDoubleClicks() {
         guard monitor == nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
@@ -230,15 +230,21 @@ final class TrackListTableFocus {
     }
 
     private func handleMouseDown(_ event: NSEvent) {
+        guard let window = probe?.window, event.window === window,
+              let table = currentTable(),
+              // On the table itself, not on something over it (a banner, a toast) that covers a row.
+              let hit = window.contentView?.hitTest(event.locationInWindow), hit.isDescendant(of: table)
+        else { return }
+        // A click on a row that was selected already changes no selection, so nothing else gives
+        // the table the keyboard back when it went elsewhere.
+        if window.firstResponder !== table {
+            DispatchQueue.main.async { [weak self] in self?.focusTable() }
+        }
         guard event.clickCount == 2,
               event.modifierFlags.isDisjoint(with: [.command, .shift]),
               let onDoubleClick,
-              let window = probe?.window, event.window === window,
-              event.timestamp != lastDoubleClick,
-              let table = currentTable()
+              event.timestamp != lastDoubleClick
         else { return }
-        // On the table itself, not on something over it (a banner, a toast) that covers a row.
-        guard let hit = window.contentView?.hitTest(event.locationInWindow), hit.isDescendant(of: table) else { return }
         let point = table.convert(event.locationInWindow, from: nil)
         let row = table.row(at: point)
         // The first click of the two selected the row; the list's header and footer can't be.

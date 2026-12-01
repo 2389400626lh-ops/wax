@@ -133,6 +133,29 @@ final class TrackSelectionMenuStateTests: XCTestCase {
         XCTAssertEqual(api.savedTrackStatusesCalls, [["saved", "new"]])
     }
 
+    /// A lookup still on its way when the account signs out doesn't write the old account's
+    /// answer into the emptied cache: the next account's menus would offer the wrong Liked
+    /// Songs item (#689).
+    func testALookupOnItsWayAtSignOutLeavesTheCacheEmpty() async {
+        let asked = AsyncSignal()
+        let answer = AsyncSignal()
+        let api = MockBrowsingAPI(playlistResults: [], trackResults: [:], savedTrackStatusesHandler: { ids in
+            asked.signal()
+            await answer.wait()
+            return ids.map { _ in true }
+        })
+        let viewModel = PlaylistBrowserViewModel(api: api, cache: MockBrowsingCache())
+        let lookup = Task { await viewModel.loadSavedTrackStates(for: [makeRow(id: "saved", playable: true)]) }
+        await asked.wait()
+
+        viewModel.clearForSignOut()
+        answer.signal()
+        await lookup.value
+
+        XCTAssertEqual(viewModel.savedTrackStates, [:], "the old account's answer came back after the sign-out")
+        XCTAssertTrue(viewModel.savedTrackLookupsInFlight.isEmpty)
+    }
+
     /// The answers come in on their own time, for the rows on screen, at moments like a
     /// play/pause. Only a song menu reads them, when it opens, so they don't draw the browser
     /// again: published, each one drew the sidebar and the detail column (#689).

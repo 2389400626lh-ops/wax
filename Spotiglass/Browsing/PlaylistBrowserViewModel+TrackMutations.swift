@@ -122,6 +122,13 @@ extension PlaylistBrowserViewModel {
 
     static let menuPreparationSettle: Duration = .milliseconds(250)
 
+    /// Throws the saved states away, and with them the answers of lookups still on their way.
+    func forgetSavedTrackStates() {
+        savedTrackStates = [:]
+        savedTrackLookupsInFlight = []
+        savedTrackStatesGeneration &+= 1
+    }
+
     /// Looks up whether `rows`, the rows on screen now, are in Liked Songs, for their menus to
     /// show (#689). Only once the rows on screen stop changing for a moment: a scroll of any
     /// kind (trackpad, mouse wheel, arrow keys) brings new rows nearly every frame, and asking
@@ -156,10 +163,12 @@ extension PlaylistBrowserViewModel {
         let missing = ids.filter { savedTrackStates[$0] == nil && !savedTrackLookupsInFlight.contains($0) }
         guard !missing.isEmpty else { return }
         savedTrackLookupsInFlight.formUnion(missing)
-        defer { savedTrackLookupsInFlight.subtract(missing) }
+        let generation = savedTrackStatesGeneration
+        defer { if generation == savedTrackStatesGeneration { savedTrackLookupsInFlight.subtract(missing) } }
         do {
             let statuses = try await api.savedTrackStatuses(ids: missing)
-            guard !Task.isCancelled, statuses.count == missing.count else { return }
+            // Thrown away meanwhile (a sign-out, an album saved): the answer is for what was.
+            guard !Task.isCancelled, statuses.count == missing.count, generation == savedTrackStatesGeneration else { return }
             for (id, status) in zip(missing, statuses) {
                 savedTrackStates[id] = status
             }

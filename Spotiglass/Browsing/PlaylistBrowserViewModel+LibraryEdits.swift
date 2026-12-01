@@ -407,7 +407,7 @@ extension PlaylistBrowserViewModel {
                 try await api.saveAlbums(ids: [albumID])
             }
             // The album's songs changed too; their liked state loads again when a menu needs it.
-            savedTrackStates = [:]
+            forgetSavedTrackStates()
             invalidateLikedSongsCache()
             if isSaved { recountPlaylistTracksAfterLibraryRemoval() }
             await refreshLikedSongsDetailAfterMutation()

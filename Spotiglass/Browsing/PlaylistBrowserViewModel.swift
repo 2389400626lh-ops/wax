@@ -45,6 +45,9 @@ final class PlaylistBrowserViewModel: ObservableObject {
     internal(set) var savedTrackStates: [String: Bool] = [:]
     /// Track IDs a `savedTrackStatuses` lookup is on its way for.
     var savedTrackLookupsInFlight: Set<String> = []
+    /// Moves on whenever the saved states are thrown away (a sign-out, an album saved or removed),
+    /// so a lookup that was on its way then doesn't write its answer into the emptied cache.
+    var savedTrackStatesGeneration = 0
     /// Library state keyed by album ID, for providers that can save albums.
     @Published internal(set) var savedAlbumStates: [String: Bool] = [:]
     /// The playlist whose header should start editing its name when it shows
@@ -364,7 +367,9 @@ final class PlaylistBrowserViewModel: ObservableObject {
         completeRowsOnScreen = nil
         likedSongsMutationGeneration += 1
         lastLikedSongsRevalidationAt = nil
-        savedTrackStates = [:]
+        menuPreparationTask?.cancel()
+        menuPreparationTask = nil
+        forgetSavedTrackStates()
         savedAlbumStates = [:]
         playlistPendingDeletion = nil
         pendingLibraryRemoval = nil

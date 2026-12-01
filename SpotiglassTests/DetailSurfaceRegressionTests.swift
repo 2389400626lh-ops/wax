@@ -500,6 +500,12 @@ final class DetailSurfaceRegressionTests: XCTestCase {
         window.makeFirstResponder(nil)
         try select(["t3"])
         XCTAssertTrue(window.firstResponder === table, "the table didn't get the keyboard back")
+        // A click on the row that is selected already changes no selection; it gives the table the
+        // keyboard back all the same.
+        window.makeFirstResponder(nil)
+        click(try row("t3"), clickCount: 1)
+        let refocused = await AppKitTestSupport.settle(until: { window.firstResponder === table })
+        XCTAssertTrue(refocused, "a click on the selected row left the table without the keyboard")
 
         // A double-click on a selected row plays it. The first click of the two selects the row; a
         // posted click doesn't always get that far in a test (GitHub's runners don't hand it to the
