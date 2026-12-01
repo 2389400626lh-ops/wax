@@ -2,6 +2,7 @@ import AppKit
 import Combine
 import SwiftUI
 import XCTest
+
 @testable import Spotiglass
 
 @MainActor
@@ -34,7 +35,8 @@ final class LyricsOverlayControllerTests: XCTestCase {
     func testAttachDetachAndDismiss() async {
         let controller = LyricsOverlayController()
         let api = MockPlaybackAPI()
-        let playback = PlaybackSessionViewModel(provider: SpotifyPlaybackProvider(playbackAPI: api, webCommander: MockWebPlaybackCommander()))
+        let playback = PlaybackSessionViewModel(
+            provider: SpotifyPlaybackProvider(playbackAPI: api, webCommander: MockWebPlaybackCommander()))
         let queue = QueueViewModel(
             provider: SpotifyPlaybackProvider(playbackAPI: api),
             playbackSession: playback,
@@ -77,7 +79,9 @@ final class LyricsOverlayControllerTests: XCTestCase {
         controller.isPresented = true
         XCTAssertTrue(controller.presentation.isPresented)
         XCTAssertFalse(controller.chromePresentation.isPresented, "the toolbar changed in the lyrics' own frame")
-        XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { controller.chromePresentation.isPresented }), "the toolbar never followed")
+        XCTAssertTrue(
+            AppKitTestSupport.pumpRunLoop(until: { controller.chromePresentation.isPresented }),
+            "the toolbar never followed")
         XCTAssertEqual(chromeChanges, 1)
 
         controller.isPresented = false

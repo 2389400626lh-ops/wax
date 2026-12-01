@@ -252,7 +252,8 @@ struct SpotifyAutoplayLibraryIndex: Equatable {
             for other in playlistArtists[index] where other != key { shared[other, default: 0] += 1 }
         }
         guard let most = shared.values.max() else { return [] }
-        return shared
+        return
+            shared
             .sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }
             .compactMap { other, count in
                 nameByKey[other].map {
@@ -293,7 +294,8 @@ struct SpotifyAutoplayReads: SpotifyAutoplayCatalog, @unchecked Sendable {
         if let summaries = try? cache.loadPlaylistsBundle()?.playlists, !summaries.isEmpty {
             let playlists = summaries.compactMap { summary -> [MusicTrack]? in
                 // try?: as above, an unreadable playlist file leaves that playlist out.
-                guard let items = try? cache.loadTracksIgnoringAge(playlistID: summary.id, snapshotID: summary.snapshotID)
+                guard
+                    let items = try? cache.loadTracksIgnoringAge(playlistID: summary.id, snapshotID: summary.snapshotID)
                 else { return nil }
                 return items.compactMap(\.continuationTrack)
             }
