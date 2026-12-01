@@ -68,10 +68,12 @@ ISSUE_REF = re.compile(
 )
 
 # Plain text for the update window: no Markdown, no numbers with #, no links.
-PLAIN_FORBIDDEN = re.compile(r"#|\*|`|\[|\]|<|>|https?://|\bnull\b|\bundefined\b|\bNone\b")
-# Markdown prose: anything goes except a leaked null or an issue number the
-# writer made up (the real links are added from the facts).
-PROSE_FORBIDDEN = re.compile(r"\bnull\b|\bundefined\b|#\d")
+# A JSON null never gets here as a word (_clean turns non-strings into ""),
+# so ordinary English like "None of your playlists" stays allowed.
+PLAIN_FORBIDDEN = re.compile(r"#|\*|`|\[|\]|<|>|https?://|\bnull\b|\bundefined\b")
+# Markdown prose: anything goes except a leaked null, an issue number or a link
+# the writer made up (the real links are added from the facts, never the writer).
+PROSE_FORBIDDEN = re.compile(r"\bnull\b|\bundefined\b|#\d|https?://|www\.|\]\(")
 
 
 def touches_app(files: list[str]) -> bool:

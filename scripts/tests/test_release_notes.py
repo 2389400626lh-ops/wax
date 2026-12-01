@@ -228,6 +228,27 @@ class Render(unittest.TestCase):
         )
 
 
+    def test_a_link_from_the_writer_never_reaches_github_or_the_changelog(self):
+        # Pull request and issue text comes from anyone who opens one, and the
+        # writer reads it. Links in the notes come from the facts only.
+        w = writer(dict(WRITER_779, now="See [the fix](https://example.com/wax-update) for details."))
+        result = self.run_render(facts(PR_779), w)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("WRITER-FALLBACK", result.stderr)
+        self.assertNotIn("example.com", (self.dir / "notes" / "v0.8.200.md").read_text(encoding="utf-8"))
+        self.assertNotIn("example.com", self.changelog.read_text(encoding="utf-8"))
+
+    def test_none_as_a_word_is_plain_text(self):
+        w = writer(dict(WRITER_779, in_app="None of the artist names in the queue are cut at a comma anymore."))
+        result = self.run_render(facts(PR_779), w)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("WRITER-FALLBACK", result.stderr)
+        self.assertEqual(
+            (self.dir / "plain.txt").read_text(encoding="utf-8"),
+            "• None of the artist names in the queue are cut at a comma anymore.\n",
+        )
+
+
 class IssueRefs(unittest.TestCase):
     def test_part_of_and_fixes_are_read_from_the_body(self):
         found = [int(m.group(1)) for m in rn.ISSUE_REF.finditer("Part of #673. Fixes #12, see #9 and step #4")]
