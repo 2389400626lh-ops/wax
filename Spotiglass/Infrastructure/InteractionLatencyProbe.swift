@@ -1208,9 +1208,11 @@ final class InteractionLatencyProbe {
         return false
     }
 
-    /// Untimed: closes the menu a try opened.
+    /// Untimed: closes the menu a try opened. A menu that showed has closed itself already (see
+    /// `observeMenus`); only after a try whose menu never showed is there one to wait for, so it
+    /// can't open during the next try and end that one early.
     private func closeMenu() async {
-        _ = await waitUntil(timeout: 1) { $0.openMenu != nil }
+        if !menuOpenedSinceInput { _ = await waitUntil(timeout: 1) { $0.openMenu != nil } }
         openMenu?.cancelTracking()
         _ = await waitUntil { $0.openMenu == nil }
     }
