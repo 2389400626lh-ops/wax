@@ -237,7 +237,9 @@ So 50 ms can't be reached for resume and skips with Apple Music. What Wax does i
   (#800). A drag is run by the window server with the real pointer, which the probe can't move on a
   Mac someone is using. Screenshot mode has only Spotify, so there's no other service to switch
   to, and Spotify's queue has no Remove (#628). A double-click the app posts to itself doesn't start
-  a queue song, so Play Now in its menu is timed instead.
+  a queue song, so Play Now in its menu is timed instead. Changing a shortcut has no such blocker,
+  it just isn't written yet: the probe has to click the Keyboard page's field, press a new key and
+  put the old one back.
 - **The new interactions on CI's runner** (#680) have no `ci` time yet: the first CI run's report
   sets them.
 

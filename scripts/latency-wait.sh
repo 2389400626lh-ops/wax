@@ -8,7 +8,7 @@
 # LATENCY_STEP_LIMIT seconds (default 300) of the last one, launching and loading the library
 # counting as the first. A step is 8 tries of at most a 10 s setup, a 3 s timeout and a few
 # seconds of putting the app back, about 3 minutes at worst. Fails with the step that got stuck,
-# or when the app quit without a report.
+# or when the app quit without a report. On CI the job's own timeout-minutes still caps the run.
 set -euo pipefail
 
 report="${1:?report path}"
