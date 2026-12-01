@@ -376,6 +376,7 @@ final class DetailSurfaceRegressionTests: XCTestCase {
             let controller = ViewTestHost.host(
                 view.environmentObject(pinnedStore()), size: CGSize(width: 900, height: 700))
             let window = try XCTUnwrap(controller.view.window)
+            defer { AppKitTestSupport.closeWindowSafely(window) }
             window.title = "AXTestSongMenu-\(surface)"
             window.makeKeyAndOrderFront(nil)
             var row: AXUIElement?
@@ -394,12 +395,11 @@ final class DetailSurfaceRegressionTests: XCTestCase {
                 actions.contains(kAXShowMenuAction),
                 "the \(surface) song row offers \(actions), without VoiceOver's show-menu action"
             )
-            AppKitTestSupport.closeWindowSafely(window)
         }
     }
 
-    /// The song's own element: the one VoiceOver reads the row as, whose description starts with
-    /// the row's number and title.
+    /// The song's own element: the first one, top down, whose description names the song. That is
+    /// the row VoiceOver reads, since the row combines its children into one element.
     private static func songRowElement(titled title: String, inWindowTitled windowTitle: String) -> AXUIElement? {
         let application = AXUIElementCreateApplication(ProcessInfo.processInfo.processIdentifier)
         guard let windows = try? axChildren(of: application, attribute: kAXWindowsAttribute),
