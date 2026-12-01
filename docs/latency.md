@@ -124,6 +124,12 @@ A page change set some twenty of the palette's and the lyrics' values to what th
 and each set re-rendered the window from its root and rebuilt the menus; the player bar was also
 built again on every page change. What's left of a sidebar click is SwiftUI's sidebar list: it
 updates the browser twice for one selection.
+A sidebar click never showed on CI's runner (#688): its window is too narrow for the sidebar and
+the queue side by side, so the queue step before it left the sidebar folded away, and the probe
+clicked a row of the page's list instead. The probe now brings the sidebar back (untimed) before it
+clicks. On the runner it then showed in all 8 tries, median 73 ms; its `ci` time is that with half
+again on top, 110 ms. That is one run's median; a second run was queued behind other jobs for
+an hour, so the next run on `main` is the one to check it against.
 On CI's runner ⌘F to Search went from 370 ms to 46-69 ms (median of three runs). The runner's
 speed swings between runs (the lyrics toggle's median went from 351 to 793 ms with the same code),
 so its `ci` time is the slowest of those medians with half again on top, 104 ms.
@@ -192,10 +198,8 @@ So 50 ms can't be reached for resume and skips with Apple Music. What Wax does i
 
 - **Apple Music's screens.** The probe runs on screenshot mode's Spotify stand-in, because CI has
   no Apple Music account. The views are the same for both services; the data behind them isn't.
-- **A sidebar click on CI's runner.** There, clicking a sidebar playlist never shows, while it
-  works on a Mac, so CI can't yet tell when it gets slower (#688). Next and previous have no CI
-  time yet, since they only show since #687. Seek, shuffle, repeat and ⌘[ have shown there since
-  #677; their CI times are the slower median of two runs each (seek 27 and 41 ms, ⌘[ 59 and 79),
+- **Next and previous on CI's runner** have no CI time yet, since they only show since #687.
+  Seek, shuffle, repeat and ⌘[ have shown there since #677; their CI times are the slower median of two runs each (seek 27 and 41 ms, ⌘[ 59 and 79),
   as one run is a thin base for a 2x check.
 - Drag and drop, context menus, the queue's own buttons, Settings changes, the service switcher,
   the scrubber and volume aren't in the list yet (#680). Add a `Step` to
