@@ -857,6 +857,63 @@ final class PlaybackChromeViewsTests: XCTestCase {
         }
     }
 
+    /// A title longer than the floor it keeps beside Paused (#496, #678): where the whole title
+    /// doesn't fit beside Paused, the title takes the room up to it and Paused follows right
+    /// after its last letter, whole. Where a cut title came out narrower than its 120 pt floor,
+    /// the row still gave it the floor, which left a gap of twice the spacing before Paused (at
+    /// 860-880 pt). "Midnight City" in the test above is shorter than the floor, so it never
+    /// reaches this case.
+    func testALongTitleTakesTheRoomUpToPaused() throws {
+        let paused = SpotiglassL10n.string("playback.paused.label")
+        let name = "Delilah (pull me out of this)"
+        func playback(paused isPaused: Bool) -> PlaybackSessionViewModel {
+            let playback = PlaybackSessionViewModel(
+                provider: SpotifyPlaybackProvider(
+                    playbackAPI: MockPlaybackAPI(), webCommander: MockWebPlaybackCommander()))
+            playback.handle(.ready(deviceID: "device-1"))
+            playback.handle(.stateChanged(Self.midnightCity(name: name), isPaused: isPaused, nextTracks: []))
+            return playback
+        }
+        func texts(_ elements: [RealizedAccessibilityElement]) -> [RealizedAccessibilityElement] {
+            elements.filter { $0.role == "AXStaticText" && $0.position != nil }
+        }
+        var wholeTitle: CGFloat = 0
+        try withPlayerBar(state: "long title", playback: playback(paused: false), width: 1_400, appearance: .aqua) {
+            elements, _ in
+            wholeTitle = try XCTUnwrap(texts(elements).first { $0.value == name }).size.width
+        }
+        var titleWidth: CGFloat = 0
+        var badgeWidth: CGFloat?
+        for width in Array(stride(from: CGFloat(520), through: 1_400, by: 20)) {
+            try withPlayerBar(state: "long title", playback: playback(paused: true), width: width, appearance: .aqua) {
+                elements, _ in
+                let label = "paused at \(Int(width))"
+                let title = try XCTUnwrap(texts(elements).first { $0.value == name }, label)
+                let badge = texts(elements).first { $0.value == paused }
+                // Paused arriving may cut a long title to its floor (#496); after that the
+                // title only gains room.
+                if badge == nil || badgeWidth != nil {
+                    XCTAssertGreaterThanOrEqual(
+                        title.size.width, titleWidth - 0.5, "the title lost room as the window widened, \(label)")
+                }
+                titleWidth = title.size.width
+                guard let badge else {
+                    XCTAssertNil(badgeWidth, "Paused went away in a wider window, \(label)")
+                    return
+                }
+                XCTAssertEqual(
+                    badge.size.width, badgeWidth ?? badge.size.width, accuracy: 0.5, "Paused is cut short, \(label)")
+                badgeWidth = badgeWidth ?? badge.size.width
+                // Paused follows the title's last letter, cut or whole.
+                let gap = (badge.position?.x ?? 0) - ((title.position?.x ?? 0) + title.size.width)
+                XCTAssertEqual(
+                    gap, SpotiglassDesign.spacingXS, accuracy: 0.5, "Paused drifted from the title, \(label)")
+            }
+        }
+        XCTAssertNotNil(badgeWidth, "Paused never showed beside the long title")
+        XCTAssertEqual(titleWidth, wholeTitle, accuracy: 0.5, "the widest bar cut the title beside Paused")
+    }
+
     /// The bar has two lines to share (#427, #538). The transport buttons,
     /// Lyrics among them, sit on one row with the scrubber under them. Where
     /// the bar has room, the song on the left, Reconnect or Retry, the device
