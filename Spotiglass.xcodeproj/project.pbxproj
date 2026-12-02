@@ -303,6 +303,7 @@
 		EQHELPERIDENTITY000000001 /* EqualizerPrivilegedHelperIdentity.swift in Helper Sources */ = {isa = PBXBuildFile; fileRef = EQIDENTITY000000000002 /* EqualizerPrivilegedHelperIdentity.swift */; };
 		EQHELPERMAIN0000000000001 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = EQHELPERMAIN0000000000002 /* main.swift */; };
 		401E4AC78673A0C53DDD9B0E /* MainWindowLanguageSwitchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 229A9559D6BDA3D94DA53A79 /* MainWindowLanguageSwitchTests.swift */; };
+		F57600000000000000000001 /* CommandPaletteRateLimitLanguageSwitchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F57600000000000000000002 /* CommandPaletteRateLimitLanguageSwitchTests.swift */; };
 		17D206BF00FBB16E91E45A38 /* MainWindowLiveSettingsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DCEB90D25003FA7DD4F0A7A /* MainWindowLiveSettingsTests.swift */; };
 		EQHELPERPLIST0000000000001 /* com.isaaclins.spotiglass.eqprivilegedhelper.plist in CopyFiles */ = {isa = PBXBuildFile; fileRef = EQHELPERPLIST0000000000002 /* com.isaaclins.spotiglass.eqprivilegedhelper.plist */; };
 		EQHELPEREMBED000000000001 /* SpotiglassEQPrivilegedHelper in Embed Privileged Helper */ = {isa = PBXBuildFile; fileRef = EQHELPERPRODUCT000000000001 /* SpotiglassEQPrivilegedHelper */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
@@ -1006,6 +1007,7 @@
 		EQIDENTITY000000000002 /* EqualizerPrivilegedHelperIdentity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EqualizerPrivilegedHelperIdentity.swift; sourceTree = "<group>"; };
 		EQHELPERMAIN0000000000002 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
 		229A9559D6BDA3D94DA53A79 /* MainWindowLanguageSwitchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainWindowLanguageSwitchTests.swift; sourceTree = "<group>"; };
+		F57600000000000000000002 /* CommandPaletteRateLimitLanguageSwitchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandPaletteRateLimitLanguageSwitchTests.swift; sourceTree = "<group>"; };
 		0DCEB90D25003FA7DD4F0A7A /* MainWindowLiveSettingsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainWindowLiveSettingsTests.swift; sourceTree = "<group>"; };
 		EQHELPERPLIST0000000000002 /* com.isaaclins.spotiglass.eqprivilegedhelper.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = com.isaaclins.spotiglass.eqprivilegedhelper.plist; sourceTree = "<group>"; };
 		EQHELPERINFO0000000000001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -1349,6 +1351,7 @@
 				LPO439000000000000000003 /* LyricsPopOutTests.swift */,
 				ACEC7C74993E8046CCBBAEF2 /* LyricsTimingHoldTests.swift */,
 				229A9559D6BDA3D94DA53A79 /* MainWindowLanguageSwitchTests.swift */,
+				F57600000000000000000002 /* CommandPaletteRateLimitLanguageSwitchTests.swift */,
 				0DCEB90D25003FA7DD4F0A7A /* MainWindowLiveSettingsTests.swift */,
 				TST0000000000000000010102 /* LyricsOverlayControllerTests.swift */,
 				TST0000000000000000010101 /* LibrarySidebarOrderTests.swift */,
@@ -2261,6 +2264,7 @@
 				LPO439000000000000000013 /* LyricsPopOutTests.swift in Sources */,
 				29BA3B9754F245C2663FE20E /* LyricsTimingHoldTests.swift in Sources */,
 				401E4AC78673A0C53DDD9B0E /* MainWindowLanguageSwitchTests.swift in Sources */,
+				F57600000000000000000001 /* CommandPaletteRateLimitLanguageSwitchTests.swift in Sources */,
 				17D206BF00FBB16E91E45A38 /* MainWindowLiveSettingsTests.swift in Sources */,
 				TST0000000000000000000102 /* LyricsOverlayControllerTests.swift in Sources */,
 				TST0000000000000000000101 /* LibrarySidebarOrderTests.swift in Sources */,

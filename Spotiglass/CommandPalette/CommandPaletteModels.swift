@@ -279,7 +279,10 @@ enum CommandPaletteContext: String, Codable {
 struct CommandPaletteItem: Identifiable {
     let id: String
     let title: String
-    let subtitle: String?
+    /// Looked up each time it is read, so a row built before a language switch reads in the new
+    /// language when shown again, also when its search can't be asked for again (#576).
+    var subtitle: String? { resolveSubtitle() }
+    private let resolveSubtitle: () -> String?
     let iconSystemName: String
     /// Spotify artist image URL for palette rows in `.artists`; `nil` uses `iconSystemName` only.
     let artistAvatarURL: URL?
@@ -315,7 +318,7 @@ struct CommandPaletteItem: Identifiable {
     init(
         id: String,
         title: String,
-        subtitle: String?,
+        subtitle: @autoclosure @escaping () -> String?,
         iconSystemName: String,
         artistAvatarURL: URL? = nil,
         trackArtworkURL: URL? = nil,
@@ -331,7 +334,7 @@ struct CommandPaletteItem: Identifiable {
     ) {
         self.id = id
         self.title = title
-        self.subtitle = subtitle
+        self.resolveSubtitle = subtitle
         self.iconSystemName = iconSystemName
         self.artistAvatarURL = artistAvatarURL
         self.trackArtworkURL = trackArtworkURL
