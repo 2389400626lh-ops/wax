@@ -834,13 +834,15 @@ struct RootView: View {
         }
     }
 
-    /// The service switcher, and under it one calm line while the sign-in is paused (offline or
-    /// Spotify busy): the library stays, and the line says it tries again by itself (#593).
+    /// True while the Spotify sign-in is paused (offline or Spotify busy, #593): the pins don't
+    /// show a failure then, they load again once it's back (#623).
     private var isSpotifySignInPaused: Bool {
         if case .paused = spotifyState { return true }
         return false
     }
 
+    /// The service switcher, and under it one calm line while the sign-in is paused (offline or
+    /// Spotify busy): the library stays, and the line says it tries again by itself (#593).
     private var spotifySidebarHeader: some View {
         VStack(alignment: .leading, spacing: SpotiglassDesign.spacingXS) {
             serviceSwitcher
