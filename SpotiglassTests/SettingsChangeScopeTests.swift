@@ -14,6 +14,12 @@ import XCTest
 final class SettingsChangeScopeTests: XCTestCase {
     private var subscription: AnyCancellable?
 
+    /// Another suite may have left a Light or Dark edit on the app's appearance.
+    override func setUp() {
+        super.setUp()
+        NSApp.appearance = nil
+    }
+
     override func tearDown() {
         subscription = nil
         NSApp.appearance = nil

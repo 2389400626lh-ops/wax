@@ -13,6 +13,8 @@ import XCTest
 final class MainWindowLanguageSwitchTests: XCTestCase {
     override func tearDown() {
         SpotiglassL10n.settingsStore = nil
+        // A Light or Dark edit on the app's store is the whole app's appearance (#796).
+        NSApp.appearance = nil
         WindowStateProbe.reset()
         ViewTestHost.tearDownAll()
         super.tearDown()
