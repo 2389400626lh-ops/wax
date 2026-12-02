@@ -2,6 +2,13 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.135] - 2026-12-02
+
+### Fixed
+
+- On an Apple Music album page, the small check after each song's title didn't change when I saved a song to my library or removed one from the row's menu. It stayed as it was until I opened the album again. The check moves as soon as I pick Save to Library or Remove from the menu, and goes back if the change fails. ([#668](https://github.com/isaaclins/wax/issues/668), [#868](https://github.com/isaaclins/wax/pull/868))
+- Adding or removing a whole album from my library didn't update the checks on the album page I had open, so they stayed as they were until I reopened it. Adding or removing the open album marks or clears the checks on all its songs at once, and puts them back if the change fails. ([#668](https://github.com/isaaclins/wax/issues/668), [#868](https://github.com/isaaclins/wax/pull/868))
+
 ## [0.8.134] - 2026-12-02
 
 ### Fixed
