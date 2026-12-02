@@ -16,6 +16,9 @@ extension PlaylistBrowserView {
     /// Mirrors the track table's selection into the command palette manager so
     /// the menu bar can enable and re-title its selection items (#132).
     func syncTrackSelectionMenuState() {
+        #if DEBUG
+            ViewBodyTally.record("syncTrackSelectionMenuState")
+        #endif
         let rows = viewModel.selectedTrackRows
         let canEnqueue = Self.canEnqueueTrackSelection(rows: rows, hasPlaybackDevice: hasPlaybackDevice)
         let pinState = Self.trackSelectionPinState(
