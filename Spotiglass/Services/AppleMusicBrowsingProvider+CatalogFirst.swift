@@ -66,9 +66,10 @@ final class AppleMusicCatalogMatches: @unchecked Sendable {
             lookups[id] = started
             return .lookup(started)
         }
-        guard case .lookup(let lookup) = start else {
-            if case .known(let catalogID) = start { return catalogID }
-            return nil
+        let lookup: Task<AppleMusicCatalogLookup, Error>
+        switch start {
+        case .known(let catalogID): return catalogID
+        case .lookup(let running): lookup = running
         }
         let found: AppleMusicCatalogLookup
         do {
