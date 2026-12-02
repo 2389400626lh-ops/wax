@@ -60,7 +60,7 @@ struct PlaylistsSidebarSectionContent: View {
                 }
             case .empty(let text):
                 let message = text.string
-                EmptyStateView(
+                SidebarEmptyState(
                     title: SpotiglassL10n.string(
                         viewModel.syncLibraryIsOff ? "browser.syncLibraryOff.title" : "browser.noPlaylists.title"),
                     message: message)
@@ -210,5 +210,26 @@ struct PlaylistsSidebarSectionContent: View {
         editingPlaylistID = nil
         isPlaylistNameFocused = false
         editedPlaylistName = ""
+    }
+}
+
+/// The sidebar's empty playlist list. Not ``EmptyStateView``: a sidebar row sized it to one line
+/// and cut the message off, and the message is how to get the playlists back (#661).
+private struct SidebarEmptyState: View {
+    let title: String
+    let message: String
+
+    var body: some View {
+        VStack(spacing: SpotiglassDesign.spacingS) {
+            Text(title)
+                .font(.headline)
+            Text(message)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, SpotiglassDesign.spacingM)
+        .accessibilityElement(children: .combine)
     }
 }
