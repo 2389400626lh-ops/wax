@@ -996,6 +996,105 @@ final class AppleMusicPendingLibraryEditsTests: XCTestCase {
         XCTAssertEqual(result.count, 9_730)
     }
 
+    // MARK: - #686
+
+    /// [B]: I add C through the Music app and D through the API (on its way from the cloud). A
+    /// read lists C; then C is removed on another device and every later read lists only B.
+    private func removedElsewhereSetUp() -> (
+        pending: AppleMusicPendingLibraryEdits, advance: (TimeInterval) -> Void, b: MusicTrack, c: MusicTrack,
+        d: MusicTrack
+    ) {
+        final class Clock: @unchecked Sendable { var now = Date(timeIntervalSince1970: 0) }
+        let clock = Clock()
+        let pending = AppleMusicPendingLibraryEdits(now: { clock.now })
+        let b = AppleMusicLibraryEditorTests.track(id: "-31", name: "B")
+        let c = AppleMusicLibraryEditorTests.track(id: "-32", name: "C")
+        let d = AppleMusicLibraryEditorTests.track(id: "506650079", name: "D")
+        pending.recordPlaylistAdditions(
+            [(c, AppleMusicSongReference(itemID: "-32", isInLibrary: true))], route: .musicApp, playlistID: "-1",
+            shown: [b])
+        pending.recordPlaylistAdditions(
+            [(d, AppleMusicSongReference(itemID: "506650079", catalogID: "506650079", isInLibrary: true))],
+            route: .api, playlistID: "-1", shown: [b, c])
+        return (pending, { clock.now += $0 }, b, c, d)
+    }
+
+    func testACopyRemovedOnAnotherDeviceAfterAReadListedItGoes() {
+        let (pending, advance, b, c, d) = removedElsewhereSetUp()
+        let row = { (track: MusicTrack) in (track: track, keys: Set([track.id])) }
+        XCTAssertEqual(
+            pending.applied(toPlaylistTracks: [row(b), row(c)], playlistID: "-1").map(\.name), ["B", "C", "D"])
+
+        advance(AppleMusicPendingLibraryEdits.settledGrace + 1)
+        XCTAssertEqual(
+            pending.applied(toPlaylistTracks: [row(b)], playlistID: "-1").map(\.name), ["B", "D"],
+            "C was removed on another device")
+        XCTAssertEqual(
+            pending.applied(toPlaylistTracks: [row(b)], playlistID: "-1").map(\.name), ["B", "D"], "and stays gone")
+
+        // D arrives from the cloud: nothing is left to lay over the reads.
+        XCTAssertEqual(
+            pending.applied(toPlaylistTracks: [row(b), row(d)], playlistID: "-1").map(\.name), ["B", "D"])
+        XCTAssertFalse(pending.hasPendingTracks(playlistID: "-1"))
+    }
+
+    /// A read that started before the one that listed C and finishes right after it doesn't
+    /// have C yet: C stays.
+    func testALateReadWithoutACopyAReadJustListedKeepsIt() {
+        let (pending, advance, b, c, _) = removedElsewhereSetUp()
+        let row = { (track: MusicTrack) in (track: track, keys: Set([track.id])) }
+        _ = pending.applied(toPlaylistTracks: [row(b), row(c)], playlistID: "-1")
+
+        advance(10)
+        XCTAssertEqual(
+            pending.applied(toPlaylistTracks: [row(b)], playlistID: "-1").map(\.name), ["B", "C", "D"])
+        advance(AppleMusicPendingLibraryEdits.settledGrace)
+        XCTAssertEqual(
+            pending.applied(toPlaylistTracks: [row(b), row(c)], playlistID: "-1").map(\.name), ["B", "C", "D"],
+            "C is still there")
+    }
+
+    /// A read that stopped at its limit proves nothing about the rows past it.
+    func testAReadCutAtItsLimitDoesNotTakeACopyForRemoved() {
+        let (pending, advance, b, c, _) = removedElsewhereSetUp()
+        let row = { (track: MusicTrack) in (track: track, keys: Set([track.id])) }
+        _ = pending.applied(toPlaylistTracks: [row(b), row(c)], playlistID: "-1")
+
+        advance(AppleMusicPendingLibraryEdits.settledGrace + 1)
+        XCTAssertEqual(
+            pending.applied(toPlaylistTracks: [row(b)], playlistID: "-1", isComplete: false).map(\.name),
+            ["B", "C", "D"])
+    }
+
+    /// Since #681 a copy a read listed among the rows is placed there when I edit from that
+    /// read. Removed on another device, it goes too.
+    func testAPlacedCopyRemovedOnAnotherDeviceGoes() {
+        final class Clock: @unchecked Sendable { var now = Date(timeIntervalSince1970: 0) }
+        let clock = Clock()
+        let pending = AppleMusicPendingLibraryEdits(now: { clock.now })
+        let a = AppleMusicLibraryEditorTests.track(id: "-30", name: "A")
+        let b = AppleMusicLibraryEditorTests.track(id: "-31", name: "B")
+        let c = AppleMusicLibraryEditorTests.track(id: "-32", name: "C")
+        let d = AppleMusicLibraryEditorTests.track(id: "506650079", name: "D")
+        let row = { (track: MusicTrack) in (track: track, keys: Set([track.id])) }
+        pending.recordPlaylistAdditions(
+            [(c, AppleMusicSongReference(itemID: "-32", isInLibrary: true))], route: .musicApp, playlistID: "-1",
+            shown: [a, b])
+        // The library lists C between A and B, and I add D from what the browser shows.
+        let shown = pending.applied(toPlaylistTracks: [row(a), row(c), row(b)], playlistID: "-1")
+        XCTAssertEqual(shown.map(\.name), ["A", "C", "B"])
+        pending.recordPlaylistAdditions(
+            [(d, AppleMusicSongReference(itemID: "506650079", catalogID: "506650079", isInLibrary: true))],
+            route: .api, playlistID: "-1", shown: shown)
+        XCTAssertEqual(
+            pending.applied(toPlaylistTracks: [row(a), row(c), row(b)], playlistID: "-1").map(\.name),
+            ["A", "C", "B", "D"])
+
+        clock.now += AppleMusicPendingLibraryEdits.settledGrace + 1
+        XCTAssertEqual(
+            pending.applied(toPlaylistTracks: [row(a), row(b)], playlistID: "-1").map(\.name), ["A", "B", "D"])
+    }
+
     func testEntriesExpire() {
         final class Clock: @unchecked Sendable { var now = Date(timeIntervalSince1970: 0) }
         let clock = Clock()

@@ -105,6 +105,11 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
         /// they were added.
         var layout: [Entry]
         var placed = Set<Int>()
+        /// When a read first listed each added copy.
+        var firstListed: [Int: Date] = [:]
+        /// Added copies a read listed and a later complete read no longer does: taken out on
+        /// another device, so no read will list them again (#686).
+        var removedElsewhere = Set<Int>()
         var edits: [Edit] = []
         /// The step the latest read showed: the library never goes back past it on either route.
         var shownStep = Step()
@@ -166,7 +171,7 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
             let appended = additions.indices.filter { !placed.contains($0) }.map(Entry.added)
             return (layout + appended).filter { entry in
                 if removed.contains(entry) { return false }
-                if case .added(let index) = entry { return added.contains(index) }
+                if case .added(let index) = entry { return added.contains(index) && !removedElsewhere.contains(index) }
                 return true
             }
         }
@@ -238,6 +243,8 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
             record.layout = layout
             record.placed = placed
             record.additions = additions
+            record.firstListed = firstListed
+            record.removedElsewhere = removedElsewhere
             record.shownStep = shownStep
             // The same edits in the same order, so steps count as before.
             record.edits = edits.map { edit in
@@ -768,10 +775,14 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
                 rememberRead(of: tracks, playlistID: playlistID)
                 return result.map(\.track)
             }
+            if isComplete { markRemovedElsewhere(in: &playlist, rows: result) }
             let fit = fitting(result, to: playlist, isComplete: isComplete)
             let final = fit.entries(playlist.lastStep)
             let paired = fit.pairs(fit.step)
             let read = Set(paired.compactMap { $0 })
+            for case .added(let index) in read where playlist.firstListed[index] == nil {
+                playlist.firstListed[index] = now()
+            }
             let rawView = PlaylistEdits.View(
                 ids: result.map(\.track.id),
                 rows: result.indices.map(PlaylistEdits.ViewRow.read),
@@ -828,6 +839,38 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
                     .suffix(Self.keptViews))
             playlistEdits[playlistID] = playlist
             return shown
+        }
+    }
+
+    /// Marks the copies of mine a read listed more than `settledGrace` ago that this complete read
+    /// no longer has as removed elsewhere (#686). A read that started before the one that listed
+    /// a copy finishes within that time; one that finishes later started after the library had the
+    /// copy, so a read without it means the copy was taken out on another device. Each such copy
+    /// needs a row of its song of its own; rows of the song I didn't add count too, so a copy is
+    /// never taken for removed while the read still has a row that could be it.
+    private func markRemovedElsewhere(in playlist: inout PlaylistEdits, rows: [(track: MusicTrack, keys: Set<String>)])
+    {
+        let cutoff = now().addingTimeInterval(-Self.settledGrace)
+        var removedByEdits = Set<Int>()
+        for case .remove(let entries) in playlist.edits {
+            for case .added(let index) in entries { removedByEdits.insert(index) }
+        }
+        let confirmed = playlist.firstListed.keys.sorted().filter { index in
+            guard let listedAt = playlist.firstListed[index], listedAt < cutoff,
+                !playlist.removedElsewhere.contains(index), !removedByEdits.contains(index)
+            else { return false }
+            let keys = playlist.additions[index].keys
+            return !removedSongs.keys.contains { !$0.isDisjoint(with: keys) }
+        }
+        guard !confirmed.isEmpty else { return }
+        var used = Set<Int>()
+        for index in confirmed {
+            let keys = playlist.additions[index].keys
+            if let row = rows.indices.first(where: { !used.contains($0) && !rows[$0].keys.isDisjoint(with: keys) }) {
+                used.insert(row)
+            } else {
+                playlist.removedElsewhere.insert(index)
+            }
         }
     }
 
@@ -948,6 +991,7 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
         }
         let hidden = Set(
             allEntries.filter { entry in
+                if case .added(let index) = entry, playlist.removedElsewhere.contains(index) { return true }
                 let keys = playlist.keys(of: entry)
                 return removedSongs.keys.contains { !$0.isDisjoint(with: keys) }
             })
