@@ -140,6 +140,31 @@ final class LongListScrollCostTests: XCTestCase {
         XCTAssertEqual(stale, [], "these rows on screen kept their English text")
     }
 
+    /// The table's selection binding writes the selection again on every pass, often with the songs
+    /// already selected. Each of those worked out the menu bar's Add to Queue and Pin items again
+    /// over all 2,000 songs (#698): only a write that changes the songs may.
+    func testWritingTheSameSelectionDoesNotRefreshTheMenuBarItems() async throws {
+        let host = try await hostBigPlaylist()
+        // The same binding the song table writes through (`DetailTrackSelectionReader`).
+        let binding = ObservedObject(wrappedValue: host.browser.detailTrackSelection).projectedValue.ids
+        binding.wrappedValue = [Self.songID(3), Self.songID(4)]
+        await AppKitTestSupport.settle()
+
+        ViewBodyTally.counts = [:]
+        binding.wrappedValue = [Self.songID(4), Self.songID(3)]
+        host.browser.selectedDetailTrackIDs = [Self.songID(3), Self.songID(4)]
+        await AppKitTestSupport.settle()
+        XCTAssertNil(
+            ViewBodyTally.counts?["syncTrackSelectionMenuState"],
+            "writing the songs already selected refreshed the menu bar's selection items")
+
+        binding.wrappedValue = [Self.songID(5)]
+        await AppKitTestSupport.settle()
+        XCTAssertEqual(
+            ViewBodyTally.counts?["syncTrackSelectionMenuState"], 1,
+            "a new selection didn't refresh the menu bar's selection items exactly once")
+    }
+
     // MARK: - Clicks, selection, menu, playback
 
     func testClickingSelectingRightClickingAndPlayingShowWithin50ms() async throws {

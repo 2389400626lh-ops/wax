@@ -35,7 +35,7 @@ final class PlaylistBrowserViewModel: ObservableObject {
     /// and a click on a song in a long playlist took 40 to 80 ms to show (#655).
     var selectedDetailTrackIDs: Set<String> {
         get { detailTrackSelection.ids }
-        set { if detailTrackSelection.ids != newValue { detailTrackSelection.ids = newValue } }
+        set { detailTrackSelection.ids = newValue }
     }
     /// The detail table's selection, observed only by the views that show it.
     let detailTrackSelection = DetailTrackSelection()
@@ -413,10 +413,20 @@ struct DisabledBrowsingCache: MusicBrowsingCache {
 /// (#655).
 @MainActor
 final class DetailTrackSelection: ObservableObject {
-    @Published var ids: Set<String> = [] {
-        didSet { changed.send() }
+    /// Writing the songs already selected changes nothing and announces nothing: the table's
+    /// binding writes here directly on every selection pass, and each announcement worked out the
+    /// menu bar's selection items again over the whole list (#698).
+    var ids: Set<String> {
+        get { storedIDs }
+        set {
+            guard newValue != storedIDs else { return }
+            objectWillChange.send()
+            storedIDs = newValue
+            changed.send()
+        }
     }
+    private var storedIDs: Set<String> = []
 
-    /// Fires after each change, once the new selection is stored (`$ids` fires before).
+    /// Fires after each change, once the new selection is stored (`objectWillChange` fires before).
     let changed = PassthroughSubject<Void, Never>()
 }
