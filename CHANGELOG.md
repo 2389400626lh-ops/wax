@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.144] - 2026-12-02
+
+### Fixed
+
+- After going back to a previous song, Up next could drop songs when the playlist had the song showing on the player bar twice. It cut off everything before the second copy until Spotify caught up. Up next keeps all of its songs after a previous, even when the playlist has the same song more than once. ([#708](https://github.com/isaaclins/wax/issues/708), [#888](https://github.com/isaaclins/wax/pull/888))
+
 ## [0.8.143] - 2026-12-02
 
 ### Fixed
