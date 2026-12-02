@@ -412,6 +412,13 @@ instead.
   the song (SwiftUI's double-click on a row seems to need the real mouse). The double-click runs
   the same action as Play Now in the row's menu, so `queue.playNow` times it, without the moment
   macOS takes to tell a double-click from a single one.
+- **Holding the lyrics to fix their timing** (#640), in the lyrics view and the pop-out. The probe
+  has no step for it yet (#858). The pop-out's one-line strip (#643) was timed by hand in
+  `scripts/screenshots.sh start --release`, song paused so the shift label stays still: real
+  right-button events at the strip's line, with the strip's row of pixels read back until it
+  changed. Over 16 tries the hold starting (a drag past 4 pt starts it without the 400 ms press
+  delay), each line up or back, and letting go each showed within 26 ms, the read-back's own 9 to
+  16 ms included.
 
 Changing a shortcut in Settings is timed (`settings.shortcut`): the probe clicks Refresh's field on
 the Keyboard page (untimed), presses ⌃⌥⇧J, waits for the field to show it, and puts ⌘R back after
