@@ -68,7 +68,7 @@ struct PlaylistBrowserSidebar: View {
                     }
                     if let pinnedFileNotice {
                         if let pinnedKeptCopy {
-                            BannerLine(pinnedFileNotice.message) {
+                            BannerLine(pinnedFileNotice.message, actionsBelow: true) {
                                 Button(SpotiglassL10n.string("settings.file.reveal")) {
                                     NSWorkspace.shared.activateFileViewerSelecting([pinnedKeptCopy])
                                 }

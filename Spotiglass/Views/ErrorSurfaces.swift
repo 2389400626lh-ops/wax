@@ -156,16 +156,20 @@ struct ErrorBanner: View {
 struct BannerLine<Actions: View>: View {
     let text: Text
     let help: String
+    /// Puts the links under the sentence instead of after it, for a narrow column such as the
+    /// sidebar, where links beside it squeeze the sentence to a word per line (#619).
+    var actionsBelow = false
     let actions: Actions
 
-    init(_ text: Text, help: String, @ViewBuilder actions: () -> Actions) {
+    init(_ text: Text, help: String, actionsBelow: Bool = false, @ViewBuilder actions: () -> Actions) {
         self.text = text
         self.help = help
+        self.actionsBelow = actionsBelow
         self.actions = actions()
     }
 
-    init(_ string: String, @ViewBuilder actions: () -> Actions) {
-        self.init(Text(string), help: string, actions: actions)
+    init(_ string: String, actionsBelow: Bool = false, @ViewBuilder actions: () -> Actions) {
+        self.init(Text(string), help: string, actionsBelow: actionsBelow, actions: actions)
     }
 
     var body: some View {
@@ -173,18 +177,30 @@ struct BannerLine<Actions: View>: View {
             Image(systemName: "exclamationmark.triangle")
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
-            text
-                .multilineTextAlignment(.leading)
-                .lineLimit(nil)
-                // A narrow panel offers one line; the sentence wraps instead of ending in "…" (#470).
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .help(help)
-            actions
-                .buttonStyle(.link)
+            if actionsBelow {
+                VStack(alignment: .leading, spacing: SpotiglassDesign.spacingXS) {
+                    sentence
+                    HStack(spacing: SpotiglassDesign.spacingS) { actions }
+                        .buttonStyle(.link)
+                }
+            } else {
+                sentence
+                actions
+                    .buttonStyle(.link)
+            }
         }
         .font(.callout)
         .accessibilityElement(children: .contain)
+    }
+
+    private var sentence: some View {
+        text
+            .multilineTextAlignment(.leading)
+            .lineLimit(nil)
+            // A narrow panel offers one line; the sentence wraps instead of ending in "…" (#470).
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .help(help)
     }
 }
 
