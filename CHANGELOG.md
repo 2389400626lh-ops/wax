@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.120] - 2026-12-02
+
+### Improved
+
+- Say that Spotify's own Autoplay takes over while it's on. ([#781](https://github.com/isaaclins/wax/issues/781), [#808](https://github.com/isaaclins/wax/pull/808))
+
 ## [0.8.119] - 2026-12-02
 
 ### Fixed
