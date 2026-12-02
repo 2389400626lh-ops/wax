@@ -53,6 +53,9 @@ final class AppleMusicSession: ObservableObject {
     /// When MusicKit last confirmed that an account is signed in to Music, so coming back to the
     /// front doesn't ask Apple again right away (#666).
     private var lastSignedInAnswer: ContinuousClock.Instant?
+    /// Bumped whenever an app where the sign-in can change comes to the front, so a check that
+    /// was already on its way then doesn't count as a fresh answer.
+    private var signInInvalidations = 0
 
     init(
         authorization: any AppleMusicAuthorizing = SystemAppleMusicAuthorization(),
@@ -91,10 +94,14 @@ final class AppleMusicSession: ObservableObject {
     func otherAppCameToTheFront(bundleID: String?) {
         guard let bundleID, Self.signInApps.contains(bundleID) else { return }
         lastSignedInAnswer = nil
+        signInInvalidations += 1
     }
 
-    /// Music, and System Settings (Apple Account › Media & Purchases).
-    static let signInApps: Set<String> = [musicAppBundleID, "com.apple.systempreferences"]
+    /// Music, System Settings (Apple Account › Media & Purchases), and the App Store and TV,
+    /// which share that account.
+    static let signInApps: Set<String> = [
+        musicAppBundleID, "com.apple.systempreferences", "com.apple.AppStore", "com.apple.TV",
+    ]
 
     /// Shows the system prompt when the user has not answered it yet.
     func requestAccess() async {
@@ -140,6 +147,7 @@ final class AppleMusicSession: ObservableObject {
         switch status {
         case .authorized:
             let trustsSignIn = reusingRecentSignIn && state == .authorized && signedInRecently
+            let invalidations = signInInvalidations
             let check = Task { [authorization] () -> (canPlay: Bool?, signedIn: Bool?, asked: Bool) in
                 let canPlay = await authorization.canPlayCatalogContent()
                 // A subscription that plays means an account is signed in; only otherwise ask,
@@ -156,7 +164,11 @@ final class AppleMusicSession: ObservableObject {
             guard generation == applyGeneration else { return }
             graceTask?.cancel()
             graceTask = nil
-            if asked { lastSignedInAnswer = signedIn == true ? clock.now : nil }
+            if asked {
+                // A visit to Music meanwhile may have changed what Apple said.
+                let fresh = signedIn == true && invalidations == signInInvalidations
+                lastSignedInAnswer = fresh ? clock.now : nil
+            }
             canPlayCatalogContent = canPlay
             state = signedIn == false ? .signedOut : .authorized
         case .notDetermined:

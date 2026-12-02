@@ -2328,6 +2328,32 @@ final class AppleMusicSelectionAndSessionTests: XCTestCase {
         XCTAssertEqual(authorization.signInChecks, 4, "System Settings can sign out too")
     }
 
+    /// A check already on its way when Music came to the front answered for the account as it
+    /// was before; it doesn't count as fresh, so the next return still asks (#666).
+    @MainActor
+    func testACheckInFlightWhileInMusicIsNotTrusted() async {
+        let authorization = MockAppleMusicAuthorization(status: .authorized, canPlay: false)
+        let session = AppleMusicSession(authorization: authorization, clock: ManualPlaybackClock())
+        await session.refresh()
+        XCTAssertEqual(authorization.signInChecks, 1)
+
+        authorization.holdsSignInCheck = true
+        let slow = Task { await session.refresh() }
+        var held = authorization.heldSignInChecks.stream.makeAsyncIterator()
+        _ = await held.next()
+        session.otherAppCameToTheFront(bundleID: "com.apple.Music")
+        authorization.answerSignInCheck()
+        await slow.value
+        XCTAssertEqual(authorization.signInChecks, 2)
+
+        // Signed out in Music after that answer, with no account change announced.
+        authorization.holdsSignInCheck = false
+        authorization.signedIn = false
+        await session.refreshOnReturn()
+        XCTAssertEqual(authorization.signInChecks, 3, "the answer from before the visit isn't trusted")
+        XCTAssertEqual(session.state, .signedOut)
+    }
+
     /// #654 still holds with #666: a sign-out right after a confirmed sign-in is picked up from
     /// Music's account change, and the sign-in screen asks on every return.
     @MainActor
