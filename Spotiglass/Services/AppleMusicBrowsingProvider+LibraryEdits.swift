@@ -163,10 +163,10 @@ extension AppleMusicBrowsingProvider {
         return editor.pending.applied(toLibrarySongs: identified, isComplete: isComplete)
     }
 
-    /// `isComplete` is false when the read stopped at its limit; `mayBeOld` is true for a read
-    /// kept from earlier.
+    /// `isComplete` is false when the read stopped at its limit; `startedAt` is when it began,
+    /// `nil` for a read kept from earlier.
     func applyingPendingEdits(
-        toPlaylistTracks tracks: [Track], playlistID: String, isComplete: Bool = true, mayBeOld: Bool = false
+        toPlaylistTracks tracks: [Track], playlistID: String, isComplete: Bool = true, startedAt: Date? = nil
     ) -> [MusicTrack] {
         editor.songReferences.remember(tracks, playlistID: playlistID)
         // Removing a song from the library also takes it out of every playlist.
@@ -181,7 +181,7 @@ extension AppleMusicBrowsingProvider {
             return (mapped, [track.id.rawValue, AppleMusicPendingLibraryEdits.metadataKey(mapped)])
         }
         return editor.pending.applied(
-            toPlaylistTracks: identified, playlistID: playlistID, isComplete: isComplete, mayBeOld: mayBeOld)
+            toPlaylistTracks: identified, playlistID: playlistID, isComplete: isComplete, startedAt: startedAt)
     }
 
     /// Each playlist's count, leaving out the songs removed from the library from Spotiglass
@@ -214,11 +214,12 @@ extension AppleMusicBrowsingProvider {
     /// Tracks of a playlist created through Apple Music that the library on this Mac does not
     /// show yet, with this session's edits on top.
     func pendingPlaylistTracks(playlistID: String) async throws -> [MusicTrack]? {
+        let start = editor.pending.readStart()
         guard let songs = try await editor.cloudPlaylistTracks(playlistID: playlistID) else { return nil }
         let identified = songs.map { song in
             Self.identified(song)
         }
-        return editor.pending.applied(toPlaylistTracks: identified, playlistID: playlistID)
+        return editor.pending.applied(toPlaylistTracks: identified, playlistID: playlistID, startedAt: start)
     }
 }
 
