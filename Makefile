@@ -204,7 +204,8 @@ test: audit-eq-permission audit-error-handling test-make-targets
 
 # Times the long-list tests (#655) in an optimized build, where they mean what someone using
 # the app sees, and fails on any frame or click over 50 ms. `make test` runs the same tests in
-# Debug and checks only what made the list slow, not the times.
+# Debug and checks only what made the list slow, not the times. CI holds the same interactions
+# through the latency probe's `list.*` steps (#749, docs/latency.md).
 #
 # `make test-speed SPEED_ACTION=build-for-testing` only builds the Release test bundle. CI does
 # that on every push to main: a Release test bundle can fail to link while `make test` (Debug)

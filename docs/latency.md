@@ -62,6 +62,40 @@ each one and its time when it was listed. They're reported but don't fail the ru
 more than twice as slow as that time or stops showing. Anything else over 50 ms fails it. When a
 fix lands, its entry goes.
 
+## Long lists
+
+The `list.*` interactions are the ones `LongListScrollCostTests` makes in a 2,000-song playlist
+(#655, #683), here in the probe's 1000-song one, so CI holds them too (#749): `make test-speed`
+checks the same things against 50 ms, but nothing runs it on its own. The probe clicks only songs a
+click reaches (the page's pinned header and the player bar cover some of the list's rows), and the
+first click hands the keyboard to the sidebar before each try, as a freshly opened playlist has
+it. A shift-click goes from the second song on screen to the second to last. The test's
+right-click is `menu.song` (#680).
+
+Measured on 2026-12-02, Release build of 0.8.117, Mac mini M4 with other builds running (play/pause
+took 31 ms in the same run). Median and checked time in ms:
+
+| Interaction | Median | Checked |
+|---|---|---|
+| `list.scroll` | 32 | 34 |
+| `list.flick` | 40 | 45 |
+| `list.firstClick` | 47 | 48 |
+| `list.click` | 47 | 48 |
+| `list.shiftClick` | 56 | 57 |
+| `list.selectAll` | 89 | 91 |
+
+On CI's runner, as `LongListScrollCostTests` found, a click posted to the app's event queue doesn't
+reach the list. The probe tries one before the first click step; where it doesn't select, the
+table selects the row itself for each click step, as a click makes it do, and the report says so
+next to the step's name. That leaves out the list's own handling of the click, but not the redraw
+of the rows, which is what made long lists slow (#655). Their `ci` times: the first click, a click
+and the flick are the slower median of two runs (51, 50 and 62 ms); a shift-click and ⌘A showed in
+one run so far (46 and 140 ms) and have half again on top (69 and 210 ms).
+
+#694 has ⌘A at 7.7 s and a shift-click over 30 songs at 98 ms in the test's 2,000-song playlist.
+Here ⌘A and the shift-click are still over 50 ms. The first click was at 61 ms checked in an
+earlier run the same night, so it stays listed with #689 until a quiet Mac gets it under 40.
+
 ## In CI
 
 CI runs `scripts/latency-test.sh --ci` on every push to `main` and once per pull request before it merges (job "Interaction latency (Release)", see [ci-and-releases.md](ci-and-releases.md)).
