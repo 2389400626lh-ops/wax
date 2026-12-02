@@ -180,8 +180,9 @@ final class LyricsOverlayFocusContainerView<Content: View>: NSView, FocusedKeyEv
     // MARK: Closed lyrics while songs change (#704)
 
     /// Closed, the lyrics stay built in the window so ⌥⌘L only shows them (#674). But hidden, they
-    /// still follow the player: at the full window size every skip laid out their cover, the
-    /// song's details and Next in Queue in the skip's own frame, 20-30 ms of a 50 ms budget. So
+    /// still follow the player: at the full window size every skip updated them (their cover, the
+    /// song's details, Next in Queue) in the skip's own frame. With them not built at all, skips
+    /// took 33-36 ms median against main's 39-41, measured, not traced (#704). So
     /// when the song or the play state changes while they are closed, they leave the window at
     /// once, before that frame is built, and come back once nothing has changed for
     /// ``settleSeconds``: catching up then happens in a quiet moment, and ⌥⌘L finds them in place.
@@ -553,6 +554,15 @@ struct LyricsOverlayLayer: View {
 
     private static let buildDelay = Duration.seconds(1)
 
+    /// The song and play-state changes the closed lyrics step out of the window for (#704): the
+    /// on-screen player's, and the other service's, whose song they show while it is the one you
+    /// hear (``LyricsOverlayPlayerResolver``). Position-only changes aren't in either.
+    static func songChanges(of onScreenPlayer: PlaybackSessionViewModel) -> AnyPublisher<Void, Never> {
+        let own = onScreenPlayer.connectionStatePublisher.dropFirst().map { _ in () }
+        guard let other = onScreenPlayer.otherServicePlayer else { return own.eraseToAnyPublisher() }
+        return own.merge(with: other.connectionStatePublisher.dropFirst().map { _ in () }).eraseToAnyPublisher()
+    }
+
     /// Avoid blocking the column when `isPresented` is true before the browser has called `attach` (nil models).
     private var immersiveLyricsReady: Bool {
         presentation.isPresented && lyricsOverlay.lyricsModel != nil
@@ -589,8 +599,7 @@ struct LyricsOverlayLayer: View {
                     isActive: immersiveLyricsReady,
                     keymapStore: keymapStore,
                     keyboardFocus: keyboardFocus,
-                    songChanges: playback.connectionStatePublisher.dropFirst().map { _ in () }
-                        .eraseToAnyPublisher()
+                    songChanges: Self.songChanges(of: playback)
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }

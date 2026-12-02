@@ -511,6 +511,35 @@ final class LyricsOverlayControllerTests: XCTestCase {
             "the open lyrics never followed the song")
     }
 
+    /// While the other service is the one you hear, the closed lyrics show its song, so its skips
+    /// take them out of the window too, not only the on-screen player's. Moving the position does
+    /// neither.
+    func testTheClosedLyricsStepAsideForEitherServicesSongChanges() {
+        let api = MockPlaybackAPI()
+        let onScreen = PlaybackSessionViewModel(
+            provider: SpotifyPlaybackProvider(playbackAPI: api, webCommander: MockWebPlaybackCommander()))
+        let other = PlaybackSessionViewModel(
+            provider: SpotifyPlaybackProvider(playbackAPI: api, webCommander: MockWebPlaybackCommander()))
+        onScreen.otherServicePlayer = other
+        func song(_ uri: String, at position: Int = 0) -> PlaybackConnectionState {
+            .playing(
+                PlaybackNowPlaying(
+                    name: uri, artists: [], albumName: nil, albumID: nil, albumArtURL: nil,
+                    durationMilliseconds: 200_000, positionMilliseconds: position, uri: uri))
+        }
+        var changes = 0
+        let subscription = LyricsOverlayLayer.songChanges(of: onScreen).sink { changes += 1 }
+        defer { subscription.cancel() }
+        XCTAssertEqual(changes, 0, "the state it started with counted as a change")
+
+        other.setConnectionState(song("other:1"))
+        XCTAssertEqual(changes, 1, "a song change on the service you hear didn't reach the closed lyrics")
+        onScreen.setConnectionState(song("own:1"))
+        XCTAssertEqual(changes, 2)
+        other.setConnectionState(song("other:1", at: 30_000))
+        XCTAssertEqual(changes, 2, "moving the position took the closed lyrics out of the window")
+    }
+
     func testLyricsFocusContainerRepresentableLifecycle() {
         let wrapper = LyricsOverlayFocusContainer(
             content: Text("Lyrics"),
