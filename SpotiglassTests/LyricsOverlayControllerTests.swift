@@ -405,6 +405,65 @@ final class LyricsOverlayControllerTests: XCTestCase {
         XCTAssertTrue(second.queueViewModel === secondQueue)
         XCTAssertNotNil(second.lyricsModel)
     }
+
+    // MARK: - #644: the current line in the middle as soon as the lyrics open
+
+    /// #644: opening the lyrics while a song played once left them scrolled to the top, the
+    /// current line near the bottom, until the next line started. The first scroll ran before
+    /// the list and the room above its first line had their real height: a window that opens
+    /// small and then takes its size (as the pop-out does, restoring its last frame) shows it.
+    /// Hosts the real list on line 30 of 60, opens it, then checks where line 30 sits.
+    func testTheLyricsOpenWithTheCurrentLineInTheMiddle() throws {
+        try assertOpensCentred(openingSize: CGSize(width: 360, height: 420), finalSize: nil)
+    }
+
+    func testTheLyricsOpenCentredWhenTheWindowTakesItsSizeAfterOpening() throws {
+        try assertOpensCentred(
+            openingSize: CGSize(width: 360, height: 60),
+            finalSize: CGSize(width: 360, height: 520)
+        )
+    }
+
+    func testTheLyricsOpenCentredWhenTheWindowStartsWithNoHeight() throws {
+        try assertOpensCentred(
+            openingSize: CGSize(width: 360, height: 0),
+            finalSize: CGSize(width: 360, height: 420)
+        )
+    }
+
+    private func assertOpensCentred(
+        openingSize: CGSize,
+        finalSize: CGSize?,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) throws {
+        defer { ViewTestHost.tearDownAll() }
+        let box = CentreProbeBox()
+        let controller = ViewTestHost.host(CentreProbeLyrics(box: box), size: openingSize, measuresLayout: true)
+        let window = try XCTUnwrap(controller.view.window, file: file, line: line)
+        AppKitTestSupport.settle()
+        if let finalSize {
+            window.setContentSize(finalSize)
+            AppKitTestSupport.settle()
+        }
+        let height = finalSize?.height ?? openingSize.height
+        // No motion (reduce motion is on), so once the window has caught up the line is where it
+        // stays until the next line starts.
+        AppKitTestSupport.settle()
+        let centred = box.activeLineMidY.map { abs($0 - box.viewMidY) < CentreProbeLyrics.lineHeight / 2 } ?? false
+        XCTAssertEqual(
+            box.viewHeight, height, accuracy: 1, "the list is not the window's height", file: file, line: line)
+        XCTAssertTrue(
+            centred,
+            """
+            the current line is not in the middle after opening: line at \(String(describing: box.activeLineMidY)), \
+            middle at \(box.viewMidY)
+            """,
+            file: file,
+            line: line
+        )
+    }
+
 }
 
 @MainActor
@@ -436,6 +495,49 @@ private struct FocusProbeLyrics: View {
                 focus: { focused = true }
             )
             box.requestFinished = true
+        }
+    }
+}
+
+final class CentreProbeBox {
+    var activeLineMidY: CGFloat?
+    var viewMidY: CGFloat = 0
+    var viewHeight: CGFloat = 0
+}
+
+/// The real lyrics list, opened on line 30 of 60, reporting where that line and the list sit.
+private struct CentreProbeLyrics: View {
+    static let lineHeight: CGFloat = 32
+    static let activeLine = 30
+    let box: CentreProbeBox
+
+    /// Lyrics lines differ in height (long lines wrap): the list only guesses the height of the
+    /// lines it hasn't drawn yet. The first ones are short, the ones before the current line tall.
+    static func height(of index: Int) -> CGFloat {
+        index < 10 ? lineHeight : (index == activeLine ? lineHeight : lineHeight * 3)
+    }
+
+    var body: some View {
+        ImmersiveLyricsScrollCore(activeID: Self.activeLine, reduceMotion: true, usesLyricsScrollEdgeFade: false) { _ in
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(0..<60) { index in
+                    Text("Line \(index)")
+                        .frame(height: Self.height(of: index))
+                        .onGeometryChange(for: CGFloat.self) {
+                            $0.frame(in: .global).midY
+                        } action: { midY in
+                            if index == Self.activeLine { box.activeLineMidY = midY }
+                        }
+                        .id(index)
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .onGeometryChange(for: CGRect.self) {
+            $0.frame(in: .global)
+        } action: { frame in
+            box.viewMidY = frame.midY
+            box.viewHeight = frame.height
         }
     }
 }

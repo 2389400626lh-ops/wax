@@ -233,7 +233,11 @@ struct ImmersiveLyricsScrollCore<ID: Hashable, Content: View>: View {
     @ViewBuilder var content: (_ engageAutoCenter: @escaping () -> Void) -> Content
 
     @State private var controller = LyricsAutoCenterController()
-    @State private var scrolledID: ID?
+    @State private var position = ScrollPosition()
+    /// From opening until the next line starts or the user scrolls: the list and the room
+    /// around its lines are still taking their real height, and each change moves the current
+    /// line out of the middle again, so it is put back there at once (#644).
+    @State private var isSettlingOpen = true
     @Environment(\.lyricsListFocus) private var listFocus
     @Environment(\.lyricsAreShowing) private var isShowing
 
@@ -241,11 +245,20 @@ struct ImmersiveLyricsScrollCore<ID: Hashable, Content: View>: View {
         ZStack(alignment: .bottom) {
             scrollView
                 .modifier(LyricsListFocusModifier(focus: listFocus))
-                .scrollPosition(id: $scrolledID, anchor: .center)
+                .scrollPosition($position, anchor: .center)
+                // The sizes that move the lines under a fixed scroll position: the visible height,
+                // and the height of the whole list, which changes as lines get their real size.
+                .onScrollGeometryChange(for: CGFloat.self, of: \.containerSize.height) { _, _ in
+                    resnapWhileOpening()
+                }
+                .onScrollGeometryChange(for: CGFloat.self, of: \.contentSize.height) { _, _ in
+                    resnapWhileOpening()
+                }
                 .scrollClipDisabled()
                 .onScrollPhaseChange { _, newPhase in
                     switch newPhase {
                     case .tracking, .interacting, .decelerating:
+                        isSettlingOpen = false
                         controller.noteUserScrollActivity()
                     default:
                         break
@@ -253,9 +266,11 @@ struct ImmersiveLyricsScrollCore<ID: Hashable, Content: View>: View {
                 }
                 .onAppear {
                     // First show: snap (no animation) so we don't see a long scroll-in.
-                    scrolledID = activeID
+                    isSettlingOpen = true
+                    snapTo(activeID)
                 }
                 .onChange(of: activeID) { _, new in
+                    isSettlingOpen = false
                     guard controller.isAutoCentering || isHolding else { return }
                     centerOn(new, animated: !reduceMotion)
                 }
@@ -268,7 +283,8 @@ struct ImmersiveLyricsScrollCore<ID: Hashable, Content: View>: View {
                 .onChange(of: isShowing) { _, showing in
                     guard showing else { return }
                     controller.engageImmediately()
-                    scrolledID = activeID
+                    isSettlingOpen = true
+                    snapTo(activeID)
                 }
                 .onChange(of: controller.isAutoCentering) { _, engaged in
                     guard engaged else { return }
@@ -339,11 +355,26 @@ struct ImmersiveLyricsScrollCore<ID: Hashable, Content: View>: View {
     private func centerOn(_ id: ID, animated: Bool) {
         if animated {
             withAnimation(isHolding ? LyricsMotion.holdSpring : LyricsMotion.centerSpring) {
-                scrolledID = id
+                position.scrollTo(id: id, anchor: .center)
             }
         } else {
-            scrolledID = id
+            snapTo(id)
         }
+    }
+
+    /// Scrolls without motion. It scrolls even when the line asked for is the one the list
+    /// already holds as its position: after a layout change that line can be anywhere (#644).
+    private func snapTo(_ id: ID) {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            position.scrollTo(id: id, anchor: .center)
+        }
+    }
+
+    private func resnapWhileOpening() {
+        guard isSettlingOpen, controller.isAutoCentering else { return }
+        snapTo(activeID)
     }
 }
 
