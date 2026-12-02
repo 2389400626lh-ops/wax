@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import SwiftUI
 import os
@@ -115,10 +116,17 @@ extension LocalizedText: @unchecked Sendable {}
 /// The app language as an observable value. SwiftUI records a read of ``locale`` made while
 /// a body runs, so views that resolve strings with ``SpotiglassL10n/string(_:)`` follow a
 /// language switch without being rebuilt.
+///
+/// It is also an `ObservableObject` for the app's scenes and menu bar, which publishes only when
+/// the language changes, and only once the windows have shown it: the menu bar is rebuilt as a
+/// whole for a new language, which used to hold up the click's frame in every window. They used
+/// to observe the whole settings store, so every settings edit (Light or Dark, a toggle) rebuilt
+/// every scene and the whole menu bar in the click's frame (#796).
 @MainActor
 @Observable
-final class SpotiglassLanguageSignal {
+final class SpotiglassLanguageSignal: ObservableObject {
     private(set) var locale: Locale?
+    @ObservationIgnored let objectWillChange = ObservableObjectPublisher()
 
     func observe() {
         _ = locale
@@ -128,6 +136,25 @@ final class SpotiglassLanguageSignal {
     func update(_ newLocale: Locale?) {
         guard newLocale?.identifier != locale?.identifier else { return }
         locale = newLocale
+        Self.afterNextFrame { [weak self] in
+            guard let self, locale?.identifier == newLocale?.identifier else { return }
+            objectWillChange.send()
+        }
+    }
+
+    /// Runs `body` once the main run loop has committed the frame being built, just before it
+    /// would sleep. A block queued on the main queue can still run before that frame goes out.
+    private static func afterNextFrame(_ body: @escaping @MainActor () -> Void) {
+        let runLoop = CFRunLoopGetMain()
+        // Core Animation commits at order 2_000_000; this runs right after it.
+        let observer = CFRunLoopObserverCreateWithHandler(
+            kCFAllocatorDefault, CFRunLoopActivity.beforeWaiting.rawValue, false, 2_000_001
+        ) { _, _ in
+            MainActor.assumeIsolated { body() }
+            // What `body` changed is drawn on the next turn, which nothing else may start soon.
+            CFRunLoopWakeUp(runLoop)
+        }
+        CFRunLoopAddObserver(runLoop, observer, .commonModes)
     }
 }
 

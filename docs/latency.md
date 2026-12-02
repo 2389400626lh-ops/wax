@@ -162,8 +162,8 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `switcher.open` | Click the service switcher (its list opens) | 21-22 | 26-27 | |
 | `palette.pick` | Return on a highlighted palette result (palette closed, page open) | 48-50 | 50-60 | #799 |
 | `palette.pin` | ⌘↩ on a highlighted palette result (the pin is there) | 67-76 → 23-38 | 74-79 → 33-41 | #797 § |
-| `settings.colorScheme` | Click Light or Dark in Settings (the main window has turned) | 158-164 | 168-178 | #796 |
-| `settings.language` | Click another language in Settings (the app speaks it) | 157-169 | 162-177 | #796 |
+| `settings.colorScheme` | Click Light or Dark in Settings (the main window has turned) | 158-164 → 125-132 | 168-178 → 129-142 | #796¶ |
+| `settings.language` | Click another language in Settings (the app speaks it) | 157-169 → 119-128 | 162-177 → 123-135 | #796¶ |
 | `settings.shortcut` | Press a new shortcut in Settings' Keyboard page (the field shows it) | 94-96 → 21-29 | 102 → 36 | fixed in #815 |
 
 § Play/pause had crept up to 45-49 ms (#726), close to the line and over it in some runs with
@@ -210,6 +210,13 @@ when Return on a result in the same run was slow too (checked 48 and 57; 47-57 o
 root, the whole browser twice, the open page and every visible song row before it showed. Now it
 renders the new pin's row in the Library and the pinned item's own row: the views
 that show pins read them themselves, and the root and the browser only act on them.
+¶ After #796's first part (2026-12-02, two Release runs at load 27-43): a settings edit no longer
+re-runs the app's scenes and rebuilds the menu bar (an unrelated setting took 59 ms, now 33-35),
+Light or Dark is the app's own appearance instead of a preference each window's content hands up,
+and the menu bar takes a new language after the frame that shows it in the windows. With Settings
+closed, Light or Dark takes 74 ms (was 144) and a new language 75 ms (was 98). The rest is SwiftUI
+drawing the main window and the Settings page again: resolving every text anew, working out the
+window's smallest size from its content, and laying it out.
 \* Run on its own; after the palette had been opened and closed 8 times, the letters never reached
 the field: ⌘K while the panel was still fading out brought that panel back without focusing its
 field. "→" is the time after #671, measured on 2026-11-25 in the same full run.

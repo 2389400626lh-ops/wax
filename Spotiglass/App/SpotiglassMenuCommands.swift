@@ -14,9 +14,13 @@ struct SpotiglassMenuCommands: Commands {
     /// The View menu's sidebar item follows which window is in front.
     @ObservedObject var mainWindowFront: MainWindowFront
     @ObservedObject var keymapStore: CommandPaletteKeymapStore
-    /// Commands are built outside the window content, so observe the settings
-    /// store directly to rebuild the commands tree when the app language changes.
-    @ObservedObject var settingsStore: SpotiglassSettingsStore
+    /// Where the app language comes from. Not observed: every settings edit would rebuild the
+    /// whole menu bar, and only the language shows in it (#796).
+    let settingsStore: SpotiglassSettingsStore
+    /// Commands are built outside the window content, so observe the language directly to
+    /// rebuild the commands tree when it changes. Only observed, never read.
+    // periphery:ignore
+    @ObservedObject private var language = SpotiglassL10n.languageSignal
     /// Which service is on screen: Sign Out and the transport items follow it.
     @ObservedObject var serviceStore: MusicServiceStore
 

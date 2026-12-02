@@ -306,7 +306,12 @@ final class MainWindowLiveSettingsTests: XCTestCase {
         name: String
     ) throws {
         let queueLabel = SpotiglassL10n.string("browser.queue")
-        let scheme = appearance.colorScheme.preferredColorScheme ?? Self.systemColorScheme
+        let scheme: ColorScheme =
+            switch appearance.colorScheme {
+            case .system: Self.systemColorScheme
+            case .light: .light
+            case .dark: .dark
+            }
         let taken = AppKitTestSupport.pumpRunLoop(until: {
             rendered.language == appearance.language
                 && rendered.settingsColorScheme == appearance.colorScheme
