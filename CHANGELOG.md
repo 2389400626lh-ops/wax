@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.141] - 2026-12-02
+
+### Fixed
+
+- When you let go of a held lyric in the pop-out window or its one-line strip, the whole pop-out redrew, including the header, transport controls and background. The strip took 52 to 62 ms after release, over the 50 ms mark. Letting go only redraws the lyrics, so the strip's release now takes about 36 to 38 ms. ([#867](https://github.com/isaaclins/wax/issues/867), [#880](https://github.com/isaaclins/wax/pull/880))
+
 ## [0.8.140] - 2026-12-02
 
 ### Fixed
