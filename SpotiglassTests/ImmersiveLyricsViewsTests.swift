@@ -293,7 +293,13 @@ final class ImmersiveLyricsViewsTests: XCTestCase {
             ViewBodyTally.counts?["LyricsPositionReader:\(songID)"],
             "the closed lyrics were built again for a new timing")
 
+        // Opening reads the timing saved while they were closed.
+        ViewBodyTally.counts = [:]
         showing.isShowing = true
+        let readOnOpen = await AppKitTestSupport.settle(until: {
+            ViewBodyTally.counts?["LyricsPositionReader:\(songID)"] != nil
+        })
+        XCTAssertTrue(readOnOpen, "opening the lyrics didn't read the timing saved while they were closed")
         await AppKitTestSupport.settle(passes: 5)
         ViewBodyTally.counts = [:]
         store.setOffset(-800, for: songID)
