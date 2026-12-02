@@ -651,4 +651,33 @@ final class PlaybackSessionPlayAndDedupeTests: XCTestCase {
         XCTAssertTrue(lines.first?.contains("[ERROR] [playback]") == true, lines.first ?? "")
         XCTAssertTrue(lines.first?.contains("WebPlaybackBridge 12") == true, lines.first ?? "")
     }
+
+    /// #632: the saved volume restored when the Spotify player reports ready can fail (the page's
+    /// script throws); that used to vanish in a `try?`, so the player started at another volume
+    /// than the slider and the log said nothing.
+    func testFailedSavedVolumeRestoreOnReadyIsLoggedOnceWithCodeOnly() async throws {
+        let defaults = makeEphemeralDefaults()
+        defaults.set(0.37, forKey: "spotiglass.playbackVolume")
+        let domain = "WaxVolumeRestoreTest-\(UUID().uuidString)"
+        let commander = MockWebPlaybackCommander()
+        commander.failingCommands[.setVolume] = NSError(
+            domain: domain, code: 632, userInfo: [NSLocalizedDescriptionKey: "script text that stays out"])
+        let viewModel = PlaybackSessionViewModel(
+            provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI(), webCommander: commander),
+            defaults: defaults
+        )
+
+        viewModel.handle(.ready(deviceID: "device-1"))
+        await viewModel.playbackHostAutoResumeTask?.value
+
+        XCTAssertTrue(commander.commands.contains { $0.command == .setVolume })
+        let lines = try SpotiglassLogReader.lines(containing: domain)
+        XCTAssertEqual(lines.count, 1, "\(lines)")
+        XCTAssertTrue(
+            lines.first?.contains(
+                "Restoring the saved volume of 37 % when the Spotify player started failed (\(domain) 632); the slider keeps the saved value, the next player update shows the real volume"
+            ) == true, "\(lines)")
+        XCTAssertFalse(lines.first?.contains("script text that stays out") ?? true)
+        XCTAssertEqual(viewModel.playbackVolume, 0.37, accuracy: 0.000_001)
+    }
 }

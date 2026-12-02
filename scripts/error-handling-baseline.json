@@ -709,11 +709,6 @@
     "code": "} catch { … break"
   },
   {
-    "file": "Spotiglass/Playback/Session/PlaybackSessionViewModel+WebPlaybackEvents.swift",
-    "rule": "try-reason",
-    "code": "try? await provider.setVolume(volume, generation: generation)"
-  },
-  {
     "file": "Spotiglass/Playback/Session/PlaybackSessionViewModel.swift",
     "rule": "try-reason",
     "code": "try? await clock.sleep(until: deadline, tolerance: nil)"
