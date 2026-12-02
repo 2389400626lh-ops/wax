@@ -844,6 +844,29 @@ final class PlaylistBrowserTracksFetchingTests: XCTestCase {
         XCTAssertNil(try cache.loadTracksIgnoringAge(playlistID: "c", snapshotID: "s"))
     }
 
+    /// Uses that land on the same clock reading (back-to-back on a fast machine, or after the
+    /// clock steps back) must still count in the order they happened (#565). Each round opens
+    /// the kept playlist and saves a new one straight after, with no time in between; the one
+    /// just opened has to survive every time. The cache reads no clock for this order, so
+    /// nothing here depends on timing; the same rounds with every use stamped at one fixed
+    /// clock reading (the old `usedAt`) fail in round 1.
+    func testMemoryCacheKeepsThePlaylistJustUsedWhenUsesLandOnTheSameClockReading() throws {
+        let cache = MemoryBrowsingCache(maxTracks: 4)
+        let now = Date()
+        let two = [PlaylistBrowsingTestFixtures.track(id: "x"), PlaylistBrowsingTestFixtures.track(id: "y")]
+        try cache.saveTracks(two, playlistID: "kept", snapshotID: "s", cachedAt: now)
+        try cache.saveTracks(two, playlistID: "new-0", snapshotID: "s", cachedAt: now)
+        for round in 1...10_000 {
+            guard try cache.loadTracksIgnoringAge(playlistID: "kept", snapshotID: "s") != nil else {
+                return XCTFail("the playlist used last was dropped in round \(round)")
+            }
+            try cache.saveTracks(two, playlistID: "new-\(round)", snapshotID: "s", cachedAt: now)
+            guard try cache.loadTracksIgnoringAge(playlistID: "new-\(round - 1)", snapshotID: "s") == nil else {
+                return XCTFail("the playlist used longest ago was kept in round \(round)")
+            }
+        }
+    }
+
     /// Waits until a play asked for after `generation` has started, i.e. has read its request
     /// number and its baseline of playback commands, however late a busy machine runs its task.
     /// A play that never starts fails the test; the caller then lets its held read go.

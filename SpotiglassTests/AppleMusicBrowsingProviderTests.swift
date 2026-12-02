@@ -679,6 +679,25 @@ final class AppleMusicBrowsingProviderTests: XCTestCase {
         XCTAssertNil(afterEdit)
     }
 
+    /// A clock that steps back (or stands still) must not reorder uses (#565): "a" is opened
+    /// last, at an earlier clock reading than "b" was stored, and still has to be the one kept.
+    func testKeptSongsStayInUseOrderWhenTheClockStepsBack() async throws {
+        let version = Date(timeIntervalSince1970: 1_000)
+        let clock = TrackCountTestClock()
+        let cache = AppleMusicPlaylistTrackCountCache(now: { clock.now }, maxTracks: 5)
+        _ = await cache.counts(forVersions: ["a": version, "b": version, "c": version])
+        await cache.storeTracks(try songs(0..<2), playlistID: "a", version: version, from: cache.startLookup(["a"]))
+        await cache.storeTracks(try songs(0..<2), playlistID: "b", version: version, from: cache.startLookup(["b"]))
+        clock.now = clock.now.addingTimeInterval(-60)
+        _ = await cache.tracks(playlistID: "a", version: version)
+        await cache.storeTracks(try songs(0..<2), playlistID: "c", version: version, from: cache.startLookup(["c"]))
+
+        let a = await cache.tracks(playlistID: "a", version: version)
+        let b = await cache.tracks(playlistID: "b", version: version)
+        XCTAssertNotNil(a, "opened most recently, kept")
+        XCTAssertNil(b, "over the bound, the least recently used goes")
+    }
+
     func testARunningReadOfAnEditedPlaylistIsNotKept() async throws {
         let version = Date(timeIntervalSince1970: 1_000)
         let cache = AppleMusicPlaylistTrackCountCache()
@@ -734,6 +753,38 @@ final class AppleMusicBrowsingProviderTests: XCTestCase {
         let kept = await cache.counts(forVersions: listing)
         XCTAssertEqual(kept.count, AppleMusicPlaylistTrackCountCache.maxPlaylists)
         XCTAssertNil(kept["p.0"], "the oldest entries go first")
+    }
+
+    /// A clock that steps back must not make the count just stored the oldest one (#565).
+    func testTrackCountCacheDropsTheOldestCountWhenTheClockStepsBack() async {
+        let clock = TrackCountTestClock()
+        let cache = AppleMusicPlaylistTrackCountCache(now: { clock.now })
+        let total = AppleMusicPlaylistTrackCountCache.maxPlaylists
+        for index in 0..<total {
+            await cache.store(["p.\(index)": index], from: cache.startLookup(["p.\(index)"]))
+        }
+        clock.now = clock.now.addingTimeInterval(-60)
+        await cache.store(["p.new": 1], from: cache.startLookup(["p.new"]))
+        var listing = Dictionary(uniqueKeysWithValues: (0..<total).map { ("p.\($0)", Date?.none) })
+        listing["p.new"] = Date?.none
+        let kept = await cache.counts(forVersions: listing)
+        XCTAssertEqual(kept["p.new"], 1, "stored last, kept")
+        XCTAssertNil(kept["p.0"], "stored first, dropped")
+    }
+
+    /// A clock that steps back must not make the artist just stored the oldest one (#565).
+    func testArtistAlbumsCacheDropsTheArtistStoredFirstWhenTheClockStepsBack() async {
+        let clock = TrackCountTestClock()
+        let cache = AppleMusicArtistAlbumsCache(now: { clock.now })
+        for index in 0..<AppleMusicArtistAlbumsCache.maxArtists {
+            await cache.store([], forArtistID: "a.\(index)")
+        }
+        clock.now = clock.now.addingTimeInterval(-60)
+        await cache.store([], forArtistID: "a.new")
+        let new = await cache.list(forArtistID: "a.new", startsPaging: false) { false }
+        let first = await cache.list(forArtistID: "a.0", startsPaging: false) { false }
+        XCTAssertNotNil(new, "stored last, kept")
+        XCTAssertNil(first, "stored first, dropped")
     }
 
     /// A lookup that was already reading the library when the playlist was edited, or when a
