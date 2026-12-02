@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.126] - 2026-12-02
+
+### Fixed
+
+- When you press a new shortcut in Settings' Keyboard page, the field took about a tenth of a second to show the new keys. That is noticeably laggy for a simple keypress. The new keys appear almost the moment you press them, in about 20 to 30 milliseconds. ([#815](https://github.com/isaaclins/wax/issues/815), [#835](https://github.com/isaaclins/wax/pull/835))
+
 ## [0.8.125] - 2026-12-02
 
 ### Fixed
