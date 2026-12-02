@@ -444,7 +444,7 @@ final class InteractionLatencyProbe {
                     _ = await probe.waitUntil { NSApp.keyWindow === $0.window }
                 }
             ),
-        ] + pointerSteps + paletteResultSteps + settingsSteps
+        ] + pointerSteps + paletteResultSteps + settingsSteps + lyricsHoldSteps
     }
 
     /// Right-click menus, the player bar's sliders and links, the queue and the service switcher
@@ -705,6 +705,45 @@ final class InteractionLatencyProbe {
                 done: { $0.putShortcutBack() }
             ),
         ]
+    }
+
+    /// Holding the lyrics to fix their timing (#640, #858), in the lyrics view, the full pop-out
+    /// and the pop-out's one-line strip (#643): a line step while dragging, and letting go.
+    ///
+    /// The hold starts untimed before each try. A right press starts it 400 ms later on purpose,
+    /// so a short right-click still opens the menu; the probe moves the pointer sideways past the
+    /// drag slop instead, which starts it at once without moving the lyrics. What is timed is
+    /// what comes after that delay: one drag of a line's height, from the right-drag event to the
+    /// first frame that shows the next held line, and the release, to the first frame that shows
+    /// the hold ended with its timing saved.
+    private static var lyricsHoldSteps: [Step] {
+        LyricsHoldPlace.allCases.flatMap { place in
+            [
+                Step(
+                    id: "\(place.rawValue).holdLine",
+                    title: "Drag a held line one line further (\(place.title))",
+                    prepare: { await $0.startLyricsHold(place) },
+                    start: { $0.dragLyricsHoldOneLine() },
+                    finish: { $0.endLyricsHold() },
+                    done: { await $0.closeLyrics(place) }
+                ),
+                Step(
+                    id: "\(place.rawValue).holdRelease",
+                    title: "Let go of the held lyrics (\(place.title))",
+                    prepare: { probe in
+                        // Untimed: a line further, so letting go saves a shift of its own.
+                        guard await probe.startLyricsHold(place), let moved = probe.dragLyricsHoldOneLine() else {
+                            return false
+                        }
+                        probe.inputSentAt = nil
+                        return await probe.waitUntil { _ in moved() }
+                    },
+                    start: { $0.releaseLyricsHold() },
+                    finish: { $0.endLyricsHold() },
+                    done: { await $0.closeLyrics(place) }
+                ),
+            ]
+        }
     }
 
     /// The app holds further skips until the player confirms the last one. Screenshot mode's
@@ -1810,5 +1849,192 @@ final class InteractionLatencyProbe {
             )
         }
         return { browser.selectedDetailTrackIDs.count == count }
+    }
+
+    // MARK: - Lyrics timing hold
+
+    /// Where the lyrics can be held (#858).
+    enum LyricsHoldPlace: String, CaseIterable {
+        /// The lyrics view in the main window (⌥⌘L).
+        case lyrics
+        /// The pop-out lyrics window at its usual size.
+        case popOut
+        /// The pop-out made short enough for its one-line strip (#643).
+        case strip = "popOut.strip"
+
+        var title: String {
+            switch self {
+            case .lyrics: "lyrics view"
+            case .popOut: "pop-out"
+            case .strip: "pop-out strip"
+            }
+        }
+    }
+
+    /// The hold being driven: its surface, its window and where the pointer is.
+    private struct LyricsHoldDrive {
+        let surface: LyricsTimingHoldView
+        let window: NSWindow
+        var pointer: NSPoint
+        var hold: LyricsTimingHold { surface.input.hold }
+    }
+
+    private var lyricsHold: LyricsHoldDrive?
+    /// The pop-out's frame before the probe sized it, put back when its steps are done.
+    private var popOutFrameBeforeSteps: NSRect?
+
+    private var popOutWindow: NSWindow? {
+        NSApp.windows.first { LyricsPopOutWindow.isPopOut($0) && $0.isVisible }
+    }
+
+    /// The surface that would take a right press in `window`: lyrics on screen, timed lines
+    /// loaded.
+    private static func lyricsHoldSurface(in window: NSWindow?) -> LyricsTimingHoldView? {
+        views(in: window?.contentView?.superview) { view in
+            guard let surface = view as? LyricsTimingHoldView else { return false }
+            return surface.startsHolds && surface.input.context() != nil
+        }.first as? LyricsTimingHoldView
+    }
+
+    /// Untimed: shows the lyrics at `place`, waits for their timed lines and starts a hold on
+    /// them, past the press delay.
+    private func startLyricsHold(_ place: LyricsHoldPlace) async -> Bool {
+        lyricsHold = nil
+        let window: NSWindow?
+        switch place {
+        case .lyrics:
+            if !scene.lyricsOverlayController.isPresented { press(.l, [.command, .option]) }
+            window = self.window
+        case .popOut, .strip:
+            if popOutWindow == nil {
+                scene.commandPaletteManager.execute(commandID: CommandPaletteCommandID.popOutLyrics)
+                await waitUntil { $0.popOutWindow != nil }
+            }
+            guard let popOut = popOutWindow else { return false }
+            popOutFrameBeforeSteps = popOutFrameBeforeSteps ?? popOut.frame
+            let size = place == .strip ? Self.stripSize : LyricsPopOutWindow.defaultSize
+            if popOut.frame.size != size {
+                var frame = popOut.frame
+                frame.origin.y += frame.height - size.height
+                frame.size = size
+                popOut.setFrame(frame, display: true)
+                // The layout changes in the next pass: a hold started on the full lyrics before
+                // that would end with them.
+                try? await Task.sleep(for: .seconds(Self.settleSeconds))  // try?: only cancelled when the app quits
+            }
+            window = popOut
+        }
+        // The lyrics come from LRCLIB, as in a normal run (docs/screenshots.md).
+        guard await waitUntil(timeout: 15, { _ in Self.lyricsHoldSurface(in: window) != nil }),
+            let window, let surface = Self.lyricsHoldSurface(in: window)
+        else { return false }
+        let center = surface.convert(NSPoint(x: surface.bounds.midX, y: surface.bounds.midY), to: nil)
+        let events = Self.lyricsHoldStartEvents(at: center, in: window)
+        for event in events { NSApp.postEvent(event, atStart: false) }
+        lyricsHold = LyricsHoldDrive(surface: surface, window: window, pointer: events.last?.locationInWindow ?? center)
+        inputSentAt = nil
+        return await waitUntil { _ in surface.input.hold.session != nil }
+    }
+
+    /// The pop-out's size for its strip: its usual width, under the strip's height.
+    private static let stripSize = CGSize(
+        width: LyricsPopOutWindow.defaultSize.width,
+        height: LyricsPopOutWindow.minimumSize.height + 16
+    )
+
+    /// A right press at `point` and a move sideways past the drag slop: the hold starts at once,
+    /// at the line on screen, with the lyrics not moved.
+    static func lyricsHoldStartEvents(at point: NSPoint, in window: NSWindow) -> [NSEvent] {
+        let moved = NSPoint(x: point.x + LyricsTimingHoldInput.dragSlop * 2, y: point.y)
+        return [
+            lyricsHoldEvent(.rightMouseDown, at: point, in: window),
+            lyricsHoldEvent(.rightMouseDragged, at: moved, in: window),
+        ].compactMap { $0 }
+    }
+
+    /// The drag that moves `session`'s held line by one: up to the next line, or back to the one
+    /// before when the last is held. Returns where the pointer ends and the line it holds then.
+    static func lyricsHoldLineStep(
+        from point: NSPoint, session: LyricsTimingHold.Session, linePitch: CGFloat
+    ) -> (point: NSPoint, heldIndex: Int) {
+        let up = session.heldIndex < session.lines.count - 1
+        // Exactly what the drag left over still needs to reach the next line, and half a point
+        // more so it can't round to none. A plain line's height would let that half point add up
+        // until a step back from the last line moved nothing.
+        let distance = (up ? linePitch - session.leftoverPoints : linePitch + session.leftoverPoints) + 0.5
+        return (
+            NSPoint(x: point.x, y: point.y + (up ? distance : -distance)),
+            session.heldIndex + (up ? 1 : -1)
+        )
+    }
+
+    static func lyricsHoldEvent(_ type: NSEvent.EventType, at point: NSPoint, in window: NSWindow) -> NSEvent? {
+        NSEvent.mouseEvent(
+            with: type,
+            location: point,
+            modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber,
+            context: nil,
+            eventNumber: 0,
+            clickCount: 1,
+            pressure: type == .rightMouseUp ? 0 : 1
+        )
+    }
+
+    /// Timed: one line's drag; shown once the next line is the held one.
+    private func dragLyricsHoldOneLine() -> (() -> Bool)? {
+        guard var drive = lyricsHold,
+            let session = drive.hold.session, session.lines.count > 1,
+            let pitch = drive.surface.input.context()?.linePitch
+        else { return nil }
+        let step = Self.lyricsHoldLineStep(from: drive.pointer, session: session, linePitch: pitch)
+        guard let event = Self.lyricsHoldEvent(.rightMouseDragged, at: step.point, in: drive.window) else { return nil }
+        drive.pointer = step.point
+        lyricsHold = drive
+        inputSentAt = CACurrentMediaTime()
+        NSApp.postEvent(event, atStart: false)
+        let hold = drive.hold
+        return { hold.session?.heldIndex == step.heldIndex }
+    }
+
+    /// Timed: letting go; shown once the hold has ended and the song has the shift it saved.
+    private func releaseLyricsHold() -> (() -> Bool)? {
+        guard let drive = lyricsHold, let songID = drive.hold.session?.songID,
+            let event = Self.lyricsHoldEvent(.rightMouseUp, at: drive.pointer, in: drive.window)
+        else { return nil }
+        let store = drive.surface.input.store
+        inputSentAt = CACurrentMediaTime()
+        NSApp.postEvent(event, atStart: false)
+        let hold = drive.hold
+        return { hold.session == nil && store.hasShift(for: songID) }
+    }
+
+    /// Untimed: ends a hold the try left and forgets the shift it saved, so every try starts on
+    /// the lyrics' own timing and no shift stays behind.
+    private func endLyricsHold() {
+        guard let drive = lyricsHold else { return }
+        let songID = drive.hold.session?.songID ?? drive.surface.input.context()?.songID
+        drive.surface.input.cancel(buttonStillDown: false)
+        if let songID { drive.surface.input.store.reset(for: songID) }
+        lyricsHold = nil
+    }
+
+    /// Untimed, after a place's last try: closes the lyrics there and puts the pop-out's frame
+    /// back.
+    private func closeLyrics(_ place: LyricsHoldPlace) async {
+        endLyricsHold()
+        switch place {
+        case .lyrics:
+            if scene.lyricsOverlayController.isPresented { press(.l, [.command, .option]) }
+            await waitUntil { !$0.scene.lyricsOverlayController.isPresented }
+        case .popOut, .strip:
+            guard let popOut = popOutWindow else { return }
+            if let frame = popOutFrameBeforeSteps { popOut.setFrame(frame, display: true) }
+            popOutFrameBeforeSteps = nil
+            popOut.close()
+            await waitUntil { $0.popOutWindow == nil }
+        }
+        window?.makeKeyAndOrderFront(nil)
     }
 }
