@@ -59,8 +59,16 @@ struct PlaylistsSidebarSectionContent: View {
                     playlistSidebarRow(playlist: playlist)
                 }
             case .empty(let text):
-                let message = text.string
-                EmptyStateView(title: SpotiglassL10n.string("browser.noPlaylists.title"), message: message)
+                if text == .syncLibraryOff {
+                    // Short here: the main area, e.g. Liked Songs, can show the full explanation
+                    // right next to it.
+                    SidebarEmptyState(
+                        title: SpotiglassL10n.string("browser.syncLibraryOff.title"),
+                        message: SpotiglassL10n.string("browser.syncLibraryOff.sidebarMessage"))
+                } else {
+                    SidebarEmptyState(
+                        title: SpotiglassL10n.string("browser.noPlaylists.title"), message: text.string)
+                }
             case .error(let error):
                 ErrorPage(
                     error: error,
@@ -207,5 +215,33 @@ struct PlaylistsSidebarSectionContent: View {
         editingPlaylistID = nil
         isPlaylistNameFocused = false
         editedPlaylistName = ""
+    }
+}
+
+/// The sidebar's empty playlist list. Not ``EmptyStateView``: a sidebar row sized it to one line
+/// and cut the message off, and the message is how to get the playlists back (#661).
+private struct SidebarEmptyState: View {
+    let title: String
+    let message: String
+
+    static let textWidth: CGFloat = 220
+
+    var body: some View {
+        VStack(spacing: SpotiglassDesign.spacingS) {
+            Text(title)
+                .font(.headline)
+            Text(message)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        // A sidebar list keeps its text to one line; this message needs all of its lines.
+        .lineLimit(nil)
+        .multilineTextAlignment(.center)
+        // A fixed width that fits the sidebar at its narrowest (280 pt), so the row's height is
+        // measured with the message wrapped.
+        .frame(width: Self.textWidth)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, SpotiglassDesign.spacingM)
+        .accessibilityElement(children: .combine)
     }
 }

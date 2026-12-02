@@ -129,11 +129,13 @@ final class AppleMusicSession: ObservableObject {
     static let signedOutRecheckInterval: Duration = .seconds(3)
 
     /// Refreshes on every account change until the calling task is cancelled, so signing in or
-    /// out of Music while Spotiglass is open shows without a relaunch (#654).
-    func followAccountChanges() async {
+    /// out of Music while Spotiglass is open shows without a relaunch (#654). `afterEach` runs
+    /// after each refresh, e.g. to read the library again once Sync Library turned on (#661).
+    func followAccountChanges(afterEach: @MainActor () async -> Void = {}) async {
         for await _ in authorization.accountChanges() {
             guard !Task.isCancelled else { return }
             await refresh()
+            await afterEach()
         }
     }
 

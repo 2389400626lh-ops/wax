@@ -2813,6 +2813,75 @@
         }
       }
     },
+    "browser.syncLibraryOff.message": {
+      "comment": "Explains why the Apple Music library is empty when Sync Library is off, and where to turn it on. Use the Music app's own menu and setting names.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihre Apple Music-Mediathek ist in iCloud, aber nicht auf diesem Mac. Damit sie hier erscheint, aktivieren Sie „Mediathek synchronisieren“ unter Musik › Einstellungen › Allgemein."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your Apple Music library is in iCloud but not on this Mac. To see it here, turn on Sync Library in Music › Settings › General."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu biblioteca de Apple Music está en iCloud, pero no en este Mac. Para verla aquí, activa «Sincronizar biblioteca» en Música › Ajustes › General."
+          }
+        }
+      }
+    },
+    "browser.syncLibraryOff.sidebarMessage": {
+      "comment": "Short line under \"Sync Library is off\" in the sidebar, where the playlists would be; the main area shows the longer explanation. Use Music's own names for the menu path.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktivieren Sie es unter Musik › Einstellungen › Allgemein, um Ihre Playlists zu sehen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn it on in Music › Settings › General to see your playlists."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actívalo en Música › Ajustes › General para ver tus listas."
+          }
+        }
+      }
+    },
+    "browser.syncLibraryOff.title": {
+      "comment": "Shown when the Apple Music library is in iCloud but Sync Library is off in the Music app on this Mac. Use Music's own name for the setting.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "„Mediathek synchronisieren“ ist aus"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync Library is off"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Sincronizar biblioteca» está desactivado"
+          }
+        }
+      }
+    },
     "browser.noTracks.emptyPlaylist": {
       "extractionState": "stale",
       "localizations": {

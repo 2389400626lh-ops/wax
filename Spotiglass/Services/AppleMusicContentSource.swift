@@ -94,10 +94,14 @@ protocol AppleMusicContentSource: Sendable {
     /// Whether the user's iCloud Music Library on Apple's servers holds any item of this part.
     /// Right after a sign-in it does well before the library on this Mac does (#654).
     func cloudLibraryHasItems(_ part: MusicLibraryPart) async throws -> Bool
+    /// Whether Sync Library is on in Music › Settings › General, so the iCloud Music Library
+    /// comes to this Mac (#661).
+    func syncsLibraryToThisMac() async throws -> Bool
 }
 
 extension AppleMusicContentSource {
     func cloudLibraryHasItems(_ part: MusicLibraryPart) async throws -> Bool { false }
+    func syncsLibraryToThisMac() async throws -> Bool { true }
 }
 
 /// The fields of a MusicKit request error that say what failed, without its request or response.
@@ -465,6 +469,12 @@ struct MusicKitContentSource: AppleMusicContentSource {
             let request = try AppleMusicCloudRequests.get(Self.cloudLibraryProbePath(part))
             let data = try await MusicDataRequest(urlRequest: request).response().data
             return try Self.cloudLibraryPageHasItems(data)
+        }
+    }
+
+    func syncsLibraryToThisMac() async throws -> Bool {
+        try await Self.logged("Sync Library check") { () async throws -> Bool in
+            try await MusicSubscription.current.hasCloudLibraryEnabled
         }
     }
 
