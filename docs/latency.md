@@ -108,10 +108,12 @@ of it rather than from the clicked song (#718); the probe checks #718's selectio
 
 #694 has ⌘A at 7.7 s and a shift-click over 30 songs at 98 ms in the test's 2,000-song playlist.
 Here ⌘A and the shift-click are still over 50 ms. Going from a range back to one song, with ↓ or a
-click, took 52-71 ms and shift-↓ up to 58 ms until #837: each row the selection left or reached
-was built again, and its track number, a string literal, was looked up as a key in the app's
-language, which makes macOS parse the whole strings file again each time. The localization audit
-now refuses such literals (scripts/audit-localization.sh). The probe's range is at most 8 songs.
+click, took 52-71 ms and shift-↓ up to 58 ms: each row the selection left or reached was built
+again, and its track number, a string literal, was looked up as a key in the app's language, which
+makes macOS parse the whole strings file again each time. The localization audit now refuses such
+literals (scripts/audit-localization.sh). Since #843 the three are at 33-42 ms median, but their
+checked times still reached 46-50 ms in six runs on a busy Mac, so they stay listed with #837 at
+those times until they're under 40 in every run. The probe's range is at most 8 songs.
 Over a range of 30, measured with a temporary probe change on 2026-12-02 (six runs, load around
 30), shift-↓ mostly stays at 33-36 ms, but ↓ (40-50 ms median, up to 55 checked) and the click after
 it (34-46 ms median, up to 54 checked) reach 50: each row on screen whose selection changes costs

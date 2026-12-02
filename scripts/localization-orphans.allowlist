@@ -41,10 +41,3 @@ palette.command.view.sidebar.toggle.title
 # The default macOS View menu owns this top-level title; the app only adds
 # command groups to it, so SwiftUI has no source lookup for the title itself.
 menu.view.title
-
-# Swift String Catalog keys normalized from interpolated SwiftUI literals.
-%@, %@
-%lld
-%lld dB
-%lld%%
-+%lld dB

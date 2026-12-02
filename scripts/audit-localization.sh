@@ -162,11 +162,15 @@ fi
 # macOS reads and parses the whole strings file again for each lookup. Text that isn't in the
 # catalog goes through `Text(verbatim:)` (or a `String`); text that is goes through
 # SpotiglassL10n. Interpolating a styled `Text` into another has no verbatim form and is exempt.
-INTERPOLATED_PATTERN='(\bText|\bLabel|\bButton|\bToggle|\bSection|\.help|\.accessibilityLabel|\.accessibilityHint|\.accessibilityValue|\bnavigationTitle)\(\s*"[^"]*\\\('
+# Multiline, so a literal on the line after `Text(` is caught too; rg groups neighbouring matches
+# into one event, so each match is reported from its own line.
+INTERPOLATED_PATTERN='(\bText|\bLabel|\bButton|\bToggle|\bSection|\.help|\.accessibilityLabel|\.accessibilityHint|\.accessibilityValue|\bnavigationTitle)\(\s*"[^"\n]*\\\('
 interpolated_hits=$(
-  rg --line-number --no-heading -e "$INTERPOLATED_PATTERN" \
+  rg --multiline --json -e "$INTERPOLATED_PATTERN" \
      -g '!*Preview*' -g '!*Tests*' "${SOURCE_DIRS[@]}" 2>/dev/null \
-  | rg -v '\\\(Text\(' \
+  | jq -r 'select(.type == "match") | .data as $d | $d.submatches[]
+      | select(.match.text | contains("\\(Text(") | not)
+      | "\($d.path.text):\($d.line_number + ($d.lines.text[0:.start] | split("\n") | length - 1)): \(.match.text | gsub("\\s+"; " "))"' \
   || true
 )
 if [[ -n "$interpolated_hits" ]]; then
