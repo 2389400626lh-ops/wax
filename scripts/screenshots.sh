@@ -57,6 +57,20 @@ claim_state() {
     mkdir -p "$STATE_DIR"
     echo "$ROOT" >"$STATE_OWNER"
 }
+# True only when the defaults domain list loads and doesn't name the real app's domain.
+real_defaults_absent() {
+    local domains
+    domains="$(defaults domains 2>/dev/null)" || return 1
+    domains=", ${domains//$'\n'/ }, "   # "a, b, c" -> ", a, b, c, "
+    [[ "$domains" != *", $REAL_BUNDLE_ID, "* ]]
+}
+# Gives up ownership once no backup is left to put back.
+release_state_if_unused() {
+    if [ ! -f "$REAL_DEFAULTS_MARKER" ] && [ ! -f "$APPEARANCE_BACKUP" ]; then
+        rm -f "$STATE_OWNER"
+        rmdir "$STATE_DIR" 2>/dev/null || true
+    fi
+}
 # The checkout that owns the backups, empty when none does or its folder was deleted.
 state_owner() {
     local owner; owner="$(cat "$STATE_OWNER" 2>/dev/null || true)"
@@ -96,6 +110,11 @@ start() {
         esac
         shift
     done
+    # Checked before anything starts: AppleScript only reads the frame once the app runs.
+    if ! [[ "$WINDOW_FRAME" =~ ^\ *-?[0-9]+\ *,\ *-?[0-9]+\ *,\ *[1-9][0-9]*\ *,\ *[1-9][0-9]*\ *$ ]]; then
+        echo "screenshots: WINDOW_FRAME must be 'x, y, width, height' in whole points, got '$WINDOW_FRAME'" >&2
+        exit 1
+    fi
     [ -z "$(app_pid)" ] || { echo "screenshots: already running; run 'stop' first" >&2; exit 1; }
     # Another checkout's mock on the same port would answer the mock's health check, and the app
     # would show that library instead (without --long-playlist, say).
@@ -129,8 +148,22 @@ start() {
         claim_state
         if [ ! -f "$REAL_DEFAULTS_MARKER" ]; then
             rm -f "$REAL_DEFAULTS_BACKUP"
-            defaults export "$REAL_BUNDLE_ID" "$REAL_DEFAULTS_BACKUP" >/dev/null 2>&1 || true
-            touch "$REAL_DEFAULTS_MARKER"
+            # The marker says what `stop` puts back: "absent" (no defaults yet, so deleting the
+            # run's restores them) or "saved" (the backup file). A domain that exists but can't be
+            # exported stops the run here, before the app could write into it. A failed read alone
+            # doesn't prove they're absent: only a domain list that loads and leaves it out does.
+            if ! defaults read "$REAL_BUNDLE_ID" >/dev/null 2>&1 && real_defaults_absent; then
+                echo absent >"$REAL_DEFAULTS_MARKER"
+            elif defaults export "$REAL_BUNDLE_ID" "$REAL_DEFAULTS_BACKUP" >/dev/null 2>&1 \
+                && [ -s "$REAL_DEFAULTS_BACKUP" ]; then
+                echo saved >"$REAL_DEFAULTS_MARKER"
+            else
+                rm -f "$REAL_DEFAULTS_BACKUP"
+                release_state_if_unused
+                rm -rf "$APP"
+                echo "screenshots: could not back up the real app's defaults ($REAL_BUNDLE_ID); nothing was started" >&2
+                exit 1
+            fi
         fi
     fi
 
@@ -201,6 +234,18 @@ shot() {
 # none stays held afterwards.
 key() {
     [ $# -ge 1 ] || usage
+    # Checked here: the helper reads them unchecked and would crash on anything else.
+    if ! [[ "$1" =~ ^[0-9]+$ ]] || [ "${#1}" -gt 5 ] || [ "$1" -gt 65535 ]; then
+        echo "screenshots: key needs a numeric key code (0-65535), e.g. 'key 40 cmd' for ⌘K; got '$1'" >&2
+        exit 1
+    fi
+    local modifier
+    for modifier in "${@:2}"; do
+        case "$modifier" in
+            cmd|shift|alt|ctrl) ;;
+            *) echo "screenshots: unknown modifier '$modifier'; use cmd, shift, alt or ctrl" >&2; exit 1 ;;
+        esac
+    done
     if [ ! -x "$WORK/key" ]; then
         cat > "$WORK/key.swift" <<'SWIFT'
 import CoreGraphics
@@ -306,13 +351,32 @@ stop() {
             "$owner; its 'stop' puts them back" >&2
     else
         if [ -f "$REAL_DEFAULTS_MARKER" ]; then
-            defaults delete "$REAL_BUNDLE_ID" >/dev/null 2>&1 || true
-            if [ ! -f "$REAL_DEFAULTS_BACKUP" ] || defaults import "$REAL_BUNDLE_ID" "$REAL_DEFAULTS_BACKUP"; then
+            saved="$(cat "$REAL_DEFAULTS_MARKER" 2>/dev/null || true)"
+            if [ "$saved" = absent ]; then
+                # There were none before the run: deleting the run's puts that back. The marker
+                # stays until the domain is really gone, so a failed delete can be retried.
+                defaults delete "$REAL_BUNDLE_ID" >/dev/null 2>&1 || true
+                if real_defaults_absent; then
+                    rm -f "$REAL_DEFAULTS_BACKUP" "$REAL_DEFAULTS_MARKER"
+                else
+                    echo "screenshots: could not delete the defaults this run wrote under $REAL_BUNDLE_ID" \
+                        "(there were none before); run 'stop' again, or 'defaults delete $REAL_BUNDLE_ID'" >&2
+                    restore_failed=1
+                fi
+            elif [ ! -s "$REAL_DEFAULTS_BACKUP" ]; then
+                # Never delete the real defaults without a backup to put back (a marker left by an
+                # older version of this script, or a lost backup file): leave them as they are.
+                echo "screenshots: no backup of the real app's defaults in $STATE_DIR; left them as they are" >&2
                 rm -f "$REAL_DEFAULTS_BACKUP" "$REAL_DEFAULTS_MARKER"
             else
-                echo "screenshots: could not put back the real app's defaults from $REAL_DEFAULTS_BACKUP;" \
-                    "run 'stop' again, or import it with 'defaults import $REAL_BUNDLE_ID <file>'" >&2
-                restore_failed=1
+                defaults delete "$REAL_BUNDLE_ID" >/dev/null 2>&1 || true
+                if defaults import "$REAL_BUNDLE_ID" "$REAL_DEFAULTS_BACKUP"; then
+                    rm -f "$REAL_DEFAULTS_BACKUP" "$REAL_DEFAULTS_MARKER"
+                else
+                    echo "screenshots: could not put back the real app's defaults from $REAL_DEFAULTS_BACKUP;" \
+                        "run 'stop' again, or import it with 'defaults import $REAL_BUNDLE_ID <file>'" >&2
+                    restore_failed=1
+                fi
             fi
         fi
         if [ -f "$APPEARANCE_BACKUP" ]; then
@@ -325,10 +389,7 @@ stop() {
                 restore_failed=1
             fi
         fi
-        if [ ! -f "$REAL_DEFAULTS_MARKER" ] && [ ! -f "$APPEARANCE_BACKUP" ]; then
-            rm -f "$STATE_OWNER"
-            rmdir "$STATE_DIR" 2>/dev/null || true
-        fi
+        release_state_if_unused
     fi
     rm -rf "$FAKE_HOME" "$APP" "$WORK/windows.swift" "$WORK/key.swift" "$WORK/key" \
         "$WORK/appearance.swift" "$WORK/appearance" "$WORK/resize_timing"

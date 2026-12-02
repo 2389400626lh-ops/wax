@@ -137,8 +137,12 @@ build-driver:
 # code-signing check (cs_mtime vs file mtime) keeps passing after the copy.
 # Plain `cp -R` would bump the mtime and the kernel would refuse to map the
 # binary with "rejecting invalid page ... cs_mtime != mtime".
+#
+# The recipe is one shell; `set -e` stops it at a failed copy or signing, so it
+# never prints "embedded" and make never reports success after one.
 embed-driver: build build-driver
-	@dst="$(DEBUG_APP)/Contents/Library/Audio/Plug-Ins/HAL"; \
+	@set -e; \
+	dst="$(DEBUG_APP)/Contents/Library/Audio/Plug-Ins/HAL"; \
 	mkdir -p "$$dst"; \
 	rm -rf "$$dst/SpotiglassEQDriver.driver"; \
 	cp -pR build/SpotiglassEQDriver.driver "$$dst/"; \
@@ -163,8 +167,10 @@ sign-driver:
 		echo "No Apple Development identity in keychain. Open Xcode → Settings → Accounts and sign in." >&2; exit 1; \
 	fi
 	codesign --force --sign "$(CODESIGN_IDENTITY)" build/SpotiglassEQDriver.driver
-	@signature=$$(codesign -dv build/SpotiglassEQDriver.driver 2>&1 | grep "TeamIdentifier" | cut -d= -f2); \
-	if [ "$$signature" = "not set" ]; then \
+	@info=$$(codesign -dv build/SpotiglassEQDriver.driver 2>&1) || { \
+		echo "$$info" >&2; echo "Could not read the driver's signature." >&2; exit 1; }; \
+	signature=$$(printf '%s\n' "$$info" | sed -n 's/^TeamIdentifier=//p'); \
+	if [ -z "$$signature" ] || [ "$$signature" = "not set" ]; then \
 		echo "Signature fell back to ad-hoc. Run scripts/setup-eq-driver-signing.sh to trust Apple Root CA, then retry." >&2; \
 		exit 1; \
 	fi

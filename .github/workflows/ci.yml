@@ -163,6 +163,11 @@ jobs:
         # permission (#520). These need codesign and PlistBuddy, so they run here.
         run: python3 -m unittest discover -s scripts/tests -p 'test_screenshot_staging.py' -v
 
+      - name: Script failure tests
+        # Release and screenshot scripts must stop on a failed step and leave no
+        # app copies or real preferences behind (#600). They use macOS tools.
+        run: python3 -m unittest discover -s scripts/tests -p 'test_script_failures.py' -v
+
       - name: Installer layout test
         # Builds and mounts a real disk image with the pinned dmgbuild: every
         # item at its root needs a position, or Finder drops the hidden ones

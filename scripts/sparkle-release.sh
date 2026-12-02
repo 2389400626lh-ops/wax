@@ -4,7 +4,7 @@
 set -euo pipefail
 
 # The script uses the macOS (BSD) forms of sed, mktemp, grep and friends
-# (`sed -i ''`, `mktemp -t prefix`). GNU versions earlier in PATH, as Homebrew's
+# (`sed -i ''`). GNU versions earlier in PATH, as Homebrew's
 # coreutils/gnu-sed "gnubin" directories put them, reject those forms, so the
 # appcast rewrite and the version bump fail after the build has been notarized.
 # Use the system tools first.
@@ -157,7 +157,7 @@ rewrite_appcast_download_urls() {
   fi
 
   local original
-  original="$(mktemp -t spotiglass-appcast-before)"
+  original="$(mktemp "${RELEASE_TMP:-${TMPDIR:-/tmp}}/appcast-before.XXXXXX")"
   cp "$appcast" "$original"
 
   sed -i '' -E \
@@ -265,6 +265,15 @@ fi
 
 TAG="v${MARKETING_VERSION}"
 
+# Every temporary file and folder of the run lives under one folder that the
+# EXIT trap removes, also when a step fails or the run is interrupted. A failed
+# notarization or installer step used to leave a full copy of the app behind on
+# every try.
+RELEASE_TMP="$(mktemp -d "${TMPDIR:-/tmp}/wax-release.XXXXXX")"
+trap 'rm -rf "$RELEASE_TMP"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
 # Fetch and verify the Sparkle tools before the long build and notarization, so a
 # bad download fails in seconds. On every run the cached tarball is copied into a
 # private temporary directory, and that copy is verified and extracted there, so
@@ -287,8 +296,8 @@ if [[ -z "$GENERATE_APPCAST" ]]; then
     fi
     mv "$SPARKLE_DOWNLOAD" "$SPARKLE_TARBALL"
   fi
-  SPARKLE_TOOLS_DIR="$(mktemp -d)"
-  trap 'rm -rf "$SPARKLE_TOOLS_DIR"' EXIT
+  SPARKLE_TOOLS_DIR="$RELEASE_TMP/sparkle-tools"
+  mkdir "$SPARKLE_TOOLS_DIR"
   cp "$SPARKLE_TARBALL" "$SPARKLE_TOOLS_DIR/Sparkle.tar.xz"
   verify_sparkle_tarball "$SPARKLE_TOOLS_DIR/Sparkle.tar.xz"
   mkdir "$SPARKLE_TOOLS_DIR/tools"
@@ -476,7 +485,8 @@ if [[ -n "$DEVELOPER_ID_IDENTITY" ]]; then
   # Keep what notarytool says: a locked keychain, no network or an expired
   # password otherwise all look like a missing profile.
   if NOTARY_CHECK_OUTPUT="$(xcrun notarytool history "${NOTARY_ARGS[@]}" 2>&1)"; then
-    NOTARIZE_DIR="$(mktemp -d)"
+    NOTARIZE_DIR="$RELEASE_TMP/notarize"
+    mkdir "$NOTARIZE_DIR"
     NOTARIZE_ZIP="$NOTARIZE_DIR/Wax-notarize.zip"
     ditto -c -k --sequesterRsrc --keepParent "$APP_SOURCE" "$NOTARIZE_ZIP"
 
@@ -517,8 +527,10 @@ ditto -c -k --sequesterRsrc --keepParent "$APP_SOURCE" "$ZIP_PATH"
 mkdir -p "$DMG_DIR"
 DMG_PATH="$DMG_DIR/$DMG_NAME"
 # dmgbuild writes Finder's .DS_Store directly; no GUI session or Finder clicks.
-# Its environment was prepared before the build (setup_dmg_tools above).
-"$DMG_TOOLS/bin/dmgbuild" \
+# Its environment was prepared before the build (setup_dmg_tools above). Its
+# scratch disk image goes under RELEASE_TMP, so a failure can't leave it behind.
+mkdir "$RELEASE_TMP/dmgbuild"
+TMPDIR="$RELEASE_TMP/dmgbuild" "$DMG_TOOLS/bin/dmgbuild" \
   -s "$ROOT/scripts/dmg/settings.py" \
   -D app="$APP_SOURCE" -D assets="$ROOT/scripts/dmg" \
   "Wax" "$DMG_PATH"
@@ -568,9 +580,9 @@ echo "==> Generating appcast (docs/appcast.xml)"
 # generate_appcast treats an existing output file as an appcast to update. A
 # plain mktemp creates an empty file, which Sparkle then tries to parse as XML
 # and rejects as "zero length data". Give it a path that does not exist yet.
-APPCAST_TMP_DIR="$(mktemp -d)"
+APPCAST_TMP_DIR="$RELEASE_TMP/appcast"
+mkdir "$APPCAST_TMP_DIR"
 APPCAST_TMP="$APPCAST_TMP_DIR/appcast.xml"
-trap 'rm -rf "$APPCAST_TMP_DIR" ${SPARKLE_TOOLS_DIR:+"$SPARKLE_TOOLS_DIR"}' EXIT
 
 "$GENERATE_APPCAST" \
   "${APPCAST_ARGS[@]}" \
@@ -579,10 +591,7 @@ trap 'rm -rf "$APPCAST_TMP_DIR" ${SPARKLE_TOOLS_DIR:+"$SPARKLE_TOOLS_DIR"}' EXIT
 
 rewrite_appcast_download_urls "$APPCAST_TMP"
 mv "$APPCAST_TMP" "$ROOT/docs/appcast.xml"
-rm -rf "$APPCAST_TMP_DIR"
-if [[ -n "$SPARKLE_TOOLS_DIR" ]]; then
-  rm -rf "$SPARKLE_TOOLS_DIR"
-fi
+rm -rf "$RELEASE_TMP"
 trap - EXIT
 echo "==> Wrote docs/appcast.xml"
 
