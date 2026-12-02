@@ -87,19 +87,21 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `settings.open` | ⌘, opens Settings (Settings on screen) | 99 → 43-53 | 113 → 46-61 | #676 |
 
 § Play/pause had crept up to 45-49 ms (#726), close to the line and over it in some runs with
-the long playlist open. Nothing after 0.8.68 made it slower. The table's 36-38 ms
-came from one night (2026-11-25) while this probe was still being written; its first run that
-night, on 0.8.62, gave 40 / 53 ms. 0.8.72 and 0.8.73 measured back to back on one afternoon gave
-39-43 ms, and three runs of main (0.8.105) medians of 40-54 ms. Play/pause had always sat between
-the high 30s and the low 50s, depending on how busy the Mac was. What kept it near the line was work
-the bar had done for weeks: building its title and volume again (#678) and its layout: on a play or pause SwiftUI asked it for its size, its placement and
-its alignment guides at the bar's width, and each answer measured every part of the bar (the song,
-the buttons, the scrubber, the device menu, the volume) again, three times per update at that
-width plus once more for each of the window's size limits. The bar now works its frames out once
-per width until a part changes, and has no alignment guides of its own. Five runs in a row
-of this fix alone, on a Mac with a load average of 22-35: medians 35-45 ms, checked 37-48 ms.
-The table's last times are five runs in a row with both #678 and this fix, on 2026-12-02 under
-load 4-38: medians 29-35 ms, checked 30-45 ms.
+the long playlist open. Nothing after 0.8.68 made it slower. The table's 36-38 ms came from one
+night (2026-11-25) while this probe was still being written, and its first run that night, on
+0.8.62, gave 40 / 53 ms. 0.8.72 and 0.8.73 measured back to back on one afternoon gave 39-43 ms,
+and three runs of main (0.8.105) medians of 40-54 ms. Play/pause had always sat between the high
+30s and the low 50s, depending on how busy the Mac was.
+
+What kept it near the line was work the bar had done for weeks. It built its title and volume
+again on every press (#678). And on a play or pause SwiftUI asked its layout for its size, its
+placement and its alignment guides at the bar's width. Each answer measured every part of the bar
+again (the song, the buttons, the scrubber, the device menu, the volume), three times per update
+at that width plus once more for each of the window's size limits. The bar now works its frames
+out once per width until a part changes, and has no alignment guides of its own. Five runs in a
+row of this fix alone, on a Mac with a load average of 22-35, gave medians of 35-45 ms and checked
+times of 37-48 ms. The table's last times are five runs in a row with both #678 and this fix, on
+2026-12-02 under load 4-38: medians 29-35 ms, checked 30-45 ms.
 
 † After #673's first part (median 52, checked 61 on a busy Mac): closing takes 36-47 ms, opening
 50-61 ms. Opening still builds the queue's list in its first frame; the rest of the window no
