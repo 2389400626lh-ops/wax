@@ -81,10 +81,12 @@ extension PlaylistBrowserView {
             existing: existing,
             visiblePinnedItemIDs: visiblePinnedLibraryItems.map(\.id)
         )
-        // A pin added or removed shows already: `libraryRows` puts a pin the order doesn't know
-        // yet where this puts it. Setting the state for it anyway rendered the whole browser a
-        // second time on every pin (#797). Another account's order does change what shows.
-        if existing != libraryRowOrder {
+        // A new pin shows already: `libraryRows` puts a pin the order doesn't know yet where this
+        // puts it. Setting the state for it anyway rendered the whole browser a second time on
+        // every pin (#797). Another account's order does change what shows, and an unpinned
+        // item's place is dropped, so pinning it again puts it after the other pins, not back
+        // where it was.
+        if existing != libraryRowOrder || !libraryRowOrder.allSatisfy(synced.contains) {
             libraryRowOrder = synced
         }
         persistLibraryRowOrder(synced)

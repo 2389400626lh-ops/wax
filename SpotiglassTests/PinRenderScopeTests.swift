@@ -155,4 +155,90 @@ final class PinRenderScopeTests: XCTestCase {
             "an order from before the pin already shows it in its place"
         )
     }
+
+    /// An item unpinned and pinned again goes after the other pins, as a new pin does, not back to
+    /// the place the order loaded at launch had for it.
+    func testAnItemPinnedAgainGoesAfterTheOtherPinsNotBackToItsOldPlace() async throws {
+        let p2 = LibrarySidebarOrder.pinnedToken(for: PinnedItem.playlist(Self.playlists[1]).id)
+        let p3 = LibrarySidebarOrder.pinnedToken(for: PinnedItem.playlist(Self.playlists[2]).id)
+        // As a relaunch finds it: p2 stored first.
+        LibraryRowOrderStore.save([p2, LibrarySidebarOrder.homeToken], userID: userID)
+        let (palette, store) = try await hostBrowser()
+        let p2ID = PinnedItem.playlist(Self.playlists[1]).id
+
+        store.unpin(id: p2ID)
+        let dropped = await AppKitTestSupport.settle(until: {
+            LibraryRowOrderStore.load(userID: self.userID) == [LibrarySidebarOrder.homeToken]
+        })
+        XCTAssertTrue(dropped, "stored order after the unpin: \(LibraryRowOrderStore.load(userID: userID) ?? [])")
+        _ = await bodiesAfterPinning(Self.playlists[2], palette: palette, store: store)
+        _ = await bodiesAfterPinning(Self.playlists[1], palette: palette, store: store)
+
+        let stored = await AppKitTestSupport.settle(until: {
+            LibraryRowOrderStore.load(userID: self.userID) == [p3, p2, LibrarySidebarOrder.homeToken]
+        })
+        XCTAssertTrue(stored, "stored order: \(LibraryRowOrderStore.load(userID: userID) ?? [])")
+    }
+
+    /// A pin badge kept on screen from one page to the next (the page header's) shows a pin made
+    /// on the second page, though the first page's item was pinned when the badge was built.
+    func testAPinBadgeKeptAcrossPagesShowsAPinOnTheNextPage() async throws {
+        let store = PinnedItemsStore(cache: InMemoryPinnedItemsCache())
+        store.bind(userID: userID)
+        let first = PinnedItem.playlist(Self.playlists[0])
+        let second = PinnedItem.playlist(Self.playlists[1])
+        store.pin(first)
+        let page = PinBadgeTestPage(itemID: first.id)
+        let drawn = PinBadgeTestDrawn()
+        ViewTestHost.host(
+            PinBadgeTestView(page: page, drawn: drawn).pinnedItemsStore(store),
+            size: CGSize(width: 200, height: 100)
+        )
+        await AppKitTestSupport.settle()
+        XCTAssertEqual(drawn.isPinned, true, "the first page's item is pinned")
+
+        page.itemID = second.id
+        await AppKitTestSupport.settle()
+        XCTAssertEqual(drawn.isPinned, false, "the next page's item is not pinned yet")
+
+        store.pin(second)
+        let shown = await AppKitTestSupport.settle(until: { drawn.isPinned == true })
+        XCTAssertTrue(shown, "the badge never showed the pin made on the next page")
+
+        store.unpin(id: second.id)
+        let cleared = await AppKitTestSupport.settle(until: { drawn.isPinned == false })
+        XCTAssertTrue(cleared, "the badge kept showing a pin that was removed")
+    }
+}
+
+@MainActor
+private final class PinBadgeTestPage: ObservableObject {
+    @Published var itemID: String
+    init(itemID: String) { self.itemID = itemID }
+}
+
+@MainActor
+private final class PinBadgeTestDrawn {
+    private(set) var isPinned: Bool?
+
+    func note(_ isPinned: Bool) {
+        self.isPinned = isPinned
+    }
+}
+
+/// Like the page header: one reader whose item changes with the page, never rebuilt.
+private struct PinBadgeTestView: View {
+    @ObservedObject var page: PinBadgeTestPage
+    let drawn: PinBadgeTestDrawn
+
+    var body: some View {
+        PinnedValueReader(
+            fallback: false,
+            value: { [itemID = page.itemID] in $0.isPinned(id: itemID) },
+            content: { isPinned in
+                let _ = drawn.note(isPinned)
+                Text(isPinned ? "pinned" : "not pinned")
+            }
+        )
+    }
 }
