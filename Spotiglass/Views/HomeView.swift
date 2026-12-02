@@ -14,6 +14,9 @@ struct HomeView: View {
     let queueViewModel: QueueViewModel
 
     let hasPlaybackDevice: Bool
+    /// True while the Spotify sign-in is paused (offline or Spotify busy, #593): a section that
+    /// couldn't load waits for it instead of looking broken, and Home reloads once it's back (#846).
+    let signInPaused: Bool
     /// Shared playlist-creation prompt supplied by the browser detail host.
     let onRequestCreatePlaylist: (([TrackRowViewModel]) -> Void)?
     /// Shared continuation action supplied by the browser host.
@@ -29,6 +32,7 @@ struct HomeView: View {
         playbackViewModel: PlaybackSessionViewModel,
         queueViewModel: QueueViewModel,
         hasPlaybackDevice: Bool,
+        signInPaused: Bool = false,
         onRequestCreatePlaylist: (([TrackRowViewModel]) -> Void)? = nil,
         onRequestLibraryContinuation: ((TrackRowViewModel) -> Void)? = nil
     ) {
@@ -36,6 +40,7 @@ struct HomeView: View {
         self.playbackViewModel = playbackViewModel
         self.queueViewModel = queueViewModel
         self.hasPlaybackDevice = hasPlaybackDevice
+        self.signInPaused = signInPaused
         self.onRequestCreatePlaylist = onRequestCreatePlaylist
         self.onRequestLibraryContinuation = onRequestLibraryContinuation
     }
@@ -163,16 +168,32 @@ struct HomeView: View {
                         text: SpotiglassL10n.string("home.section.reconnect")
                     ))
             case .failed(let error):
-                ErrorBanner(
-                    error: error,
-                    retry: error.canRetry
-                        ? {
-                            Task { await viewModel.reloadHomeSections(forceRefresh: true) }
-                        } : nil
-                )
-                .frame(minHeight: SpotiglassDesign.Layout.sectionNoticeMinHeight)
+                if signInPaused {
+                    waitingForSpotifyNotice
+                } else {
+                    ErrorBanner(
+                        error: error,
+                        retry: error.canRetry
+                            ? {
+                                Task { await viewModel.reloadHomeSections(forceRefresh: true) }
+                            } : nil
+                    )
+                    .frame(minHeight: SpotiglassDesign.Layout.sectionNoticeMinHeight)
+                }
             }
         }
+    }
+
+    /// While the sign-in is paused nothing is broken: one calm line says the rows come back by
+    /// themselves, said once for Home (#846).
+    private var waitingForSpotifyNotice: some View {
+        HomeSectionNotice(
+            style: .message(icon: "clock", text: SpotiglassL10n.string("home.section.waitingForSpotify")))
+    }
+
+    private var recentlyPlayedWaitsForSpotify: Bool {
+        guard signInPaused, case .failed = viewModel.homeRecentlyPlayed else { return false }
+        return true
     }
 
     // MARK: - Top tracks
@@ -201,14 +222,19 @@ struct HomeView: View {
                         text: SpotiglassL10n.string("home.section.reconnect")
                     ))
             case .failed(let error):
-                ErrorBanner(
-                    error: error,
-                    retry: error.canRetry
-                        ? {
-                            Task { await viewModel.reloadHomeSections(forceRefresh: true) }
-                        } : nil
-                )
-                .frame(minHeight: SpotiglassDesign.Layout.sectionNoticeMinHeight)
+                if signInPaused {
+                    // Recently played above already said it (#846).
+                    if !recentlyPlayedWaitsForSpotify { waitingForSpotifyNotice }
+                } else {
+                    ErrorBanner(
+                        error: error,
+                        retry: error.canRetry
+                            ? {
+                                Task { await viewModel.reloadHomeSections(forceRefresh: true) }
+                            } : nil
+                    )
+                    .frame(minHeight: SpotiglassDesign.Layout.sectionNoticeMinHeight)
+                }
             }
         }
     }

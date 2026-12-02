@@ -1528,6 +1528,49 @@ extension SpotifyAuthStepTests {
         XCTAssertEqual(pause.retryAt, clock.now.addingTimeInterval(AuthViewModel.temporaryFailureCooldown))
     }
 
+    /// #623: at launch with Spotify answering 503, the first refresh retries for seconds. A player
+    /// read in that time asked for the granted scopes, got none, and the player bar said "This
+    /// Spotify session is missing permissions" before the calm pause. The saved grant holds then.
+    @MainActor
+    func testScopesSavedWithTheGrantHoldWhileTheLaunchRefreshIsStillRetrying() async throws {
+        let store = InMemoryRefreshTokenStore()
+        try store.saveRefreshToken("good-refresh-token")
+        let http = ScriptedTokenHTTPClient()
+        http.enqueue(.json(#"{"error":"temporarily_unavailable"}"#, statusCode: 503), count: 3)
+        let retryReached = AsyncSignal()
+        let release = AsyncSignal()
+        var settings = makeSettings(clientID: "client-id")
+        settings.grantedScope = Self.browsingScope
+        let viewModel = AuthViewModel(
+            settings: settings,
+            tokenClient: SpotifyTokenClient(
+                httpClient: http, random: { _ in 0 },
+                sleep: { _ in
+                    retryReached.signal()
+                    await release.wait()
+                }),
+            refreshTokenStore: store,
+            signOutDataCleaner: SignOutCacheCleanerSpy().invoke,
+            artworkCacheClearer: {},
+            sleep: { _ in try await Task.sleep(for: .seconds(3_600)) },
+            recoverySignals: AsyncStream { _ in }
+        )
+
+        let restore = Task { await viewModel.restoreSessionIfAvailable() }
+        await retryReached.wait()
+
+        XCTAssertEqual(viewModel.state, .refreshing(nil), "the launch's refresh is waiting to retry")
+        let scopes = await viewModel.grantedScopes()
+        XCTAssertTrue(scopes.contains("streaming"), "A player read now must not be told permissions are missing.")
+
+        release.signal()
+        await restore.value
+        guard case .paused(let pause) = viewModel.state else {
+            return XCTFail("Expected the calm pause after the retries, got \(viewModel.state)")
+        }
+        XCTAssertEqual(pause.reason, .busy)
+    }
+
     /// `Retry-After: 3600` used to be slept inside the refresh (twice) with every request waiting
     /// on it, and then the token was deleted. Now the refresh returns at once, the wait shows as a
     /// cooldown with its time, requests during it don't hit Spotify, and the sign-in tries again by

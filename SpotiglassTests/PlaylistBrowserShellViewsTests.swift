@@ -128,6 +128,47 @@ final class PlaylistBrowserShellViewsTests: XCTestCase {
         XCTAssertNoThrow(try failed.inspect().find(text: failureLine))
     }
 
+    /// #846: while Spotify answered "busy" (503) and the sign-in was paused, Home's rows showed the
+    /// warning triangle with Retry next to the calm "Spotify is busy" line, although Home loads again
+    /// by itself once the sign-in is back. Paused: one calm line, no failure. Not paused: as before.
+    func testHomeWaitsCalmlyWhileTheSignInIsPaused() async throws {
+        let api = MockBrowsingAPI(playlistResults: [], trackResults: [:])
+        let busy = SpotifyAPIError.server(statusCode: 503, message: "Service Unavailable", details: nil)
+        api.recentlyPlayedHandler = { _ in throw busy }
+        api.topTracksHandler = { _, _ in throw busy }
+        let browserVM = PlaylistBrowserViewModel(api: api, cache: MockBrowsingCache())
+        await browserVM.reloadHomeSections()
+        guard case .failed = browserVM.homeRecentlyPlayed, case .failed = browserVM.homeTopTracks else {
+            return XCTFail(
+                "Expected both sections to fail: \(browserVM.homeRecentlyPlayed), \(browserVM.homeTopTracks)")
+        }
+        let playbackVM = PlaybackSessionViewModel(
+            provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI(), webCommander: MockWebPlaybackCommander()))
+        let queueVM = QueueViewModel(
+            provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI()), playbackSession: playbackVM)
+        let waiting = SpotiglassL10n.string("home.section.waitingForSpotify")
+
+        func home(signInPaused: Bool) -> some View {
+            HomeView(
+                viewModel: browserVM, playbackViewModel: playbackVM, queueViewModel: queueVM,
+                hasPlaybackDevice: false, signInPaused: signInPaused
+            )
+            .environmentObject(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
+        }
+
+        let paused = home(signInPaused: true)
+        ViewTestHost.host(paused, size: CGSize(width: 720, height: 520))
+        XCTAssertEqual(
+            try paused.inspect().findAll(ViewType.Text.self, where: { try $0.string() == waiting }).count, 1,
+            "said once for Home")
+        XCTAssertTrue(try paused.inspect().findAll(ErrorBanner.self).isEmpty)
+
+        let failed = home(signInPaused: false)
+        ViewTestHost.host(failed, size: CGSize(width: 720, height: 520))
+        XCTAssertTrue(try failed.inspect().findAll(ViewType.Text.self, where: { try $0.string() == waiting }).isEmpty)
+        XCTAssertEqual(try failed.inspect().findAll(ErrorBanner.self).count, 2)
+    }
+
     func testDetailWithQueueSplitHostsMainColumn() throws {
         let browserVM = PlaylistBrowserViewModel(
             api: MockBrowsingAPI(playlistResults: [], trackResults: [:]),

@@ -864,14 +864,20 @@ extension AuthViewModel: SpotifyScopeProviding {
             session.grantedScopes
         case .paused(let pause):
             // A launch while offline has no session yet: the scope saved with the grant still holds.
-            pause.session?.grantedScopes
-                ?? Set((settings.grantedScope ?? "").split(whereSeparator: \.isWhitespace).map(String.init))
+            pause.session?.grantedScopes ?? savedGrantedScopes
         case .reconnecting(let session):
-            session?.grantedScopes
-                ?? Set((settings.grantedScope ?? "").split(whereSeparator: \.isWhitespace).map(String.init))
-        case .signedOut, .signingIn, .failed, .refreshing(.none):
+            session?.grantedScopes ?? savedGrantedScopes
+        case .refreshing(.none):
+            // The launch's first refresh: while Spotify is slow to answer it, a player read in the
+            // meantime said permissions were missing, before the calm pause (#623).
+            savedGrantedScopes
+        case .signedOut, .signingIn, .failed:
             []
         }
+    }
+
+    private var savedGrantedScopes: Set<String> {
+        Set((settings.grantedScope ?? "").split(whereSeparator: \.isWhitespace).map(String.init))
     }
 }
 

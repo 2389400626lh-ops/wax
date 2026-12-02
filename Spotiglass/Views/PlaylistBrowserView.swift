@@ -234,6 +234,7 @@ struct PlaylistBrowserView: View {
                     playbackViewModel: playbackViewModel,
                     queueViewModel: queueViewModel,
                     hasPlaybackDevice: hasPlaybackDevice,
+                    signInPaused: signInPaused,
                     onRequestCreatePlaylist: requestCreatePlaylist,
                     onRequestLibraryContinuation: requestLibraryContinuation
                 )
