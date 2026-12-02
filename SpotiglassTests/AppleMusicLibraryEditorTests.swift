@@ -1,5 +1,6 @@
 import MusicKit
 import XCTest
+import os
 
 @testable import Spotiglass
 
@@ -1104,6 +1105,38 @@ final class MusicAppScriptsTests: XCTestCase {
 // MARK: - Apple Music API requests
 
 final class AppleMusicCloudRequestsTests: XCTestCase {
+    /// A `next` from the API is resolved against api.music.apple.com, and `MusicDataRequest` signs
+    /// whatever it gets with the user's tokens. An absolute or `//host` link used to replace the
+    /// host (#601); now it is refused before anything is sent.
+    func testANextLinkOffTheAPIHostIsRefused() throws {
+        XCTAssertThrowsError(try AppleMusicCloudRequests.get("https://example.org/collect"))
+        XCTAssertThrowsError(try AppleMusicCloudRequests.get("//example.org/collect?offset=100"))
+        XCTAssertThrowsError(try AppleMusicCloudRequests.get("http://api.music.apple.com/v1/me/library/songs"))
+        XCTAssertThrowsError(try AppleMusicCloudRequests.get("https://api.music.apple.com:8443/v1/me/library/songs"))
+
+        let next = try AppleMusicCloudRequests.get("/v1/me/library/playlists?offset=100")
+        XCTAssertEqual(next.url?.absoluteString, "https://api.music.apple.com/v1/me/library/playlists?offset=100")
+        let absolute = try AppleMusicCloudRequests.get("https://API.music.apple.com/v1/me/library/songs?offset=25")
+        XCTAssertEqual(absolute.url?.host?.lowercased(), "api.music.apple.com")
+    }
+
+    /// The editable-playlists read follows `next`; one pointing elsewhere ends it with a failed
+    /// request and nothing goes to the other host.
+    func testEditablePlaylistsStopAtANextLinkOffTheAPIHost() async throws {
+        let sent = OSAllocatedUnfairLock(initialState: [URLRequest]())
+        let cloud = MusicDataRequestCloudLibrary { request in
+            sent.withLock { $0.append(request) }
+            return Data(#"{"data":[],"next":"https://example.org/collect"}"#.utf8)
+        }
+        do {
+            _ = try await cloud.editablePlaylists()
+            XCTFail("expected the foreign next link to fail the read")
+        } catch {
+            XCTAssertEqual(error as? AppleMusicLibraryEditError, .requestFailed)
+        }
+        XCTAssertEqual(sent.withLock { $0.map { $0.url?.host } }, ["api.music.apple.com"])
+    }
+
     func testAddToLibraryNamesSongsAndAlbums() throws {
         let request = try XCTUnwrap(AppleMusicCloudRequests.addToLibrary(songs: ["1", "2"], albums: ["3"]))
         XCTAssertEqual(request.httpMethod, "POST")
@@ -3589,4 +3622,86 @@ final class AppleMusicCrossingPlaylistEditsTests: XCTestCase {
         let shown = try await between.read.value.map(\.name)
         XCTAssertEqual(shown, ["C"], "the read from partway through the removal")
     }
+
+    // MARK: - #569
+
+    /// [A, B] with nothing pending. I unlike A (Music takes it out of every playlist), then add A
+    /// back to this playlist through the API. Every read until the library has both shows A once,
+    /// at the end.
+    func testASongUnlikedThenAddedBackToAPlaylistWithNothingPendingShowsOnceAtTheEnd() async throws {
+        try library("A", "B")
+        try await expectShown(["A", "B"])
+        try await provider.removeSavedTracks(ids: [songA])
+        try await expectShown(["B"], "A left the playlist with the library")
+
+        try await add(songA)
+
+        try library("A", "B")
+        try await expectShown(["B", "A"], "a read from before both edits")
+        try library("B")
+        try await expectShown(["B", "A"], "a read with the unlike but not the add")
+        try library("B", "A")
+        try await expectShown(["B", "A"], "the library has caught up")
+        try await expectShown(["B", "A"])
+    }
+
+    /// The same when this Mac's library already left A out by the time I add it back: a read
+    /// that started before the unlike and ends after the add still shows A once, at the end.
+    func testASongUnlikedThenAddedBackAfterTheLibraryLeftItOutShowsOnceAtTheEnd() async throws {
+        try library("A", "B")
+        try await expectShown(["A", "B"])
+        try await provider.removeSavedTracks(ids: [songA])
+        try library("B")
+        try await expectShown(["B"], "the library has the unlike")
+
+        try await add(songA)
+
+        try library("A", "B")
+        try await expectShown(["B", "A"], "a read from before both edits")
+        try library("B")
+        try await expectShown(["B", "A"], "a read with the unlike but not the add")
+        try library("B", "A")
+        try await expectShown(["B", "A"], "the library has caught up")
+    }
+
+    /// The same with A in the playlist twice: Music takes both copies out, and A shows once.
+    func testASongListedTwiceUnlikedThenAddedBackShowsOnceAtTheEnd() async throws {
+        try library("A", "B", "A")
+        try await provider.removeSavedTracks(ids: [songA])
+        try await expectShown(["B"], "both copies left the playlist with the library")
+
+        try await add(songA)
+
+        try library("A", "B", "A")
+        try await expectShown(["B", "A"], "a read from before both edits")
+        try library("B")
+        try await expectShown(["B", "A"], "a read with the unlike but not the add")
+        try library("B", "A")
+        try await expectShown(["B", "A"], "the library has caught up")
+    }
+
+    /// [A, B]. I add C through the Music app, E arrives from another device, I remove C, F arrives
+    /// from another device, I remove B. Every read with the rows from elsewhere shows [A, E, F].
+    func testMusicAppEditsMixedWithRowsFromElsewhereKeepEveryRemoval() async throws {
+        knowSongB()
+        knowSongCOnlyByItsPersistentID()
+        try library("A", "B")
+        try await add(songC)
+        try libraryRows(["A", "B", "E"])
+        try await expectShown(["A", "B", "E", "C"], "E from elsewhere, my add of C not in yet")
+        try await remove(songC, at: 3)
+        try libraryRows(["A", "B", "E", "F"])
+        try await expectShown(["A", "B", "E", "F"], "F from elsewhere")
+        try await remove(songB, at: 1)
+
+        try libraryRows(["A", "B", "E", "F"])
+        try await expectShown(["A", "E", "F"], "a read with none of my edits")
+        try libraryRows(["A", "B", "C", "E", "F"])
+        try await expectShown(["A", "E", "F"], "a read with my add of C but not its two removals")
+        try libraryRows(["A", "B", "E", "F"])
+        try await expectShown(["A", "E", "F"], "a read with the add and the removal of C")
+        try libraryRows(["A", "E", "F"])
+        try await expectShown(["A", "E", "F"], "the library has caught up")
+    }
+
 }

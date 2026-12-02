@@ -77,7 +77,7 @@ struct SpotifyAPIClient {
         var nextURL: URL?
         var pagesFetched = 0
         var seenNextURLs: Set<String> = []
-        let pageCap = maxPages.map { max(1, $0) }
+        let pageCap = Self.pageCap(maxPages)
 
         repeat {
             try Task.checkCancellation()
@@ -101,7 +101,8 @@ struct SpotifyAPIClient {
                 })
 
             pagesFetched += 1
-            if let pageCap, pagesFetched >= pageCap {
+            if pagesFetched >= pageCap {
+                Self.logPageCapIfMore(page.next, path: path, maxPages: maxPages)
                 break
             }
 
@@ -119,6 +120,22 @@ struct SpotifyAPIClient {
         } while nextURL != nil
 
         return results
+    }
+
+    /// Pages any one list reads at most when the caller sets no cap: 2,000 pages of 50 is
+    /// 100,000 items, past any real library, but a response that keeps linking to new pages can't
+    /// keep the requests (and the memory) growing forever (#601).
+    static let longestPaging = 2000
+
+    static func pageCap(_ maxPages: Int?) -> Int {
+        maxPages.map { min(max(1, $0), longestPaging) } ?? longestPaging
+    }
+
+    /// Stopping at a caller's own cap is expected; stopping at ``longestPaging`` with more pages
+    /// left is worth a line in the log.
+    static func logPageCapIfMore(_ next: URL?, path: String, maxPages: Int?) {
+        guard next != nil, maxPages == nil else { return }
+        SpotiglassLog.error(.api, "Spotify \(path) still had pages after \(longestPaging); stopped there")
     }
 
     /// A `next` link back to a page already read means a broken response. The list read so far
@@ -184,10 +201,20 @@ struct SpotifyAPIClient {
         }
     }
 
+    /// Follows a `next` link from a Spotify page. The link comes from the response, so it is only
+    /// followed on the API's own scheme, host and port: anywhere else would get the user's token
+    /// (#601). Such a link ends the paging with an error instead.
     func send<Response: Decodable>(
         url: URL,
         cacheMode: MusicRequestCacheMode = .freshOnly
     ) async throws -> Response {
+        guard isOnAPIHost(url) else {
+            SpotiglassLog.error(
+                .api,
+                "Spotify sent a next-page link to \(url.scheme ?? "?")://\(url.host ?? "?"), not \(baseURL.host ?? "?"); not followed"
+            )
+            throw SpotifyAPIError.decoding("Spotify sent a next-page link to another address.")
+        }
         var request: URLRequest?
         do {
             let accessToken = try await tokenProvider.accessToken()
@@ -346,6 +373,16 @@ struct SpotifyAPIClient {
         }
     }
 
+    /// Whether `url` is on the same scheme, host and port as the API this client talks to.
+    func isOnAPIHost(_ url: URL) -> Bool {
+        guard let scheme = url.scheme?.lowercased(), scheme == baseURL.scheme?.lowercased(),
+            let host = url.host?.lowercased(), host == baseURL.host?.lowercased()
+        else {
+            return false
+        }
+        return url.port == baseURL.port
+    }
+
     private func beginCacheWriteOwnership(
         for request: URLRequest,
         didRefreshAfterUnauthorized: Bool
@@ -374,16 +411,21 @@ struct SpotifyAPIClient {
         guard request.httpMethod?.uppercased() == "GET" else {
             return false
         }
-        guard rateLimitRetryCount < 2 else {
-            return false
-        }
-        if let retryAfter, retryAfter > Self.inlineRateLimitRetryCeiling {
+        return Self.retriesInline(retryAfter: retryAfter, retryCount: rateLimitRetryCount)
+    }
+
+    /// A 429 is retried in place at most twice, and only when Spotify's cooldown fits inside
+    /// ``inlineRateLimitRetryCeiling``; a longer one goes back to the caller as `.rateLimited`
+    /// so nothing is sent again before the cooldown is over (#601).
+    static func retriesInline(retryAfter: TimeInterval?, retryCount: Int) -> Bool {
+        guard retryCount < 2 else { return false }
+        if let retryAfter, retryAfter > inlineRateLimitRetryCeiling {
             return false
         }
         return true
     }
 
-    private func sleepBeforeRateLimitRetry(retryAfter: TimeInterval?, retryCount: Int) async throws {
+    func sleepBeforeRateLimitRetry(retryAfter: TimeInterval?, retryCount: Int) async throws {
         try Task.checkCancellation()
         let baseDelay: TimeInterval
         if let retryAfter, retryAfter > 0 {
@@ -425,35 +467,12 @@ struct SpotifyAPIClient {
         case 404:
             return .notFound(message: message)
         case 429:
-            return .rateLimited(retryAfter: retryAfter(from: headers))
+            return .rateLimited(retryAfter: SpotifyRetryAfter.seconds(from: headers))
         case 500...599:
             return .server(statusCode: statusCode, message: message, details: details)
         default:
             return .server(statusCode: statusCode, message: message, details: details)
         }
-    }
-
-    private func retryAfter(from headers: [AnyHashable: Any]) -> TimeInterval? {
-        guard let raw = headerValue(named: "Retry-After", in: headers)?.trimmingCharacters(in: .whitespacesAndNewlines),
-            !raw.isEmpty
-        else {
-            return nil
-        }
-        if let seconds = TimeInterval(raw), seconds >= 0 {
-            return seconds
-        }
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
-        formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
-        if let date = formatter.date(from: raw) {
-            return max(0, date.timeIntervalSinceNow)
-        }
-        formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss 'GMT'"
-        if let date = formatter.date(from: raw) {
-            return max(0, date.timeIntervalSinceNow)
-        }
-        return nil
     }
 
     private func isInsufficientScope(headers: [AnyHashable: Any], message: String?) -> Bool {

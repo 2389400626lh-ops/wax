@@ -402,7 +402,8 @@ struct QueueAutoplayStatusLine: View {
     }
 }
 
-private struct QueueRowView: View {
+/// One row of the queue panel. Internal so tests can render it on its own.
+struct QueueRowView: View {
     let item: QueueItem
     let isCurrent: Bool
     let isPlaying: Bool

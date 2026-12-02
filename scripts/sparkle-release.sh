@@ -541,7 +541,11 @@ if [[ -n "$RELEASE_NOTES" ]]; then
   # generate_appcast recognizes matching .txt and .html files, not Markdown.
   # Keep the source notes as Markdown in docs/release-notes, and give Sparkle a
   # plain-text copy so the update window embeds the release notes.
-  cp "$RELEASE_NOTES" "$ARCHIVES_DIR/Wax-${MARKETING_VERSION}.txt"
+  # Sparkle shows only the offered release's notes, so the copy also lists the
+  # notes of earlier versions, each under its version number, for people who
+  # skipped releases (#764; scripts/update_notes_history.py).
+  python3 "$ROOT/scripts/update_notes_history.py" "$MARKETING_VERSION" "$RELEASE_NOTES" \
+    "$ROOT/docs/appcast.xml" --git-history > "$ARCHIVES_DIR/Wax-${MARKETING_VERSION}.txt"
 fi
 
 # Keep the argument array non-empty. macOS still ships Bash 3.2, where

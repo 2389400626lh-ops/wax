@@ -126,12 +126,19 @@ struct TrackListRow: View {
     /// surface that stacks rows in a plain stack (search results) keeps it on, or
     /// those rows cannot be reached without a mouse (#121).
     var isKeyboardFocusable: Bool = true
+    /// Whether the row handles its own double-click and right-click menu. A ``TrackListView``
+    /// handles both for all of its rows (``TrackListRowActions``), so its rows pass `false`: a
+    /// row's own menu was built on each mouse-down, and its double-click gesture took the click
+    /// from the table (#689). Rows in a plain stack (search results) keep both.
+    var handlesClicks: Bool = true
     /// Spotify-side track-ops menu items appended after the existing menu.
     /// Built lazily so closures don't fire until the menu opens.
     var trackOpsMenuItems: (() -> AnyView)? = nil
 
     @EnvironmentObject private var pinnedStore: PinnedItemsStore
     @Environment(\.colorScheme) private var colorScheme
+    /// The table that opens this row's menu, for a row that has none of its own (#729).
+    @Environment(\.trackListTableMenus) private var tableMenus
     @State private var isHovering: Bool = false
 
     static func playbackAction(isCurrent: Bool, isPlaying: Bool) -> TrackRowPlaybackAction {
@@ -154,6 +161,28 @@ struct TrackListRow: View {
                 return .unavailable
             }
             return .play(uri: playableURI)
+        }
+    }
+
+    /// What double-clicking `track` with `mark` does, and the first item of its menu.
+    static func playbackInvocation(of track: TrackRowViewModel, mark: TrackRowPlaybackMark)
+        -> TrackRowPlaybackInvocation
+    {
+        playbackInvocation(isCurrent: mark.isCurrent, isPlaying: mark.isPlaying, playableURI: track.playableURI)
+    }
+
+    static func perform(
+        _ invocation: TrackRowPlaybackInvocation,
+        playURI: (String) -> Void,
+        togglePlayPause: () -> Void
+    ) {
+        switch invocation {
+        case .toggle:
+            togglePlayPause()
+        case .play(let uri):
+            playURI(uri)
+        case .unavailable:
+            break
         }
     }
 
@@ -273,14 +302,13 @@ struct TrackListRow: View {
                 tracksSurfaceID: tracksSurfaceID
             )
         )
-        // Double-click activates, which is what a Mac table does: a single
-        // click belongs to the enclosing `List` so it can select. Attached
-        // simultaneously so the tap recognizer cannot swallow that click.
-        .simultaneousGesture(
-            TapGesture(count: 2).onEnded {
-                guard rowPlaybackInvocation.isAvailable else { return }
-                activate()
-            }
+        .modifier(
+            TrackListRowClickHandling(
+                isOn: handlesClicks,
+                invocation: rowPlaybackInvocation,
+                activate: activate,
+                menuItems: trackOpsMenuItems
+            )
         )
         .focusable(isKeyboardFocusable)
         // Return activates the focused row. Space is deliberately left alone: it
@@ -291,16 +319,9 @@ struct TrackListRow: View {
             activate()
             return .handled
         }
-        .contextMenu {
-            if rowPlaybackInvocation.isAvailable {
-                Button(rowPlaybackInvocation.label, action: activate)
-                Divider()
-            }
-            if let trackOpsMenuItems {
-                trackOpsMenuItems()
-            }
-        }
         .accessibilityElement(children: .combine)
+        // VoiceOver's show-menu (VO-Shift-M) on a row of a track table, whose menu is the table's.
+        .modifier(TrackListRowShowMenuAccessibility(tableMenus: handlesClicks ? nil : tableMenus, trackID: track.id))
         // The only activation used to be a raw double-tap gesture, which SwiftUI
         // never surfaces to assistive technology, and the play button existed
         // only while the pointer hovered. So VoiceOver could read a track but
@@ -354,14 +375,7 @@ struct TrackListRow: View {
 
     /// Routes the same named action used by the context menu and hover control.
     private func activate() {
-        switch rowPlaybackInvocation {
-        case .toggle:
-            togglePlayPause()
-        case .play(let uri):
-            playURI(uri)
-        case .unavailable:
-            break
-        }
+        Self.perform(rowPlaybackInvocation, playURI: playURI, togglePlayPause: togglePlayPause)
     }
 
     @ViewBuilder
@@ -441,6 +455,67 @@ private struct TrackListPinningModifier: ViewModifier {
                 .draggable(PinnedItemTransfer(item: pinned)) {
                     PinnedItemDragPill(item: pinned)
                 }
+        } else {
+            content
+        }
+    }
+}
+
+/// The double-click and right-click menu of a row that handles its own clicks
+/// (``TrackListRow/handlesClicks``).
+private struct TrackListRowClickHandling: ViewModifier {
+    let isOn: Bool
+    let invocation: TrackRowPlaybackInvocation
+    let activate: () -> Void
+    let menuItems: (() -> AnyView)?
+
+    func body(content: Content) -> some View {
+        if isOn {
+            content
+                // Double-click activates, which is what a Mac table does: a single
+                // click belongs to the enclosing view so it can select. Attached
+                // simultaneously so the tap recognizer cannot swallow that click.
+                .simultaneousGesture(
+                    TapGesture(count: 2).onEnded {
+                        guard invocation.isAvailable else { return }
+                        activate()
+                    }
+                )
+                .contextMenu {
+                    TrackRowMenuContent(invocation: invocation, activate: activate) {
+                        if let menuItems { menuItems() }
+                    }
+                }
+        } else {
+            content
+        }
+    }
+}
+
+/// A song's right-click menu: play or pause first, then the rest.
+struct TrackRowMenuContent<Items: View>: View {
+    let invocation: TrackRowPlaybackInvocation
+    let activate: () -> Void
+    @ViewBuilder let items: () -> Items
+
+    var body: some View {
+        if invocation.isAvailable {
+            Button(invocation.label, action: activate)
+            Divider()
+        }
+        items()
+    }
+}
+
+/// VoiceOver's show-menu on a row of a ``TrackListView``: the row has no menu of its own, so the
+/// table opens its menu for the row (#729). A row with its own menu has the action already.
+private struct TrackListRowShowMenuAccessibility: ViewModifier {
+    let tableMenus: TrackListTableFocus?
+    let trackID: String
+
+    func body(content: Content) -> some View {
+        if let tableMenus {
+            content.accessibilityAction(.showMenu) { tableMenus.showMenu(forTrackID: trackID) }
         } else {
             content
         }

@@ -450,7 +450,7 @@ struct MusicKitContentSource: AppleMusicContentSource {
 
     func cloudLibraryHasItems(_ part: MusicLibraryPart) async throws -> Bool {
         try await Self.logged("cloud library check") { () async throws -> Bool in
-            let request = AppleMusicCloudRequests.get(Self.cloudLibraryProbePath(part))
+            let request = try AppleMusicCloudRequests.get(Self.cloudLibraryProbePath(part))
             let data = try await MusicDataRequest(urlRequest: request).response().data
             return try Self.cloudLibraryPageHasItems(data)
         }
@@ -479,7 +479,8 @@ struct MusicKitContentSource: AppleMusicContentSource {
     private static func collect<Item>(_ collection: MusicItemCollection<Item>?, limit: Int) async throws -> [Item] {
         guard var batch = collection else { return [] }
         var items = Array(batch)
-        while items.count < limit, batch.hasNextBatch, let next = try await batch.nextBatch() {
+        // An empty batch ends it: each batch then adds an item, so `limit` bounds the batches (#601).
+        while items.count < limit, batch.hasNextBatch, let next = try await batch.nextBatch(), !next.isEmpty {
             try Task.checkCancellation()
             items.append(contentsOf: next)
             batch = next
@@ -510,6 +511,9 @@ struct AppleMusicCatalogRelationship: Equatable {
 enum AppleMusicCatalogPages {
     /// The API's largest page for an artist's albums.
     static let pageSize = 100
+    /// Pages one relationship reads at most; only stops a runaway chain of `next` links. Twice
+    /// what the longest read needs: a playlist opens with up to 10,000 tracks, 100 pages of 100.
+    static let maxPages = 200
 
     private struct Next: Decodable {
         let next: String?
@@ -539,7 +543,7 @@ enum AppleMusicCatalogPages {
     /// One API page. Its error stays MusicKit's or the network's, so a failed read shows as
     /// a failed read, not as a library change Apple Music refused.
     static func fetch(_ path: String) async throws -> Data {
-        let request = AppleMusicCloudRequests.get(path)
+        let request = try AppleMusicCloudRequests.get(path)
         return try await MusicKitContentSource.logged("API GET \(request.url?.absoluteString ?? path)") {
             try await MusicDataRequest(urlRequest: request).response().data
         }
@@ -556,13 +560,19 @@ enum AppleMusicCatalogPages {
         var seenIDs: Set<MusicItemID> = []
         var seenPaths: Set<String> = []
         var next: String? = firstPath
-        while let path = next, items.count < limit, seenPaths.insert(path).inserted {
+        var pages = 0
+        // `limit` alone doesn't bound the pages: with `dropsRepeats` a page can add nothing (#601).
+        while let path = next, items.count < limit, pages < maxPages, seenPaths.insert(path).inserted {
+            pages += 1
             try Task.checkCancellation()
             let data = try await fetch(path)
             let page = try JSONDecoder().decode(MusicItemCollection<Item>.self, from: data)
             guard !page.isEmpty else { break }
             items.append(contentsOf: dropsRepeats ? page.filter { seenIDs.insert($0.id).inserted } : Array(page))
             next = try JSONDecoder().decode(Next.self, from: data).next.map(withPageSize)
+        }
+        if next != nil, pages >= maxPages {
+            SpotiglassLog.error(.api, "Apple Music \(firstPath) still had pages after \(maxPages); stopped there")
         }
         return Array(items.prefix(limit))
     }

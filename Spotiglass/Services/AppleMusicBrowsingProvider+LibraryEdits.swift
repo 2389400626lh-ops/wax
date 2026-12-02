@@ -170,6 +170,8 @@ extension AppleMusicBrowsingProvider {
         editor.songReferences.remember(tracks, playlistID: playlistID)
         // Removing a song from the library also takes it out of every playlist.
         guard editor.pending.laysEditsOver(playlistID: playlistID) || editor.pending.hasPendingSongs else {
+            // Which rows a later removal from the library takes out of this playlist (#569).
+            editor.pending.rememberPlaylistRead(trackIDs: tracks.map(\.id.rawValue), playlistID: playlistID)
             return tracks.map { AppleMusicItemMapping.track($0) }
         }
         let identified = tracks.map { track -> (track: MusicTrack, keys: Set<String>) in

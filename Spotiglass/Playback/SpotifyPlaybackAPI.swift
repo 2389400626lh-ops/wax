@@ -400,8 +400,13 @@ struct SpotifyPlaybackAPI: SpotifyPlaybackControlling {
             attempt += 1
             do {
                 let (data, response) = try await httpClient.data(for: request)
-                if shouldRetryGET(statusCode: response.statusCode, path: path, attempt: attempt) {
-                    let retryAfter = retryAfterSeconds(fromRawHeader: response.value(forHTTPHeaderField: "Retry-After"))
+                let retryAfter = SpotifyRetryAfter.seconds(
+                    fromHeader: response.value(forHTTPHeaderField: "Retry-After"))
+                // A cooldown longer than the inline ceiling goes back to the caller as `.rateLimited`
+                // instead of being slept through or retried early (#601).
+                let cooldownTooLong =
+                    response.statusCode == 429 && (retryAfter ?? 0) > SpotifyAPIClient.inlineRateLimitRetryCeiling
+                if !cooldownTooLong, shouldRetryGET(statusCode: response.statusCode, path: path, attempt: attempt) {
                     let delay = retryDelaySeconds(retryAfter: retryAfter, attempt: attempt)
                     SpotiglassLog.info(
                         .api,
@@ -457,7 +462,7 @@ struct SpotifyPlaybackAPI: SpotifyPlaybackControlling {
     private func retryDelaySeconds(retryAfter: TimeInterval?, attempt: Int) -> TimeInterval {
         let baseDelay: TimeInterval
         if let retryAfter, retryAfter > 0 {
-            baseDelay = min(retryAfter, 8)
+            baseDelay = min(retryAfter, SpotifyAPIClient.inlineRateLimitRetryCeiling)
         } else {
             baseDelay = min(pow(2, Double(attempt - 1)), 4)
         }
@@ -532,7 +537,8 @@ struct SpotifyPlaybackAPI: SpotifyPlaybackControlling {
         case 404:
             return .notFound(message: message)
         case 429:
-            return .rateLimited(retryAfter: retryAfterSeconds(from: response))
+            return .rateLimited(
+                retryAfter: SpotifyRetryAfter.seconds(fromHeader: response.value(forHTTPHeaderField: "Retry-After")))
         default:
             return .server(statusCode: statusCode, message: message, details: nil)
         }
@@ -567,26 +573,6 @@ struct SpotifyPlaybackAPI: SpotifyPlaybackControlling {
             message: nil,
             details: details
         )
-    }
-
-    private func retryAfterSeconds(from response: HTTPURLResponse) -> TimeInterval? {
-        retryAfterSeconds(fromRawHeader: response.value(forHTTPHeaderField: "Retry-After"))
-    }
-
-    private func retryAfterSeconds(fromRawHeader rawHeader: String?) -> TimeInterval? {
-        guard let rawHeader else { return nil }
-        let trimmed = rawHeader.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let seconds = TimeInterval(trimmed) {
-            return max(seconds, 0)
-        }
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
-        formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
-        guard let date = formatter.date(from: trimmed) else {
-            return nil
-        }
-        return max(0, date.timeIntervalSinceNow)
     }
 }
 

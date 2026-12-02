@@ -2,6 +2,70 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.125] - 2026-12-02
+
+### Fixed
+
+- When Spotify asked the app to wait before retrying a change, such as adding a song to a playlist, the app retried after a fixed 8 seconds or read the wait wrong. A negative wait time could crash the app. Changes wait out the full time Spotify asks for and don't retry early, and a bad wait value no longer crashes the app. ([#601](https://github.com/isaaclins/wax/issues/601), [#828](https://github.com/isaaclins/wax/pull/828))
+
+### Improved
+
+- The app followed the next-page links that Spotify and Apple Music send to any web address, and attached the Spotify login to requests sent there. Nothing a person could see was going wrong, but it was a real exposure. Next-page links are only followed when they stay on Spotify's or Apple Music's own servers. ([#601](https://github.com/isaaclins/wax/issues/601), [#828](https://github.com/isaaclins/wax/pull/828))
+- Long Spotify lists such as playlists, Liked Songs and followed artists kept loading page after page with no limit. A chain of links that kept repeating could grow memory without end. These lists stop loading at 100,000 items. ([#601](https://github.com/isaaclins/wax/issues/601), [#828](https://github.com/isaaclins/wax/pull/828))
+- A chain of Apple Music catalog pages that only repeated the same items could keep loading forever. Apple Music catalog lists stop after 200 pages, and library album tracks stop after 100 batches. ([#601](https://github.com/isaaclins/wax/issues/601), [#828](https://github.com/isaaclins/wax/pull/828))
+
+### Behind the scenes
+
+- Each Spotify request read the Retry-After wait time with its own slightly different code, so the same fix had to be made in several places. All Spotify requests share one reader for the wait time. ([#601](https://github.com/isaaclins/wax/issues/601), [#828](https://github.com/isaaclins/wax/pull/828))
+- The release-notes check rejected any line with a square bracket, so a line naming the Back shortcut (⌘[) made the whole release fall back to bare PR titles. Only real Markdown links are rejected, so shortcuts with brackets such as ⌘[ and ⌘] pass the check. ([#829](https://github.com/isaaclins/wax/issues/829), [#832](https://github.com/isaaclins/wax/pull/832))
+
+## [0.8.124] - 2026-12-02
+
+### Fixed
+
+- After you clicked Cancel on the Spotify sign-in, clicking Connect again did nothing. If a sign-in got stuck, Connect stayed dead until you quit Wax. Connect works again right after Cancel, and a stuck sign-in no longer blocks the next one. ([#594](https://github.com/isaaclins/wax/issues/594), [#831](https://github.com/isaaclins/wax/pull/831))
+- Something else on your Mac that connected to Wax's sign-in port could end a Spotify sign-in, and whatever text it sent could appear on the connect screen. Only Spotify's own redirect can end a sign-in, and a refused sign-in shows a plain sentence instead of Spotify's raw error text. ([#594](https://github.com/isaaclins/wax/issues/594), [#831](https://github.com/isaaclins/wax/pull/831))
+
+## [0.8.123] - 2026-12-02
+
+### Fixed
+
+- Updating from an older version only showed the notes of the newest release. Updating from 0.8.83 to 0.8.88 never showed the changes from 0.8.84 to 0.8.87, such as the faster ⌘S sidebar and the removed equalizer driver. The update window lists the notes of every version you skipped, newest first, each under its version number. ([#764](https://github.com/isaaclins/wax/issues/764), [#812](https://github.com/isaaclins/wax/pull/812))
+
+## [0.8.122] - 2026-12-02
+
+### Fixed
+
+- In Apple Music mode, a song you unliked and then added back to a playlist with no pending edits could show in the wrong place, at the front, or twice. This lasted until Apple's copy arrived, which can take about half an hour. The song shows once, at the end of the playlist, for the whole time until the library catches up. ([#569](https://github.com/isaaclins/wax/issues/569), [#813](https://github.com/isaaclins/wax/pull/813))
+
+### Behind the scenes
+
+- No test replayed the reads between an unlike and an add back, or a mix of Music app edits with changes from another device. The sequence was not checked on every read. New tests replay both sequences and check every read in between. ([#569](https://github.com/isaaclins/wax/issues/569), [#813](https://github.com/isaaclins/wax/pull/813))
+
+## [0.8.121] - 2026-12-02
+
+### Fixed
+
+- In a long playlist that had just been opened, the first click on a song took about 55 milliseconds to show its selection, slower than the other clicks. The table also did not always take keyboard focus with that first click. The first click shows its selection as fast as the later ones, and the song table takes keyboard focus right away. ([#689](https://github.com/isaaclins/wax/issues/689), [#713](https://github.com/isaaclins/wax/pull/713))
+- After a double-click, the click that followed could fail to select its row, because the table was still waiting for a mouse-up that had already happened. Every click selects its row right away, and a double-click still plays the selected song. ([#689](https://github.com/isaaclins/wax/issues/689), [#713](https://github.com/isaaclins/wax/pull/713))
+- The first right-click on a song showed the Liked Songs item greyed out, because the menu only checked whether the song was liked after it had already opened. The song menu knows whether the song is liked from the first right-click, so the Liked Songs item is right at once. ([#689](https://github.com/isaaclins/wax/issues/689), [#713](https://github.com/isaaclins/wax/pull/713))
+
+### Behind the scenes
+
+- Some language-switch tests checked the value a view reads instead of the view itself, so putting the old value back still passed. The lookup counter was shared across the whole process, so a leftover task from another test could make the compare test fail under load. Each language-switch path has a test that renders the view and fails if it shows the old language, and the lookup count only counts lookups made inside its own test. ([#577](https://github.com/isaaclins/wax/issues/577), [#826](https://github.com/isaaclins/wax/pull/826))
+
+## [0.8.120] - 2026-12-02
+
+### Improved
+
+- Say that Spotify's own Autoplay takes over while it's on. ([#781](https://github.com/isaaclins/wax/issues/781), [#808](https://github.com/isaaclins/wax/pull/808))
+
+## [0.8.119] - 2026-12-02
+
+### Fixed
+
+- If you switched the app's language while a command palette search was waiting out a Spotify rate limit, the results Spotify had already sent kept their old-language subtitles, such as "Artist" or "Playlist", until the wait ended and you searched again. Those subtitles now change to the new language right away, without asking Spotify again. ([#576](https://github.com/isaaclins/wax/issues/576), [#825](https://github.com/isaaclins/wax/pull/825))
+
 ## [0.8.118] - 2026-12-02
 
 ### Improved

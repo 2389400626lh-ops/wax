@@ -835,3 +835,23 @@ private final class CountingHeldHTTPClient: HTTPClient, @unchecked Sendable {
         return (Data(json.utf8), response)
     }
 }
+
+extension SpotifyPlaybackAPITests {
+    /// Playback's device list used to sleep 8 s and send again inside a two-minute cooldown.
+    func testPlaybackHandsBackALongCooldownWithoutSendingAgain() async {
+        let http = QueueHTTPClient([
+            .json(#"{"error":{"status":429,"message":"Slow"}}"#, statusCode: 429, headers: ["Retry-After": "120"]),
+            .json(#"{"devices":[]}"#),
+        ])
+        let api = SpotifyPlaybackAPI(tokenProvider: StaticPlaybackTokenProvider(token: "t"), httpClient: http)
+        do {
+            _ = try await api.fetchAvailableDevices()
+            XCTFail("expected rateLimited")
+        } catch let .rateLimited(retryAfter) as SpotifyAPIError {
+            XCTAssertEqual(retryAfter, 120)
+        } catch {
+            XCTFail("\(error)")
+        }
+        XCTAssertEqual(http.requests.count, 1)
+    }
+}

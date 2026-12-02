@@ -279,6 +279,27 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
     /// Cloud library IDs (`p.…`) learned for library playlists, by the playlist's MusicKit ID.
     private var cloudPlaylistIDs: [String: (cloudID: String, at: Date)] = [:]
     private var playlistEdits: [String: PlaylistEdits] = [:]
+    /// The latest read of each playlist with no record, by the playlist's MusicKit ID (#569).
+    private var lastReads: [String: LastRead] = [:]
+
+    /// A read of a playlist with no record. Music takes a song removed from the library out of
+    /// every playlist, but only records hear of it: an edit made from what the browser showed
+    /// after the removal starts its record from the read that still had the song, so a read
+    /// from before the removal doesn't show it where it was (#569).
+    private struct LastRead {
+        /// Each row's ID, and its keys when the read had them (not for a read made with nothing
+        /// pending).
+        let ids: [String]
+        let keys: [Set<String>]?
+        /// The rows a removal from the library took out, with the removal's keys and time.
+        var leftOut: [Int: (keys: Set<String>, at: Date)] = [:]
+        var at: Date
+
+        func keys(at index: Int) -> Set<String> { keys?[index] ?? [ids[index]] }
+
+        /// The rows the browser shows: the ones no removal took out.
+        var shownIDs: [String] { ids.indices.filter { leftOut[$0] == nil }.map { ids[$0] } }
+    }
 
     init(now: @escaping @Sendable () -> Date = Date.init) {
         self.now = now
@@ -304,6 +325,14 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
             savedSongs.removeAll { !$0.keys.isDisjoint(with: keys) }
             removedSongs[keys] = now()
             trim(&removedSongs)
+            // A playlist with no record: the last read that lists the song knows where it was.
+            for (id, var read) in lastReads {
+                for index in read.ids.indices
+                where read.leftOut[index] == nil && !read.keys(at: index).isDisjoint(with: keys) {
+                    read.leftOut[index] = (keys, now())
+                }
+                lastReads[id] = read
+            }
             // Music takes it out of every playlist: an edit of each record, so adding the song
             // back later doesn't bring its old copies back.
             for (id, var playlist) in playlistEdits {
@@ -390,6 +419,7 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
             createdPlaylists.removeAll { $0.summary.id == id }
             renamedPlaylists[id] = nil
             playlistEdits[id] = nil
+            lastReads[id] = nil
             deletedPlaylists[id] = now()
             trim(&deletedPlaylists)
         }
@@ -549,10 +579,32 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
                 }
                 if final.count == shown.count { rows = final }
             }
+        } else if let read = lastReads[id], !read.leftOut.isEmpty, read.shownIDs == ids {
+            // The last read lists songs removed from the library that the browser left out: the
+            // record starts from that read, with each removal as the Music app's edit, so a read
+            // from before a removal doesn't show the song where it was (#569).
+            // The rows shown are the read's other rows, in order: their title and artist too.
+            var shownRows = shown.makeIterator()
+            let listed = read.ids.indices.map { index -> Set<String> in
+                if let removal = read.leftOut[index] { return read.keys(at: index).union(removal.keys) }
+                guard let track = shownRows.next() else { return read.keys(at: index) }
+                return read.keys(at: index).union([track.id, Self.metadataKey(track)])
+            }
+            playlist = PlaylistEdits(listed: listed, at: now())
+            // One edit per removal, in the order they were made, like `recordRemovedSong`.
+            var byRemoval: [Set<String>: (at: Date, rows: [Int])] = [:]
+            for (index, removal) in read.leftOut.sorted(by: { $0.key < $1.key }) {
+                byRemoval[removal.keys, default: (removal.at, [])].rows.append(index)
+            }
+            playlist.edits = byRemoval.values
+                .sorted { ($0.at, $0.rows[0]) < ($1.at, $1.rows[0]) }
+                .map { .remove($0.rows.map(PlaylistEdits.Entry.listed)) }
+            rows = read.ids.indices.filter { read.leftOut[$0] == nil }.map(PlaylistEdits.Entry.listed)
         } else {
             playlist = PlaylistEdits(listed: shown.map { [$0.id, Self.metadataKey($0)] }, at: now())
             rows = shown.indices.map(PlaylistEdits.Entry.listed)
         }
+        lastReads[id] = nil
         playlist.at = now()
         playlist.settledAt = nil
         edit(&playlist, rows)
@@ -707,9 +759,13 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
             let result = tracks.filter { track in
                 !removedSongs.keys.contains { !$0.isDisjoint(with: track.keys) }
             }
-            guard var playlist = playlistEdits[playlistID] else { return result.map(\.track) }
+            guard var playlist = playlistEdits[playlistID] else {
+                rememberRead(of: tracks, playlistID: playlistID)
+                return result.map(\.track)
+            }
             if let settledAt = playlist.settledAt, now().timeIntervalSince(settledAt) > Self.settledGrace {
                 playlistEdits[playlistID] = nil
+                rememberRead(of: tracks, playlistID: playlistID)
                 return result.map(\.track)
             }
             let fit = fitting(result, to: playlist, isComplete: isComplete)
@@ -774,6 +830,55 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
             return shown
         }
     }
+
+    /// Remembers a read of a playlist made with nothing pending (each row by its ID), for a later
+    /// removal of one of its songs from the library (#569).
+    func rememberPlaylistRead(trackIDs: [String], playlistID: String) {
+        locked { remember(LastRead(ids: trackIDs, keys: nil, at: now()), playlistID: playlistID) }
+    }
+
+    /// Remembers a read of a playlist with no record, for an edit made from what it showed and
+    /// for a later removal of one of its songs from the library (#569).
+    private func rememberRead(of tracks: [(track: MusicTrack, keys: Set<String>)], playlistID: String) {
+        var read = LastRead(ids: tracks.map(\.track.id), keys: tracks.map(\.keys), at: now())
+        for (index, track) in tracks.enumerated() {
+            if let removal = removedSongs.first(where: { !$0.key.isDisjoint(with: track.keys) }) {
+                read.leftOut[index] = (removal.key, removal.value)
+            }
+        }
+        remember(read, playlistID: playlistID)
+    }
+
+    private func remember(_ read: LastRead, playlistID: String) {
+        guard playlistEdits[playlistID] == nil else { return }
+        // A read that already lacks the songs an earlier read listed and a removal took out is
+        // the same playlist after the removal: keep the read that knows where they were.
+        if read.leftOut.isEmpty, var last = lastReads[playlistID], !last.leftOut.isEmpty, last.shownIDs == read.ids {
+            last.at = read.at
+            lastReads[playlistID] = last
+            return
+        }
+        // A read too long to keep doesn't push out the others.
+        guard read.ids.count <= Self.rememberedRows else {
+            lastReads[playlistID] = nil
+            return
+        }
+        lastReads[playlistID] = read
+        // The playlists read most recently, up to a number of playlists and of rows in all; reads
+        // that know about a removal go last.
+        while lastReads.count > Self.rememberedReads
+            || lastReads.values.reduce(0, { $0 + $1.ids.count }) > Self.rememberedRows,
+            let oldest = lastReads.min(by: {
+                ($0.value.leftOut.isEmpty ? 0 : 1, $0.value.at) < ($1.value.leftOut.isEmpty ? 0 : 1, $1.value.at)
+            })
+        {
+            lastReads[oldest.key] = nil
+        }
+    }
+
+    /// How many playlists' last reads are kept, and how many of their rows in all.
+    private static let rememberedReads = 50
+    private static let rememberedRows = 20_000
 
     /// How long a record that a read showed in full stays for reads that started before it.
     static let settledGrace: TimeInterval = 60
@@ -989,6 +1094,7 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
         deletedPlaylists = deletedPlaylists.filter { $0.value >= cutoff }
         cloudPlaylistIDs = cloudPlaylistIDs.filter { $0.value.at >= cutoff }
         playlistEdits = playlistEdits.filter { $0.value.at >= cutoff }
+        lastReads = lastReads.filter { $0.value.at >= cutoff }
     }
 
     private func trim<Key>(_ entries: inout [Key: Date]) {

@@ -4096,6 +4096,33 @@ final class AppleMusicCatalogPagesTests: XCTestCase {
         XCTAssertEqual(albums.map(\.id.rawValue), (0..<188).map { "\(1_440_000_000 + $0)" })
     }
 
+    /// A chain of new `next` paths that only repeat albums adds nothing, so the item limit never
+    /// stops it; the page cap does (#601).
+    func testAChainOfPagesThatAddNothingStopsAtThePageCap() async throws {
+        var requests = 0
+        let albums = try await AppleMusicCatalogPages.items(Album.self, from: firstPath, limit: 10, dropsRepeats: true)
+        { _ in
+            requests += 1
+            guard requests <= AppleMusicCatalogPages.maxPages + 10 else { throw URLError(.cancelled) }
+            return try self.page(0..<1, next: "\(self.nextPath)&page=\(requests)")
+        }
+        XCTAssertEqual(albums.map(\.id.rawValue), ["1440000000"])
+        XCTAssertEqual(requests, AppleMusicCatalogPages.maxPages)
+    }
+
+    /// The cap only stops a runaway chain: a playlist opens with up to 10,000 tracks, so 101 full
+    /// pages of 100 all come back (#601).
+    func testTheLongestSupportedReadIsNotCutByThePageCap() async throws {
+        var requests = 0
+        let albums = try await AppleMusicCatalogPages.items(Album.self, from: firstPath, limit: 10_100) { _ in
+            requests += 1
+            let start = (requests - 1) * 100
+            return try self.page(start..<start + 100, next: requests < 101 ? "\(self.nextPath)&page=\(requests)" : nil)
+        }
+        XCTAssertEqual(requests, 101)
+        XCTAssertEqual(albums.count, 10_100)
+    }
+
     /// Repeats only count once toward the limit, so a limit still gets that many albums.
     func testRepeatsDoNotUseUpTheLimit() async throws {
         let first = try page(0..<100, next: nextPath)

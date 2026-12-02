@@ -450,3 +450,84 @@ private actor OutOfOrderSpotifyGETHTTPClient: HTTPClient {
         continuation.resume(returning: (body, response))
     }
 }
+
+/// One Retry-After reader for every Spotify request, and a cooldown longer than the inline ceiling
+/// is handed back instead of retried early (#601).
+final class SpotifyRetryAfterTests: XCTestCase {
+    private let slow = #"{"error":{"status":429,"message":"Slow"}}"#
+
+    private func httpDate(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+        return formatter.string(from: date)
+    }
+
+    private func createPlaylist(_ client: SpotifyAPIClient) async throws {
+        try await client.sendVoidWrite(
+            method: "POST", path: "/v1/me/playlists", queryItems: [], jsonBody: ["name": "Wax test"])
+    }
+
+    func testReaderAcceptsSecondsAndDatesAndRejectsNegativeOrNonFiniteValues() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        XCTAssertEqual(SpotifyRetryAfter.seconds(fromHeader: " 120 ", now: now), 120)
+        XCTAssertEqual(SpotifyRetryAfter.seconds(fromHeader: "0", now: now), 0)
+        XCTAssertEqual(SpotifyRetryAfter.seconds(fromHeader: httpDate(now.addingTimeInterval(90)), now: now), 90)
+        XCTAssertEqual(SpotifyRetryAfter.seconds(fromHeader: httpDate(now.addingTimeInterval(-90)), now: now), 0)
+        XCTAssertNil(SpotifyRetryAfter.seconds(fromHeader: "-5", now: now))
+        XCTAssertNil(SpotifyRetryAfter.seconds(fromHeader: "nan", now: now))
+        XCTAssertNil(SpotifyRetryAfter.seconds(fromHeader: "inf", now: now))
+        XCTAssertNil(SpotifyRetryAfter.seconds(fromHeader: "soon", now: now))
+        XCTAssertNil(SpotifyRetryAfter.seconds(fromHeader: nil, now: now))
+        XCTAssertEqual(SpotifyRetryAfter.seconds(fromHeader: "1e30", now: now), SpotifyRetryAfter.longest)
+        XCTAssertEqual(SpotifyRetryAfter.seconds(from: ["retry-after": "7"], now: now), 7)
+    }
+
+    /// `Retry-After: 120` on a write used to be retried twice, 8 s apart, inside the two minutes.
+    func testAWriteWithALongCooldownIsHandedBackWithoutSendingAgain() async {
+        let http = QueueHTTPClient([
+            .json(slow, statusCode: 429, headers: ["Retry-After": "120"]),
+            .json(#"{"id":"p1"}"#, statusCode: 201),
+        ])
+        let client = SpotifyAPIClient(tokenProvider: StaticSpotifyAccessTokenProvider(token: "t"), httpClient: http)
+        do {
+            try await createPlaylist(client)
+            XCTFail("expected rateLimited")
+        } catch let .rateLimited(retryAfter) as SpotifyAPIError {
+            XCTAssertEqual(retryAfter, 120)
+        } catch {
+            XCTFail("\(error)")
+        }
+        XCTAssertEqual(http.requests.count, 1)
+    }
+
+    /// A date-form Retry-After on a write used to read as 1 s.
+    func testAWriteWithADateFormCooldownIsHandedBackWithoutSendingAgain() async {
+        let http = QueueHTTPClient([
+            .json(slow, statusCode: 429, headers: ["Retry-After": httpDate(Date().addingTimeInterval(120))]),
+            .json(#"{"id":"p1"}"#, statusCode: 201),
+        ])
+        let client = SpotifyAPIClient(tokenProvider: StaticSpotifyAccessTokenProvider(token: "t"), httpClient: http)
+        do {
+            try await createPlaylist(client)
+            XCTFail("expected rateLimited")
+        } catch let .rateLimited(retryAfter) as SpotifyAPIError {
+            XCTAssertGreaterThan(retryAfter ?? 0, 100)
+        } catch {
+            XCTFail("\(error)")
+        }
+        XCTAssertEqual(http.requests.count, 1)
+    }
+
+    /// A negative Retry-After on a write used to reach `UInt64(...)` and crash the app.
+    func testAWriteWithANegativeCooldownRetriesAfterTheShortBackoff() async throws {
+        let http = QueueHTTPClient([
+            .json(slow, statusCode: 429, headers: ["Retry-After": "-5"]),
+            .json("", statusCode: 201),
+        ])
+        let client = SpotifyAPIClient(tokenProvider: StaticSpotifyAccessTokenProvider(token: "t"), httpClient: http)
+        try await createPlaylist(client)
+        XCTAssertEqual(http.requests.count, 2)
+    }
+}
