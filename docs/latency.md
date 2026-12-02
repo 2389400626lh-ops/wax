@@ -176,10 +176,10 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `settings.shortcut` | Press a new shortcut in Settings' Keyboard page (the field shows it) | 94-96 → 21-29 | 102 → 36 | fixed in #815 |
 | `lyrics.holdLine` | Holding the lyrics, drag one line further (the next line is held) | 42-44 | 45-47 | |
 | `lyrics.holdRelease` | Let go of the held lyrics (the hold ends, the timing is saved) | 41-43 | 42-45 | |
-| `popOut.holdLine` | The same drag in the pop-out | 40-43 | 44-52 | #867 |
-| `popOut.holdRelease` | Letting go in the pop-out | 38-45 | 43-50 | #867 |
+| `popOut.holdLine` | The same drag in the pop-out | 40-43 | 44-52 | #879 |
+| `popOut.holdRelease` | Letting go in the pop-out | 38-45 → 36-41 | 43-50 → 38-44 | #879 ¶ |
 | `popOut.strip.holdLine` | The same drag in the pop-out's one-line strip | 22-34 | 25-36 | |
-| `popOut.strip.holdRelease` | Letting go in the strip | 39-49 | 52-62 | #867 |
+| `popOut.strip.holdRelease` | Letting go in the strip | 39-49 → 32-34 | 52-62 → 36-38 | fixed in #867 ¶ |
 
 The six timing hold rows (#640, #858) are from five Release runs of 0.8.130 on 2026-12-02 with
 only those steps, on the Mac mini under load 9-70 (the first run's strip times left out: a setup
@@ -195,6 +195,13 @@ pop-out is opened from the menu command and sized by the probe: its usual 340 by
 340 by 100 for the strip, and put back as it was afterwards. In the lyrics view both stayed
 under 50 ms in every run. In the pop-out they went over it in some runs, the strip's release in
 every one (#867).
+
+¶ Letting go saves the song's timing in the shared store. Until #867 every view that read the store
+was built again when it changed: the whole pop-out (its header, controls and background, not only
+the lyrics), and the main window's lyrics, kept built while closed (#674). Now only the lyrics'
+position reader follows it, and only while the lyrics show. The "after" times are three Release
+runs of 0.8.132 with the six hold steps on 2026-12-02 (load 8-13). A full pop-out's line step and
+the rest of its release are the list restyling every line (#879).
 
 § Play/pause had crept up to 45-49 ms (#726), close to the line and over it in some runs with
 the long playlist open. Nothing after 0.8.68 made it slower. The table's 36-38 ms came from one

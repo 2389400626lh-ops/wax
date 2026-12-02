@@ -12,8 +12,9 @@ struct ImmersiveLyricsView: View {
     var followsOtherService = false
 
     @EnvironmentObject private var settingsStore: SpotiglassSettingsStore
-    /// Each song's own lyric timing, fixed by holding the lyrics (#640).
-    @ObservedObject private var timingStore = LyricsTimingStore.shared
+    /// Each song's own lyric timing, fixed by holding the lyrics (#640). Not observed here: only
+    /// the lyrics' ``LyricsPositionReader`` follows it, and closed lyrics don't (#867).
+    private let timingStore = LyricsTimingStore.shared
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var isLyricsListFocused: Bool
@@ -32,11 +33,6 @@ struct ImmersiveLyricsView: View {
 
     private var lyricsTextSize: LyricsTextMetrics {
         settingsStore.settings.appearance.lyricsTextMetrics
-    }
-
-    /// This song's lyric timing shift, in milliseconds.
-    private var lyricsOffsetMs: Int {
-        timingStore.offsetMs(for: currentTrack?.uri)
     }
 
     private var loadedLyrics: FetchedLyrics? {
@@ -178,7 +174,11 @@ struct ImmersiveLyricsView: View {
     /// Follows each new position from the player; the session publishes only track and state
     /// changes (#409).
     private var lyricsMainLayout: some View {
-        LyricsPositionReader(playbackViewModel: playbackViewModel, offsetMs: lyricsOffsetMs) { positionMs in
+        LyricsPositionReader(
+            playbackViewModel: playbackViewModel,
+            songID: currentTrack?.uri,
+            timingStore: timingStore
+        ) { positionMs in
             immersiveMainLayout(positionMs: positionMs)
         }
     }
@@ -196,7 +196,7 @@ struct ImmersiveLyricsView: View {
             reduceMotion: reduceMotion,
             usesLyricsScrollEdgeFade: usesLyricsScrollEdgeFade,
             lyricsTextSize: lyricsTextSize,
-            lyricsOffsetMs: lyricsOffsetMs
+            timingStore: timingStore
         )
     }
 }

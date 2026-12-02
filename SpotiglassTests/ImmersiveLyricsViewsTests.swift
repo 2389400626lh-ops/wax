@@ -242,6 +242,67 @@ final class ImmersiveLyricsViewsTests: XCTestCase {
         XCTAssertFalse(dismissed, "a playing song must keep the lyrics open")
     }
 
+    /// #867: the main window keeps its lyrics built while closed (#674), and they followed every
+    /// song's saved timing: letting go of a hold in the pop-out built the closed lyrics again,
+    /// the whole layout with its queue, for nobody to see. Closed they leave a new timing alone;
+    /// open, they follow it.
+    func testClosedLyricsLeaveANewTimingAloneAndOpenOnesFollowIt() async throws {
+        let settings = try ViewTestHost.makeSettingsStore()
+        let api = MockPlaybackAPI()
+        let playback = PlaybackSessionViewModel(
+            provider: SpotifyPlaybackProvider(playbackAPI: api, webCommander: MockWebPlaybackCommander()))
+        let queue = QueueViewModel(
+            provider: SpotifyPlaybackProvider(playbackAPI: api),
+            playbackSession: playback,
+            pollIntervalNanoseconds: 60_000_000_000
+        )
+        let track = sampleTrack(spotifyID: "timing-\(UUID().uuidString)")
+        let songID = try XCTUnwrap(track.uri)
+        playback.handle(.ready(deviceID: "device-1"))
+        playback.handle(.stateChanged(track, isPaused: true, nextTracks: []))
+        let lyrics = ImmersiveLyricsViewModel { _ in .unsyncedPlain(["One", "Two", "Three"]) }
+        let store = LyricsTimingStore.shared
+        let showing = LyricsShowingFlag()
+        defer {
+            store.reset(for: songID)
+            ViewBodyTally.counts = nil
+            ViewTestHost.tearDownAll()
+        }
+        ViewTestHost.host(
+            ClosableLyrics(showing: showing) {
+                ImmersiveLyricsView(
+                    playbackViewModel: playback,
+                    queueViewModel: queue,
+                    lyricsModel: lyrics,
+                    navigateToArtist: { _ in },
+                    navigateToAlbum: { _, _, _ in },
+                    onDismiss: {}
+                )
+            }
+            .environmentObject(settings)
+            .frame(width: 800, height: 600),
+            size: CGSize(width: 800, height: 600)
+        )
+        await AppKitTestSupport.settle(passes: 5)
+
+        ViewBodyTally.counts = [:]
+        store.setOffset(1_500, for: songID)
+        await AppKitTestSupport.settle(passes: 5)
+        // Counted per song: windows earlier tests left open follow the same shared store.
+        XCTAssertNil(
+            ViewBodyTally.counts?["LyricsPositionReader:\(songID)"],
+            "the closed lyrics were built again for a new timing")
+
+        showing.isShowing = true
+        await AppKitTestSupport.settle(passes: 5)
+        ViewBodyTally.counts = [:]
+        store.setOffset(-800, for: songID)
+        let followed = await AppKitTestSupport.settle(until: {
+            ViewBodyTally.counts?["LyricsPositionReader:\(songID)"] != nil
+        })
+        XCTAssertTrue(followed, "the open lyrics didn't follow the new timing")
+    }
+
     /// #674 with #599: closing the lyrics no longer takes them out of the window, so it must end a
     /// wait for the connection itself. Otherwise a song that failed offline loads behind the
     /// closed lyrics when the network comes back.
