@@ -303,6 +303,20 @@ extension PlaybackSessionViewModel {
         guard mutationVersion == volumeMutationVersion,
             sendSerial == playbackVolumeSendSerial
         else { return }
-        try? await provider.setVolume(volume, generation: generation)
+        do {
+            try await provider.setVolume(volume, generation: generation)
+        } catch is CancellationError {
+            return
+        } catch {
+            // A player replaced mid-restore fails the script with a page error, not a
+            // cancellation: that player is gone, so its failure says nothing about the new one.
+            guard ownsPlaybackHostGeneration(generation) else { return }
+            // Code only: the page's script error text adds nothing the code doesn't say (#632).
+            let nsError = error as NSError
+            SpotiglassLog.error(
+                .playback,
+                "Restoring the saved volume of \(Int((volume * 100).rounded())) % when the Spotify player started failed (\(nsError.domain) \(nsError.code)); the slider keeps the saved value, the next player update shows the real volume"
+            )
+        }
     }
 }
