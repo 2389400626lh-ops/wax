@@ -403,6 +403,20 @@ class Render(unittest.TestCase):
         self.assertIn("Time changing a shortcut in Settings", md)
         self.assertNotIn(PR_758["title"], md)
 
+    def test_a_change_without_a_number_when_every_pull_request_is_described(self):
+        # A second change of a pull request the writer already described: the
+        # retry prompt asks for its number instead of naming an empty list.
+        extra = dict(WRITER_808_WITHOUT_NUMBER)
+        result = self.run_render(
+            facts(PR_758, PR_818), writer(WRITER_758, WRITER_818, extra), retry=writer(WRITER_758, WRITER_818)
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        asked = (self.dir / "asked.txt").read_text(encoding="utf-8")
+        self.assertIn("every pull request already has a change, so it belongs to one of them", asked)
+        self.assertNotIn("any of []", asked)
+        self.assertNotIn("WRITER-FALLBACK", result.stderr)
+        self.assertEqual(self.plain(), f"• {WRITER_758['in_app']}\n• {WRITER_818['in_app']}\n")
+
     def test_one_bad_line_falls_back_alone(self):
         # The issue: one slip used to throw away every written sentence.
         slip = dict(WRITER_758, in_app="Shuffle and repeat respond right away again (#730).")

@@ -307,10 +307,13 @@ def check_writer(raw: str, facts: dict) -> tuple[dict[int, list[dict]], list[str
         if len(left) == 1:
             numbered += [(left[0], c) for c in orphans]
         else:
+            where = (
+                f"it could be any of {left}"
+                if left
+                else "every pull request already has a change, so it belongs to one of them"
+            )
             for c in orphans:
-                problems.append(
-                    f"a change has no pull request number (it could be any of {left}): {c!r}"
-                )
+                problems.append(f"a change has no pull request number ({where}): {c!r}")
 
     out: dict[int, list[dict]] = {}
     bad: set[int] = set()
