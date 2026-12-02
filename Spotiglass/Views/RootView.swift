@@ -625,8 +625,8 @@ struct RootView: View {
             }
             .onChange(of: viewModel.spotifyAccountSwitches) { _, _ in
                 // A reconnect saved another account's sign-in: the browser shows the new library
-                // (``spotifyContent`` makes it afresh), and nothing of the old one stays (#629).
-                sceneHost.discardBrowserViewModel(for: .spotify)
+                // (``spotifyContent`` already made it afresh for the new account), and nothing of
+                // the old one stays (#629).
                 serviceStore.lastPinnedUserID[.spotify] = nil
                 guard serviceStore.active == .spotify else { return }
                 resetTransientStateForAuthLoss()

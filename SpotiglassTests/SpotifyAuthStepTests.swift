@@ -1,3 +1,4 @@
+import Combine
 import Darwin
 import Security
 import XCTest
@@ -1165,8 +1166,9 @@ extension SpotifyAuthStepTests {
         try store.saveRefreshToken("good-refresh-token")
         let http = ScriptedTokenHTTPClient()
         http.enqueue(.json(Self.grantJSON("same-account", refreshToken: "same-account-token")))
+        let cleaner = SignOutCacheCleanerSpy()
         let viewModel = makeReconnectingViewModel(
-            store: store, http: http, cleaner: SignOutCacheCleanerSpy(),
+            store: store, http: http, cleaner: cleaner,
             spotifyAccountID: { _ in "my-user-id" }
         )
         let hosts = playingHosts(following: viewModel)
@@ -1179,6 +1181,7 @@ extension SpotifyAuthStepTests {
         XCTAssertEqual(session.accessToken, "same-account")
         XCTAssertEqual(try store.loadRefreshToken(), "same-account-token")
         XCTAssertEqual(viewModel.spotifyAccountSwitches, 0, "the same account is no switch")
+        XCTAssertEqual(cleaner.callCount, 0, "the library on screen keeps its own account's caches")
         assertStillPlaying(hosts, "after reconnecting the same account")
     }
 
@@ -1198,8 +1201,9 @@ extension SpotifyAuthStepTests {
             let http = ScriptedTokenHTTPClient()
             http.enqueue(.json(Self.grantJSON("second-account", refreshToken: "second-account-token")))
             let lookups = AccountLookupLog()
+            let cleaner = SignOutCacheCleanerSpy()
             let viewModel = makeReconnectingViewModel(
-                store: store, http: http, cleaner: SignOutCacheCleanerSpy(),
+                store: store, http: http, cleaner: cleaner,
                 // Like the real artwork store, clearing gives the main actor up for a while.
                 artworkCacheClearer: { for _ in 0..<20 { await Task.yield() } },
                 spotifyAccountID: { token in
@@ -1225,6 +1229,7 @@ extension SpotifyAuthStepTests {
             }
             XCTAssertEqual(session.accessToken, "second-account")
             XCTAssertEqual(viewModel.spotifyAccountSwitches, 1)
+            XCTAssertEqual(cleaner.callCount, 1, "the old account's library caches go")
             let token = await tokenForNewLibrary?.value
             XCTAssertEqual(token, "second-account", "the new library got no token when the switch was announced")
             let stop = try XCTUnwrap(hosts.spotifyStop, "the old account's player was not stopped")
@@ -1234,6 +1239,46 @@ extension SpotifyAuthStepTests {
                 "the player that was playing starts again on the new account")
             await hosts.spotify.playbackViewModel.disconnect()
         }
+    }
+}
+
+extension SpotifyAuthStepTests {
+    /// Signing out right after a reconnect switched accounts, while the old player is still
+    /// stopping: the player stays stopped instead of starting again on a session that's gone.
+    @MainActor
+    func testSigningOutWhileTheAccountSwitchStopsThePlayerKeepsItStopped() async throws {
+        _ = NSApplication.shared
+        let host = SpotiglassPlaybackHost(
+            provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI(), webCommander: MockWebPlaybackCommander())
+        )
+        let playback = host.playbackViewModel
+        playback.deviceID = "device-1"
+        playback.setConnectionState(
+            .playing(
+                PlaybackNowPlaying(
+                    name: "Midnight City", artists: [], albumName: nil, albumID: nil, albumArtURL: nil,
+                    durationMilliseconds: 240_000, positionMilliseconds: 1_000, uri: "spotify:track:1"
+                )))
+        let hosts = SpotiglassPlaybackHosts(spotify: host) {
+            SpotiglassPlaybackHost(provider: AppleMusicPlaybackProvider(player: ScriptedAppleMusicPlayer()))
+        }
+        let sessions = CurrentValueSubject<AppConnectionState, Never>(
+            .signedIn(
+                AuthenticatedSession(
+                    accessToken: "second-account", tokenType: "Bearer", scope: Self.browsingScope,
+                    expiresAt: Date().addingTimeInterval(3_600))))
+        let switches = CurrentValueSubject<Int, Never>(0)
+        hosts.followSpotifySession(sessions)
+        hosts.followSpotifyAccountSwitches(switches)
+
+        switches.send(1)
+        let switchStop = try XCTUnwrap(hosts.spotifyStop)
+        sessions.send(.signedOut)
+        let signOutStop = try XCTUnwrap(hosts.spotifyStop)
+        await switchStop.value
+        await signOutStop.value
+
+        XCTAssertEqual(playback.connectionState, .disconnected)
     }
 }
 

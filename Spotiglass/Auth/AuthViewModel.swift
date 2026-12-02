@@ -297,9 +297,11 @@ final class AuthViewModel: ObservableObject {
             // Asked before the save, while Cancel can still go back: whether the library and the
             // player on screen belong to the new sign-in too.
             var switchesAccount = false
+            var sameAccountAsBefore = false
             if case .reconnecting(let previous) = state {
                 step = "comparing the account"
-                switchesAccount = await !isSameAccount(previous, session)
+                sameAccountAsBefore = await isSameAccount(previous, session)
+                switchesAccount = !sameAccountAsBefore
                 try ensureAuthTransitionIsCurrent(generation)
             }
 
@@ -322,8 +324,9 @@ final class AuthViewModel: ObservableObject {
                 currentSession = nil
             }
             // It may be a different account, so the library caches of the sign-in before go before
-            // its session is shown (#233, #234).
-            if replacesSavedSignIn {
+            // its session is shown (#233, #234). The same account's caches stay: they still hold
+            // its library, which stays on screen (#629).
+            if replacesSavedSignIn, !sameAccountAsBefore {
                 await clearSignOutData()
                 try ensureAuthTransitionIsCurrent(generation)
             }

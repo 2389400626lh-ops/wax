@@ -401,6 +401,30 @@ final class SpotifyLocalCacheTests: XCTestCase {
         XCTAssertEqual(try cache.loadPinnedItems(userID: "u"), [pin])
     }
 
+    /// A reconnect to another account clears the old account's library while the old library's
+    /// requests can still be on their way (#629). Their answers, arriving after the clear, must not
+    /// be written back: the new account's library would open on the old account's playlists.
+    func testLibraryAnswerArrivingAfterTheAccountWasClearedIsNotWrittenBack() throws {
+        let root = spotiglassTestsTemporaryDirectory()
+        let oldAccountLibrary = try SpotifyLocalCache(rootDirectory: root)
+        let oldPlaylist = PlaylistBrowsingTestFixtures.playlist(id: "OLD", name: "Old account")
+
+        try SpotifyLocalCache(rootDirectory: root).clearPrivateAccountData()
+        try oldAccountLibrary.savePlaylists([oldPlaylist], cachedAt: Date())
+        try oldAccountLibrary.saveTracks([], playlistID: "OLD", snapshotID: "S")
+        try oldAccountLibrary.saveLibraryContinuationIndex(
+            LibraryContinuationLibrary(savedTracks: []), cachedAt: Date())
+
+        let newAccountLibrary = try SpotifyLocalCache(rootDirectory: root)
+        XCTAssertNil(try newAccountLibrary.loadPlaylistsBundle())
+        XCTAssertNil(try newAccountLibrary.loadTracksIgnoringAge(playlistID: "OLD", snapshotID: "S"))
+        XCTAssertNil(try newAccountLibrary.loadLibraryContinuationIndexIgnoringAge())
+
+        let newPlaylist = PlaylistBrowsingTestFixtures.playlist(id: "NEW", name: "New account")
+        try newAccountLibrary.savePlaylists([newPlaylist], cachedAt: Date())
+        XCTAssertEqual(try newAccountLibrary.loadPlaylistsBundle()?.playlists, [newPlaylist])
+    }
+
     // MARK: - CachedPlaylistTracks.isValid TTL boundary
 
     func testCachedPlaylistTracksValidityBoundary() {
