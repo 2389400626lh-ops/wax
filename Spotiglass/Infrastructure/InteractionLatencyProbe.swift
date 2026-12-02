@@ -23,14 +23,23 @@ final class InteractionLatencyProbe {
     private static var running: InteractionLatencyProbe?
 
     /// Starts the probe once, for the first main window, when the run asked for it.
-    static func startIfRequested(scene: SpotiglassSceneHost, playbackHosts: SpotiglassPlaybackHosts) {
+    static func startIfRequested(
+        scene: SpotiglassSceneHost,
+        playbackHosts: SpotiglassPlaybackHosts,
+        pinnedStore: PinnedItemsStore
+    ) {
         guard running == nil,
             let reportURL = InteractionLatency.reportURL(
                 in: ProcessInfo.processInfo.environment,
                 screenshotModeActive: ScreenshotMode.isActive
             )
         else { return }
-        let probe = InteractionLatencyProbe(reportURL: reportURL, scene: scene, playbackHosts: playbackHosts)
+        let probe = InteractionLatencyProbe(
+            reportURL: reportURL,
+            scene: scene,
+            playbackHosts: playbackHosts,
+            pinnedStore: pinnedStore
+        )
         running = probe
         Task { await probe.run() }
     }
@@ -49,16 +58,31 @@ final class InteractionLatencyProbe {
     private let reportURL: URL
     private let scene: SpotiglassSceneHost
     private let playbackHosts: SpotiglassPlaybackHosts
+    private let pinnedStore: PinnedItemsStore
     private var pending: PendingFrame?
     /// When the current try's first input event went out. The clock starts there, not before the
     /// probe looks for what to press, so its own search isn't timed.
     private var inputSentAt: CFTimeInterval?
     private var nextPendingID = 0
 
-    private init(reportURL: URL, scene: SpotiglassSceneHost, playbackHosts: SpotiglassPlaybackHosts) {
+    /// The context menu on screen, if any, and whether one opened since the current try's input
+    /// went out. The menu bar's own menus don't count.
+    private var openMenu: NSMenu?
+    private var menuOpenedSinceInput = false
+    /// When the current try's menu started showing. A menu runs its own loop while it's open, in
+    /// which neither the probe nor its frame observer run, so the menu ends its try itself.
+    private var menuOpenedAt: CFTimeInterval?
+
+    private init(
+        reportURL: URL,
+        scene: SpotiglassSceneHost,
+        playbackHosts: SpotiglassPlaybackHosts,
+        pinnedStore: PinnedItemsStore
+    ) {
         self.reportURL = reportURL
         self.scene = scene
         self.playbackHosts = playbackHosts
+        self.pinnedStore = pinnedStore
     }
 
     // MARK: - What the app shows
@@ -94,6 +118,8 @@ final class InteractionLatencyProbe {
         let start: (InteractionLatencyProbe) -> (() -> Bool)?
         /// Runs untimed after each try, to put the app back.
         var finish: (InteractionLatencyProbe) async -> Void = { _ in }
+        /// Runs untimed after the last try, for what an even number of tries doesn't put back.
+        var done: (InteractionLatencyProbe) async -> Void = { _ in }
     }
 
     private static var steps: [Step] {
@@ -162,11 +188,24 @@ final class InteractionLatencyProbe {
                 probe.press(.s, [.command, .option])
                 return { probe.playback.shuffleEnabled != was }
             },
-            Step(id: "playback.repeat", title: "⌥⌘R changes repeat") { probe in
-                let was = probe.playback.repeatMode
-                probe.press(.r, [.command, .option])
-                return { probe.playback.repeatMode != was }
-            },
+            Step(
+                id: "playback.repeat",
+                title: "⌥⌘R changes repeat",
+                start: { probe in
+                    let was = probe.playback.repeatMode
+                    probe.press(.r, [.command, .option])
+                    return { probe.playback.repeatMode != was }
+                },
+                // Repeat has three settings, so 8 presses end on repeating the song, and the
+                // queue shows nothing under Up Next for the steps after this one (#680).
+                done: { probe in
+                    for _ in 0..<3 where probe.playback.repeatMode != .off {
+                        let was = probe.playback.repeatMode
+                        probe.press(.r, [.command, .option])
+                        _ = await probe.waitUntil { $0.playback.repeatMode != was }
+                    }
+                }
+            ),
             Step(
                 id: "palette.open",
                 title: "⌘K opens the command palette",
@@ -304,6 +343,225 @@ final class InteractionLatencyProbe {
                     _ = await probe.waitUntil { NSApp.keyWindow === $0.window }
                 }
             ),
+        ] + pointerSteps + paletteResultSteps + settingsSteps
+    }
+
+    /// Right-click menus, the player bar's sliders and links, the queue and the service switcher
+    /// (#680).
+    private static var pointerSteps: [Step] {
+        [
+            Step(
+                id: "menu.song",
+                title: "Right-click a song",
+                prepare: { probe in
+                    guard await probe.showLongPlaylist(), let list = probe.trackList() else { return false }
+                    list.scrollRowToVisible(min(20, list.numberOfRows - 1))
+                    return await probe.waitUntil { $0.visibleSongRow() != nil }
+                },
+                start: { probe in
+                    guard let list = probe.trackList(), let row = probe.visibleSongRow() else { return nil }
+                    return probe.rightClick(row: row, of: list)
+                },
+                finish: { await $0.closeMenu() }
+            ),
+            Step(
+                id: "menu.playlist",
+                title: "Right-click a playlist in the sidebar",
+                prepare: { probe in
+                    guard await probe.showPage(.home), await probe.showSidebar(),
+                        let row = probe.sidebarPlaylistRow()
+                    else { return false }
+                    row.list.scrollRowToVisible(row.index)
+                    return true
+                },
+                start: { probe in
+                    guard let row = probe.sidebarPlaylistRow() else { return nil }
+                    return probe.rightClick(row: row.index, of: row.list)
+                },
+                finish: { await $0.closeMenu() }
+            ),
+            Step(
+                id: "menu.album",
+                title: "Right-click an album on Home",
+                prepare: { probe in
+                    guard await probe.showPage(.home) else { return false }
+                    // Home's first row holds the shelf; the list builds only the rows it shows.
+                    probe.pageList()?.scrollRowToVisible(0)
+                    return await probe.waitUntil(timeout: 10) { $0.homeAlbumCardPoint() != nil }
+                },
+                start: { probe in
+                    guard let point = probe.homeAlbumCardPoint() else { return nil }
+                    return probe.rightClick(at: point)
+                },
+                finish: { await $0.closeMenu() }
+            ),
+            Step(
+                id: "player.scrub",
+                title: "Click in the scrubber",
+                start: { probe in
+                    guard let track = probe.scrubber,
+                        let duration = probe.playback.currentNowPlaying?.durationMilliseconds, duration > 0,
+                        let anchor = probe.playback.progressAnchor
+                    else { return nil }
+                    // A quarter or three quarters in, whichever is further from where the song is.
+                    let fraction =
+                        Double(anchor.interpolatedPositionMs(at: Date())) / Double(duration) < 0.5 ? 0.75 : 0.25
+                    let target = Int(fraction * Double(duration))
+                    let point = NSPoint(x: track.bounds.minX + track.bounds.width * fraction, y: track.bounds.midY)
+                    probe.click(at: track.convert(point, to: nil))
+                    return {
+                        guard let now = probe.playback.progressAnchor else { return false }
+                        return abs(now.interpolatedPositionMs(at: Date()) - target) < duration / 10
+                    }
+                }
+            ),
+            Step(
+                id: "player.volume",
+                title: "Click in the volume slider",
+                start: { probe in
+                    guard let slider = probe.volumeSliderEnds() else { return nil }
+                    // Near its right end turns it up; 90 points in from there (every width the
+                    // slider has is 100-140 points) turns it down to under a third.
+                    let up = probe.playback.playbackVolume < 0.6
+                    probe.click(at: NSPoint(x: slider.right - (up ? 4 : 90), y: slider.y))
+                    return { up ? probe.playback.playbackVolume > 0.85 : probe.playback.playbackVolume < 0.4 }
+                }
+            ),
+            Step(
+                id: "page.artistFromSong",
+                title: "Click the artist under the song in the player bar",
+                prepare: { await $0.showPage(.home) },
+                start: { probe in
+                    guard let point = probe.playerBarArtistPoint() else { return nil }
+                    probe.click(at: point)
+                    return {
+                        if case .artist = probe.browser?.currentNavigationTarget { return true }
+                        return false
+                    }
+                }
+            ),
+            Step(
+                id: "queue.playNow",
+                title: "Play Now on a song in the queue",
+                prepare: { probe in
+                    guard await probe.showPage(.home) else { return false }
+                    _ = await probe.waitUntil { !$0.playback.isStartingPlay }
+                    if !StoredFlag.queuePanelVisible.isOn { probe.press(.q, [.command, .option]) }
+                    // The rows' menus come with the rows, a moment after the queue opens.
+                    return await probe.waitUntil(timeout: 5) { $0.queuePlayNow() != nil }
+                },
+                start: { probe in
+                    guard let (menu, item) = probe.queuePlayNow() else { return nil }
+                    let uri = probe.nowPlayingURI
+                    probe.inputSentAt = CACurrentMediaTime()
+                    menu.performActionForItem(at: item)
+                    // The bar shows the song starting at once (#679), then the song itself.
+                    return { probe.playback.isStartingPlay || probe.nowPlayingURI != uri }
+                },
+                finish: { probe in
+                    _ = await probe.waitUntil(timeout: 8) { !$0.playback.isStartingPlay }
+                    if StoredFlag.queuePanelVisible.isOn { probe.press(.q, [.command, .option]) }
+                    _ = await probe.waitUntil { _ in !StoredFlag.queuePanelVisible.isOn }
+                }
+            ),
+            Step(
+                id: "switcher.open",
+                title: "Click the service switcher",
+                // The switcher sits at the top of the sidebar, which the queue's Play Now step can
+                // leave folded away in a narrow window (#688).
+                prepare: { await $0.showSidebar() },
+                start: { probe in
+                    guard let switcher = probe.serviceSwitcher() else { return nil }
+                    probe.menuOpenedSinceInput = false
+                    probe.click(
+                        at: switcher.convert(NSPoint(x: switcher.bounds.midX, y: switcher.bounds.midY), to: nil))
+                    return { probe.menuOpenedSinceInput }
+                },
+                finish: { await $0.closeMenu() }
+            ),
+        ]
+    }
+
+    /// Picking a palette result with Return and pinning it with ⌘↩ (#680).
+    private static var paletteResultSteps: [Step] {
+        [
+            Step(
+                id: "palette.pick",
+                title: "Return opens the palette's highlighted result",
+                prepare: { probe in
+                    guard await probe.showPage(.home) else { return false }
+                    return await probe.showLongPlaylistInPalette()
+                },
+                start: { probe in
+                    guard let id = probe.longPlaylistID else { return nil }
+                    probe.press(.return)
+                    return { !probe.palette.isPresented && probe.browser?.sidebarSelection == .playlist(id) }
+                }
+            ),
+            Step(
+                id: "palette.pin",
+                title: "⌘↩ pins the palette's highlighted result",
+                prepare: { probe in
+                    guard await probe.showLongPlaylistInPalette() else { return false }
+                    return probe.palette.canPinSelectedItem
+                },
+                start: { probe in
+                    let before = probe.pinnedStore.items.map(\.id)
+                    probe.press(.return, [.command])
+                    return { probe.pinnedStore.items.map(\.id) != before }
+                },
+                finish: { probe in
+                    // Untimed: the pin goes again, so every try pins the same playlist.
+                    guard let id = probe.longPlaylistID else { return }
+                    let pinned: (PinnedItem) -> Bool = { PinnedItem.itemID(ofPinID: $0.id) == id }
+                    _ = await probe.waitUntil { $0.pinnedStore.items.contains(where: pinned) }
+                    for item in probe.pinnedStore.items where pinned(item) {
+                        probe.pinnedStore.unpin(id: item.id)
+                    }
+                    probe.press(.escape)
+                    _ = await probe.waitUntil { !$0.palette.isPresented }
+                }
+            ),
+        ]
+    }
+
+    /// Changing the appearance and the language in Settings (#680).
+    private static var settingsSteps: [Step] {
+        [
+            Step(
+                id: "settings.colorScheme",
+                title: "Click Light or Dark in Settings",
+                prepare: { await $0.showAppearanceSettings() },
+                start: { probe in
+                    guard let window = probe.window, let control = probe.settingsSegments(colorScheme: true) else {
+                        return nil
+                    }
+                    let wasDark = window.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+                    let target = wasDark ? AppearanceColorScheme.light : .dark
+                    guard let index = AppearanceColorScheme.allCases.firstIndex(of: target) else { return nil }
+                    probe.click(segment: index, of: control)
+                    // Shown once the main window has turned light or dark, not when the switch moved.
+                    return { (window.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua) != wasDark }
+                },
+                finish: { $0.showMainWindowAgain() }
+            ),
+            Step(
+                id: "settings.language",
+                title: "Click another language in Settings",
+                prepare: { await $0.showAppearanceSettings() },
+                start: { probe in
+                    guard let control = probe.settingsSegments(colorScheme: false) else { return nil }
+                    // A word every page shows, in the app's language.
+                    let before = SpotiglassL10n.string("browser.library")
+                    let isEnglish =
+                        SpotiglassL10n.locale.language.languageCode?.identifier == AppLanguage.english.rawValue
+                    let target: AppLanguage = isEnglish ? .german : .english
+                    guard let index = AppLanguage.allCases.firstIndex(of: target) else { return nil }
+                    probe.click(segment: index, of: control)
+                    return { SpotiglassL10n.string("browser.library") != before }
+                },
+                finish: { $0.showMainWindowAgain() }
+            ),
         ]
     }
 
@@ -332,6 +590,7 @@ final class InteractionLatencyProbe {
             let configuration = "Release"
         #endif
         installCommitObserver()
+        observeMenus()
         let frame = 1000.0 / Double(max(NSScreen.main?.maximumFramesPerSecond ?? 60, 1))
         var measurements: [InteractionLatency.Measurement] = []
         var setupFailure: String?
@@ -340,6 +599,7 @@ final class InteractionLatencyProbe {
             // Keys reach the window and the menu bar only while the app is active. Launched from a
             // script it may start behind another app, and a polite activate() can be turned down.
             NSApp.activate(ignoringOtherApps: true)
+            ensureWindowSize()
             window?.makeKeyAndOrderFront(nil)
             await waitUntil(timeout: 5) { _ in NSApp.isActive }
             // The launch script places the window and the library finishes loading its artwork.
@@ -349,6 +609,7 @@ final class InteractionLatencyProbe {
                     .split(separator: ",").map { String($0) }
             )
             for step in Self.steps where only.isEmpty || only.contains(step.id) {
+                reportProgress(step.id)
                 measurements.append(await measure(step, frameMilliseconds: frame))
             }
         } else {
@@ -373,6 +634,29 @@ final class InteractionLatencyProbe {
         }
         for line in report.summaryLines() { SpotiglassLog.info(.persistence, "latency: \(line)") }
         NSApp.terminate(nil)
+    }
+
+    /// The window as `scripts/screenshots.sh` places it, 1320 by 860 points. The script sizes it
+    /// through System Events, which can be refused (a run over ssh); a smaller window lays the
+    /// player bar out differently (the volume turns into a button), so the probe makes sure.
+    private func ensureWindowSize() {
+        guard let window else { return }
+        let wanted = NSSize(width: 1320, height: 860)
+        guard window.frame.width < wanted.width || window.frame.height < wanted.height else { return }
+        var frame = window.frame
+        frame.size = NSSize(width: max(frame.width, wanted.width), height: max(frame.height, wanted.height))
+        if let visible = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame {
+            frame.origin = NSPoint(x: visible.minX + 120, y: visible.maxY - 80 - frame.height)
+        }
+        window.setFrame(frame, display: true)
+    }
+
+    /// Writes the step about to run next to the report. `scripts/latency-test.sh` waits for the
+    /// report as long as the steps keep coming, so a run with more steps can take longer without
+    /// ending in "no report" instead of the step that got stuck (#680).
+    private func reportProgress(_ stepID: String) {
+        let url = reportURL.appendingPathExtension("progress")
+        try? Data(stepID.utf8).write(to: url, options: .atomic)  // try?: only the script's wait reads it
     }
 
     /// What the app shows now, for a try that went wrong.
@@ -408,17 +692,21 @@ final class InteractionLatencyProbe {
             }
             try? await Task.sleep(for: .seconds(Self.settleSeconds))  // try?: only cancelled when the app quits
             inputSentAt = nil
+            menuOpenedAt = nil
             guard let shown = step.start(self), let started = inputSentAt else {
                 problems.append("nothing to press (\(stateDescription))")
                 continue
             }
             if let committed = await nextFrame(where: shown) {
-                times.append((committed - started) * 1000 + frameMilliseconds)
+                // A menu reaches the screen in its own loop, so its try ends where it opened.
+                let end = menuOpenedAt.map { min($0, committed) } ?? committed
+                times.append((end - started) * 1000 + frameMilliseconds)
             } else {
                 problems.append("not shown after \(Int(Self.timeoutSeconds)) s (\(stateDescription))")
             }
             await step.finish(self)
         }
+        await step.done(self)
         return InteractionLatency.Measurement(
             id: step.id,
             title: step.title,
@@ -534,13 +822,14 @@ final class InteractionLatencyProbe {
     // MARK: - Input
 
     enum Key {
-        case space, escape, delete, rightArrow, leftArrow, comma, k, m, s, q, l, f, r
+        case space, escape, delete, `return`, rightArrow, leftArrow, comma, k, m, s, q, l, f, r
 
         var code: UInt16 {
             switch self {
             case .space: 49
             case .escape: 53
             case .delete: 51
+            case .return: 36
             case .rightArrow: 124
             case .leftArrow: 123
             case .comma: 43
@@ -559,6 +848,7 @@ final class InteractionLatencyProbe {
             case .space: " "
             case .escape: "\u{1B}"
             case .delete: "\u{7F}"
+            case .return: "\r"
             case .rightArrow: String(Character(UnicodeScalar(NSRightArrowFunctionKey)!))
             case .leftArrow: String(Character(UnicodeScalar(NSLeftArrowFunctionKey)!))
             case .comma: ","
@@ -627,7 +917,7 @@ final class InteractionLatencyProbe {
     /// everywhere), or its US key code for the keys every layout has in one place.
     static func keyCode(for key: Key) -> UInt16 {
         switch key {
-        case .space, .escape, .delete, .rightArrow, .leftArrow: key.code
+        case .space, .escape, .delete, .return, .rightArrow, .leftArrow: key.code
         default: keyCode(typing: key.characters) ?? key.code
         }
     }
@@ -644,14 +934,113 @@ final class InteractionLatencyProbe {
         }
     }
 
-    /// Clicks the middle of the first element in the main window whose accessibility label is one
-    /// of `label`. `false` when there is none.
+    /// Clicks the middle of the player bar's control whose accessibility label is one of `label`.
+    /// `false` when there is none. Only the player bar is searched: a Home card or a song row can
+    /// carry the same label (Play, Pause) (#680).
     private func click(label: [String]) -> Bool {
-        guard let window, let frame = Self.accessibilityFrame(in: window, labelledAnyOf: Set(label)) else {
-            return false
-        }
+        guard let window, let frame = Self.playerBarFrame(in: window, labelledAnyOf: Set(label)) else { return false }
         click(at: window.convertPoint(fromScreen: NSPoint(x: frame.midX, y: frame.midY)))
         return true
+    }
+
+    /// The screen frame of the player bar's control labelled one of `labels`.
+    static func playerBarFrame(in window: NSWindow, labelledAnyOf labels: Set<String>) -> NSRect? {
+        guard let bar = window.contentView.flatMap(playerBar(in:)) else { return nil }
+        return accessibilityFrames(under: bar, labelledAnyOf: labels).first
+    }
+
+    private var playerBar: NSView? { window?.contentView.flatMap(Self.playerBar(in:)) }
+
+    /// The player bar: the part of the window, under every page, that holds the scrubber.
+    static func playerBar(in content: NSView) -> NSView? {
+        guard var view = views(in: content, where: { $0 is ScrubberTrackCanvasView }).first else { return nil }
+        while let parent = view.superview, parent !== content { view = parent }
+        return view
+    }
+
+    /// The scrubber's track, which a click seeks along.
+    private var scrubber: NSView? {
+        views(in: playerBar) { $0 is ScrubberTrackCanvasView }.first
+    }
+
+    /// Where the volume slider ends on the right, and the line it runs along, in window
+    /// coordinates. SwiftUI draws the slider itself, with no view of its own to look up, so it's
+    /// found by place: it closes the bar's row on the right, at the bar's inner edge, level with
+    /// the song's artwork button on the left (#680).
+    private func volumeSliderEnds() -> (right: CGFloat, y: CGFloat)? {
+        guard playback.supportsPlayerVolume, let bar = playerBar,
+            let artwork = views(in: bar, where: { $0 is NSButton }).min(by: {
+                $0.convert($0.bounds, to: nil).minX < $1.convert($1.bounds, to: nil).minX
+            })
+        else { return nil }
+        let frame = bar.convert(bar.bounds, to: nil)
+        let artworkFrame = artwork.convert(artwork.bounds, to: nil)
+        // The bar sits inside a margin, and its row inside a padding, of the same size.
+        let inset = 2 * SpotiglassDesign.spacingM
+        return (frame.maxX - inset, artworkFrame.midY)
+    }
+
+    /// Where the first artist under the song in the player bar is: the bar's only scroll view
+    /// holds the artist line (it scrolls when the names don't fit). In window coordinates.
+    private func playerBarArtistPoint() -> NSPoint? {
+        guard let line = views(in: playerBar, where: { $0 is NSScrollView }).first as? NSScrollView,
+            let names = line.documentView, names.bounds.width > 0
+        else { return nil }
+        // A few points into the first name.
+        let point = NSPoint(x: names.bounds.minX + min(6, names.bounds.width / 2), y: names.bounds.midY)
+        return names.convert(point, to: nil)
+    }
+
+    /// The service switcher at the top of the sidebar.
+    private func serviceSwitcher() -> NSView? {
+        views(in: window?.contentView) { $0.identifier == MusicServiceSwitcher.anchorIdentifier }.first
+    }
+
+    /// The queue panel's list: the list along the right side of the window.
+    private func queueList() -> NSTableView? {
+        guard let window, StoredFlag.queuePanelVisible.isOn else { return nil }
+        return views(in: window.contentView) { view in
+            guard let list = view as? NSTableView, list.window != nil else { return false }
+            return list.convert(list.bounds, to: nil).minX > window.contentLayoutRect.width * 0.55
+        }.first as? NSTableView
+    }
+
+    /// The first album card on Home, in window coordinates. Home's first shelf, Recently played,
+    /// is the only one that scrolls sideways, and lists albums; each card there is a focusable
+    /// view of a card's size (#680).
+    private func homeAlbumCardPoint() -> NSPoint? {
+        guard case .loaded(let cards) = browser?.homeRecentlyPlayed,
+            case .album = cards.first?.destination,
+            let shelf = views(
+                in: window?.contentView,
+                where: { view in
+                    guard let scroll = view as? NSScrollView, let document = scroll.documentView else { return false }
+                    return document.frame.width > scroll.frame.width * 1.5 && scroll.frame.height > 120
+                }
+            ).first as? NSScrollView
+        else { return nil }
+        let visible = shelf.convert(shelf.bounds, to: nil)
+        let card = views(in: shelf.documentView) { view in
+            view.frame.height > 120 && view.frame.width > 80 && view.frame.width < 400
+                && visible.contains(view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil))
+        }.first
+        return card.map { $0.convert(NSPoint(x: $0.bounds.midX, y: $0.bounds.midY), to: nil) }
+    }
+
+    private func views(in root: NSView?, where matches: (NSView) -> Bool) -> [NSView] {
+        Self.views(in: root, where: matches)
+    }
+
+    /// Every view under `root`, breadth first, that `matches`.
+    private static func views(in root: NSView?, where matches: (NSView) -> Bool) -> [NSView] {
+        var queue: [NSView] = root.map { [$0] } ?? []
+        var found: [NSView] = []
+        while !queue.isEmpty {
+            let view = queue.removeFirst()
+            if !view.isHiddenOrHasHiddenAncestor, matches(view) { found.append(view) }
+            queue.append(contentsOf: view.subviews)
+        }
+        return found
     }
 
     /// The sidebar's list and the row of its second-to-last playlist. The sidebar's rows aren't in
@@ -665,9 +1054,12 @@ final class InteractionLatencyProbe {
         var queue: [NSView] = window.contentView.map { [$0] } ?? []
         while !queue.isEmpty {
             let view = queue.removeFirst()
+            // The list at the window's left edge, narrower than half the window. The page's list
+            // starts where the sidebar ends, which a check for the window's left third also took
+            // in a wide window (#680).
             if let list = view as? NSTableView, list.numberOfRows >= 3, !list.isHiddenOrHasHiddenAncestor,
                 case let frame = list.convert(list.bounds, to: nil),
-                frame.minX < windowWidth * 0.3, frame.width < windowWidth * 0.5
+                frame.minX < 20, frame.width < windowWidth * 0.5
             {
                 return (list, list.numberOfRows - 2)
             }
@@ -676,11 +1068,13 @@ final class InteractionLatencyProbe {
         return nil
     }
 
-    /// A click at `point` in the main window's coordinates.
-    private func click(at point: NSPoint) {
-        guard let window else { return }
+    /// A click at `point` in `window`'s coordinates (the main window's when `nil`). `count` 2 is
+    /// the second click of a double-click.
+    private func click(at point: NSPoint, in window: NSWindow? = nil, count: Int = 1, right: Bool = false) {
+        guard let window = window ?? self.window else { return }
         inputSentAt = inputSentAt ?? CACurrentMediaTime()
-        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+        let types: [NSEvent.EventType] = right ? [.rightMouseDown, .rightMouseUp] : [.leftMouseDown, .leftMouseUp]
+        for type in types {
             guard
                 let event = NSEvent.mouseEvent(
                     with: type,
@@ -690,16 +1084,235 @@ final class InteractionLatencyProbe {
                     windowNumber: window.windowNumber,
                     context: nil,
                     eventNumber: 0,
-                    clickCount: 1,
-                    pressure: type == .leftMouseDown ? 1 : 0
+                    clickCount: count,
+                    pressure: type == types[0] ? 1 : 0
                 )
             else { return }
             NSApp.postEvent(event, atStart: false)
         }
     }
 
-    private static func accessibilityFrame(in window: NSWindow, labelledAnyOf labels: Set<String>) -> NSRect? {
-        var queue: [Any] = window.contentView.map { [$0] } ?? []
+    // MARK: - Menus
+
+    /// A right-click at `point` in the main window; the check turns true once a menu is open.
+    ///
+    /// The press goes straight to the list under the point (every page, the sidebar and Home are
+    /// lists), which asks the clicked row or card for its menu and opens it, as for a real
+    /// right-click. Posted to the window, it reaches the row, but SwiftUI's rows and cards open
+    /// their menu only for the real mouse button (a Control-click opens an empty one), so a
+    /// posted press opened nothing on a song or a Home card (#680).
+    private func rightClick(at point: NSPoint) -> (() -> Bool)? {
+        guard let window,
+            let list = Self.ancestor(of: window.contentView?.superview?.hitTest(point), as: NSTableView.self),
+            let event = NSEvent.mouseEvent(
+                with: .rightMouseDown,
+                location: point,
+                modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber,
+                context: nil,
+                eventNumber: 0,
+                clickCount: 1,
+                pressure: 1
+            )
+        else { return nil }
+        menuOpenedSinceInput = false
+        inputSentAt = CACurrentMediaTime()
+        // After the probe starts waiting: the menu runs its own loop until it closes. A turn of
+        // the run loop, not a main-queue block, which would hold the main queue that long.
+        RunLoop.main.perform(inModes: [.default]) { list.rightMouseDown(with: event) }
+        return { [unowned self] in self.menuOpenedSinceInput }
+    }
+
+    /// The menu of the first song under Up Next (the list's headings are rows too) and where Play
+    /// Now is in it: the menu a right-click on the song opens.
+    private func queuePlayNow() -> (menu: NSMenu, item: Int)? {
+        guard let list = queueList(), list.numberOfRows > 2 else { return nil }
+        let playNow = SpotiglassL10n.string("queue.playNow")
+        for row in 2..<list.numberOfRows {
+            if let menu = menu(forRow: row, of: list), let item = menu.items.firstIndex(where: { $0.title == playNow })
+            {
+                return (menu, item)
+            }
+        }
+        return nil
+    }
+
+    /// The menu a right-click on `row` opens, without opening it.
+    private func menu(forRow row: Int, of list: NSTableView) -> NSMenu? {
+        guard let window else { return nil }
+        let rect = list.rect(ofRow: row)
+        let point = list.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
+        guard
+            let event = NSEvent.mouseEvent(
+                with: .rightMouseDown,
+                location: point,
+                modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber,
+                context: nil,
+                eventNumber: 0,
+                clickCount: 1,
+                pressure: 1
+            )
+        else { return nil }
+        return list.menu(for: event)
+    }
+
+    private static func ancestor<T: NSView>(of view: NSView?, as _: T.Type) -> T? {
+        var current = view
+        while let candidate = current {
+            if let match = candidate as? T { return match }
+            current = candidate.superview
+        }
+        return nil
+    }
+
+    private func rightClick(row: Int, of list: NSTableView) -> (() -> Bool)? {
+        let rect = list.rect(ofRow: row)
+        return rightClick(at: list.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil))
+    }
+
+    /// Context menus and pop-up menus tell AppKit's notification center when they open and close.
+    private func observeMenus() {
+        let center = NotificationCenter.default
+        center.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { [weak self] note in
+            guard let menu = note.object as? NSMenu else { return }
+            MainActor.assumeIsolated {
+                guard let self, !Self.isInMenuBar(menu) else { return }
+                self.openMenu = menu
+                self.menuOpenedSinceInput = true
+                self.menuOpenedAt = self.menuOpenedAt ?? CACurrentMediaTime()
+                // Closed from inside the menu's own loop, where nothing else of the probe runs;
+                // the try is timed to here.
+                let modes = Set(
+                    [.common, .eventTracking, .modalPanel, .default, RunLoop.current.currentMode].compactMap { $0 })
+                RunLoop.current.perform(inModes: Array(modes)) { menu.cancelTrackingWithoutAnimation() }
+            }
+        }
+        center.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: nil) { [weak self] note in
+            guard let menu = note.object as? NSMenu else { return }
+            MainActor.assumeIsolated {
+                guard let self, self.openMenu === menu else { return }
+                self.openMenu = nil
+            }
+        }
+    }
+
+    private static func isInMenuBar(_ menu: NSMenu) -> Bool {
+        var current: NSMenu? = menu
+        while let item = current {
+            if item === NSApp.mainMenu { return true }
+            current = item.supermenu
+        }
+        return false
+    }
+
+    /// Untimed: closes the menu a try opened. A menu that showed has closed itself already (see
+    /// `observeMenus`); only after a try whose menu never showed is there one to wait for, so it
+    /// can't open during the next try and end that one early.
+    private func closeMenu() async {
+        if !menuOpenedSinceInput { _ = await waitUntil(timeout: 1) { $0.openMenu != nil } }
+        openMenu?.cancelTracking()
+        _ = await waitUntil { $0.openMenu == nil }
+    }
+
+    // MARK: - Palette results
+
+    /// The id of the playlist `mock_spotify.py --long-playlist` adds.
+    private var longPlaylistID: String? {
+        guard case .loaded(let rows) = browser?.playlistState else { return nil }
+        return rows.first { $0.title == Self.longPlaylist }?.id
+    }
+
+    /// Untimed: the palette open, searched for the long playlist, with that playlist highlighted.
+    private func showLongPlaylistInPalette() async -> Bool {
+        guard let id = longPlaylistID else { return false }
+        if !palette.isPresented { press(.k, [.command]) }
+        guard await waitUntil({ $0.palette.isPresented }) else { return false }
+        palette.applyExternalQuery(Self.longPlaylist)
+        let itemID = "playlist-\(id)"
+        guard await waitUntil(timeout: 5, { $0.palette.visibleItems.contains { $0.id == itemID } }) else {
+            return false
+        }
+        if let index = palette.visibleItems.firstIndex(where: { $0.id == itemID }), palette.selectedIndex != index {
+            palette.selectedIndex = index
+        }
+        return await waitUntil {
+            $0.palette.visibleItems.indices.contains($0.palette.selectedIndex)
+                && $0.palette.visibleItems[$0.palette.selectedIndex].id == itemID
+        }
+    }
+
+    // MARK: - Settings
+
+    private var settingsWindow: NSWindow? {
+        NSApp.windows.first { Self.isSettingsWindow($0) && $0.isVisible }
+    }
+
+    /// Untimed: Settings open on its Appearance page, in front and taking clicks.
+    private func showAppearanceSettings() async -> Bool {
+        if settingsWindow == nil { press(.comma, [.command]) }
+        guard await waitUntil({ $0.settingsWindow != nil && NSApp.keyWindow === $0.settingsWindow }),
+            let settings = settingsWindow
+        else { return false }
+        if settingsSegments(colorScheme: true) == nil {
+            // Settings' sections, in the order its sidebar lists them.
+            guard
+                let sidebar = views(
+                    in: settings.contentView,
+                    where: { view in
+                        guard let list = view as? NSTableView else { return false }
+                        return list.convert(list.bounds, to: nil).minX < settings.frame.width * 0.3
+                    }
+                ).first as? NSTableView,
+                let row = SpotiglassSettingsSection.allCases.firstIndex(of: .appearance), row < sidebar.numberOfRows
+            else { return false }
+            let rect = sidebar.rect(ofRow: row)
+            click(at: sidebar.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil), in: settings)
+            inputSentAt = nil
+        }
+        return await waitUntil {
+            $0.settingsSegments(colorScheme: true) != nil && $0.settingsSegments(colorScheme: false) != nil
+        }
+    }
+
+    /// Settings' Light / Dark switch, or its language switch, on the Appearance page.
+    private func settingsSegments(colorScheme: Bool) -> NSSegmentedControl? {
+        let names =
+            colorScheme
+            ? AppearanceColorScheme.allCases.map(\.displayName)
+            : AppLanguage.allCases.map(\.nativeDisplayName)
+        return views(in: settingsWindow?.contentView) { view in
+            guard let control = view as? NSSegmentedControl, control.segmentCount == names.count else { return false }
+            return (0..<control.segmentCount).map { control.label(forSegment: $0) ?? "" } == names
+        }.first as? NSSegmentedControl
+    }
+
+    /// Clicks the middle of a segment, the segments sharing the control's width.
+    private func click(segment: Int, of control: NSSegmentedControl) {
+        guard let settings = control.window else { return }
+        let width = control.bounds.width / CGFloat(max(control.segmentCount, 1))
+        let point = NSPoint(x: width * (CGFloat(segment) + 0.5), y: control.bounds.midY)
+        click(at: control.convert(point, to: nil), in: settings)
+    }
+
+    /// Untimed: Settings closed and the main window in front again.
+    private func showMainWindowAgain() {
+        settingsWindow?.close()
+        window?.makeKeyAndOrderFront(nil)
+    }
+
+    /// The screen frames of every element under `root` labelled one of `labels` (a row reads its
+    /// name first and then its details, "Night Drive, 8 tracks").
+    static func accessibilityFrames(under root: NSView?, labelledAnyOf labels: Set<String>) -> [NSRect] {
+        accessibilityFrames(under: root) { text in labels.contains { text == $0 || text.hasPrefix($0 + ",") } }
+    }
+
+    /// The screen frames of every element under `root` whose label (or a list's text) `matches`.
+    private static func accessibilityFrames(under root: NSView?, where matches: (String) -> Bool) -> [NSRect] {
+        var queue: [Any] = root.map { [$0] } ?? []
+        var found: [NSRect] = []
         var visited = 0
         while !queue.isEmpty, visited < 20_000 {
             let element = queue.removeFirst()
@@ -709,14 +1322,14 @@ final class InteractionLatencyProbe {
             // A row reads its name first and then its details ("Night Drive, 8 tracks"); a list's
             // text carries its words as the value instead.
             let text = accessible?.accessibilityLabel() ?? (accessible?.accessibilityValue() as? String)
-            if let text, labels.contains(where: { text == $0 || text.hasPrefix($0 + ",") }) {
+            if let text, matches(text) {
                 let frame = node.accessibilityFrame()
-                if frame.width > 0, frame.height > 0 { return frame }
+                if frame.width > 0, frame.height > 0 { found.append(frame) }
             }
             if let children = accessible?.accessibilityChildren() { queue.append(contentsOf: children) }
             if let view = element as? NSView { queue.append(contentsOf: view.subviews) }
         }
-        return nil
+        return found
     }
 
     /// What has keyboard focus in `window`: the text field being edited, or the responder.
@@ -744,15 +1357,41 @@ final class InteractionLatencyProbe {
     // MARK: - Scrolling
 
     private func showLongPlaylist() async -> Bool {
-        guard let browser else { return false }
-        if case .playlist = browser.sidebarSelection, scrollViewUnderTrackList() != nil {
+        guard let browser, let id = longPlaylistID else { return false }
+        // The long one: since the sidebar click shows (#680), another playlist can be open here.
+        if browser.sidebarSelection == .playlist(id), scrollViewUnderTrackList() != nil {
             return true
         }
-        guard case .loaded(let rows) = browser.playlistState,
-            let long = rows.first(where: { $0.title == Self.longPlaylist })
-        else { return false }
-        guard await showPage(.playlist(long.id)) else { return false }
+        guard await showPage(.playlist(id)) else { return false }
         return await waitUntil(timeout: 10) { $0.scrollViewUnderTrackList() != nil }
+    }
+
+    /// The page's list: the list right of the sidebar, left of the queue.
+    private func pageList() -> NSTableView? {
+        guard let window else { return nil }
+        let width = window.contentLayoutRect.width
+        return views(in: window.contentView) { view in
+            guard let list = view as? NSTableView else { return false }
+            let frame = list.convert(list.bounds, to: nil)
+            return frame.minX > width * 0.15 && frame.minX < width * 0.55
+        }.first as? NSTableView
+    }
+
+    /// The long playlist's list of songs.
+    private func trackList() -> NSTableView? {
+        scrollViewUnderTrackList()?.documentView as? NSTableView
+    }
+
+    /// A song row in the middle of what the list shows. The page's header is the list's first
+    /// row, taller than a song.
+    private func visibleSongRow() -> Int? {
+        guard let list = trackList() else { return nil }
+        let rows = list.rows(in: list.visibleRect)
+        let songs = (rows.location..<(rows.location + rows.length)).filter { row in
+            abs(list.rect(ofRow: row).height - TrackListRow.listRowHeight) < 1
+                && list.visibleRect.contains(list.rect(ofRow: row))
+        }
+        return songs.isEmpty ? nil : songs[songs.count / 2]
     }
 
     /// The tallest scroll view in the window that holds more than two screens: the track list.

@@ -1,0 +1,70 @@
+"""scripts/latency-wait.sh: how long scripts/latency-test.sh waits for the probe's report (#680)."""
+import os
+import subprocess
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+
+SCRIPT = Path(__file__).resolve().parents[1] / "latency-wait.sh"
+
+
+class LatencyWaitTests(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.report = Path(self.dir.name) / "report.json"
+        self.progress = Path(str(self.report) + ".progress")
+        # Stands in for the app: alive until the test ends.
+        self.app = subprocess.Popen(["sleep", "60"])
+
+    def tearDown(self):
+        self.app.kill()
+        self.app.wait()
+        self.dir.cleanup()
+
+    def wait(self, limit):
+        env = dict(os.environ, LATENCY_STEP_LIMIT=str(limit))
+        return subprocess.run(
+            [str(SCRIPT), str(self.report), str(self.app.pid)], env=env, capture_output=True, text=True, timeout=60
+        )
+
+    def run_steps(self, steps, seconds_each, then_report=True):
+        def app():
+            for step in steps:
+                self.progress.write_text(step)
+                time.sleep(seconds_each)
+            if then_report:
+                self.report.write_text("{}")
+        thread = threading.Thread(target=app)
+        thread.start()
+        return thread
+
+    def test_a_run_longer_than_any_fixed_limit_gets_its_report_while_steps_keep_coming(self):
+        # With a fixed 600 s, 30 steps of up to 25 s each ended in "the app wrote no report". Here
+        # 6 steps of 1.5 s run 9 s against a 3 s limit per step.
+        thread = self.run_steps([f"step.{n}" for n in range(6)], 1.5)
+        result = self.wait(limit=3)
+        thread.join()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_a_stuck_step_is_named(self):
+        thread = self.run_steps(["menu.song"], 6, then_report=False)
+        result = self.wait(limit=2)
+        thread.join()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("menu.song took over 2 s", result.stderr)
+
+    def test_an_app_that_quits_without_a_report_fails_at_once(self):
+        self.progress.write_text("palette.pin")
+        self.app.kill()
+        self.app.wait()
+        started = time.monotonic()
+        result = self.wait(limit=30)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("quit during palette.pin", result.stderr)
+        self.assertLess(time.monotonic() - started, 5)
+
+
+if __name__ == "__main__":
+    unittest.main()
