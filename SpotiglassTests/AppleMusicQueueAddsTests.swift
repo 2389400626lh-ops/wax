@@ -1,0 +1,175 @@
+import Combine
+import XCTest
+
+@testable import Spotiglass
+
+/// Adds to Apple Music's queue wait on MusicKit's own queue change, one after another (#625).
+/// The queue replays what MusicKit does on macOS 27 (#389, #613): an added entry first carries a
+/// stand-in UUID as its id and gets its own id with a later change to the queue. The clock only
+/// moves when a test moves it, so nothing here depends on how fast the machine is.
+@MainActor
+final class AppleMusicQueueAddsTests: XCTestCase {
+    /// MusicKit's queue as the adds see it: entry ids, and the changes it announces.
+    @MainActor
+    private final class Queue {
+        var ids: [String]
+        private var observers: [UUID: @MainActor () -> Void] = [:]
+
+        init(_ ids: [String]) { self.ids = ids }
+
+        var observerCount: Int { observers.count }
+
+        /// `insert` returning: the new entry is in, under a stand-in id.
+        func insertStandIn() -> String {
+            let id = UUID().uuidString
+            ids.append(id)
+            return id
+        }
+
+        /// MusicKit gives `standIn` its own id and announces the change.
+        func takeIn(_ standIn: String, as own: String) {
+            ids = ids.map { $0 == standIn ? own : $0 }
+            for observer in observers.values { observer() }
+        }
+
+        func changes(clock: ManualPlaybackClock) -> AppleMusicQueueChanges {
+            AppleMusicQueueChanges(
+                entryIDs: { self.ids },
+                observe: { changed in
+                    let key = UUID()
+                    self.observers[key] = changed
+                    return AnyCancellable { [weak self] in
+                        MainActor.assumeIsolated { _ = self?.observers.removeValue(forKey: key) }
+                    }
+                },
+                clock: clock
+            )
+        }
+    }
+
+    private let current = "i.current"
+
+    /// Autoplay's add returns once MusicKit announced it took the song in, without any time
+    /// passing: it waited on the change, not on a timer.
+    func testAutoplayAddReturnsOnMusicKitsQueueChange() async throws {
+        let queue = Queue([current])
+        let clock = ManualPlaybackClock()
+        let adds = AppleMusicQueueAdds(changes: queue.changes(clock: clock))
+        var standIn: String?
+        var returned = false
+        let add = Task {
+            try await adds.add(waitingForIt: true) { standIn = queue.insertStandIn() }
+            returned = true
+        }
+        // Only the limit is armed while it waits: no timer reads the queue over and over.
+        let armed = await clock.waitForSleepers(1)
+        XCTAssertTrue(armed)
+        XCTAssertEqual(clock.sleeperCount, 1)
+        XCTAssertFalse(returned)
+        XCTAssertEqual(queue.observerCount, 1)
+
+        queue.takeIn(try XCTUnwrap(standIn), as: "i.added")
+        try await add.value
+
+        XCTAssertTrue(returned)
+        XCTAssertEqual(queue.observerCount, 0)
+        XCTAssertEqual(clock.sleeperCount, 0)
+    }
+
+    /// The #618 loose end: an Autoplay add right after one made by hand went in while the hand
+    /// add's entry still had its stand-in id. Now the hand add returns at once and the Autoplay
+    /// add goes in only after MusicKit took the hand add in.
+    func testAutoplayAddRightAfterAHandAddWaitsForItToBeTakenIn() async throws {
+        let queue = Queue([current])
+        let clock = ManualPlaybackClock()
+        let adds = AppleMusicQueueAdds(changes: queue.changes(clock: clock))
+
+        var handStandIn: String?
+        try await adds.add(waitingForIt: false) { handStandIn = queue.insertStandIn() }
+        let handEntry = try XCTUnwrap(handStandIn)
+
+        var queueWhenAutoplayWentIn: [String]?
+        var autoplayStandIn: String?
+        let autoplay = Task {
+            try await adds.add(waitingForIt: true) {
+                queueWhenAutoplayWentIn = queue.ids
+                autoplayStandIn = queue.insertStandIn()
+            }
+        }
+        for _ in 0..<50 { await Task.yield() }
+        XCTAssertNil(queueWhenAutoplayWentIn, "went in while the hand add was still being taken in")
+
+        queue.takeIn(handEntry, as: "i.hand")
+        for _ in 0..<1_000 where autoplayStandIn == nil { await Task.yield() }
+        XCTAssertEqual(queueWhenAutoplayWentIn, [current, "i.hand"])
+
+        queue.takeIn(try XCTUnwrap(autoplayStandIn), as: "i.autoplay")
+        try await autoplay.value
+        XCTAssertEqual(queue.ids, [current, "i.hand", "i.autoplay"])
+    }
+
+    /// Two hand adds back to back: the second goes in once the first was taken in.
+    func testHandAddRightAfterAnotherWaitsForTheFirst() async throws {
+        let queue = Queue([current])
+        let clock = ManualPlaybackClock()
+        let adds = AppleMusicQueueAdds(changes: queue.changes(clock: clock))
+
+        var first: String?
+        try await adds.add(waitingForIt: false) { first = queue.insertStandIn() }
+        var queueWhenSecondWentIn: [String]?
+        let second = Task { try await adds.add(waitingForIt: false) { queueWhenSecondWentIn = queue.ids } }
+        for _ in 0..<50 { await Task.yield() }
+        XCTAssertNil(queueWhenSecondWentIn)
+
+        queue.takeIn(try XCTUnwrap(first), as: "i.first")
+        try await second.value
+        XCTAssertEqual(queueWhenSecondWentIn, [current, "i.first"])
+    }
+
+    /// An entry that was already waiting for its id before an add doesn't hold that add up.
+    func testEntriesWaitingBeforeTheAddDontHoldItUp() async throws {
+        let stuck = UUID().uuidString
+        let queue = Queue([current, stuck])
+        let clock = ManualPlaybackClock()
+        let adds = AppleMusicQueueAdds(changes: queue.changes(clock: clock))
+        var standIn: String?
+        let add = Task { try await adds.add(waitingForIt: true) { standIn = queue.insertStandIn() } }
+        let armed = await clock.waitForSleepers(1)
+        XCTAssertTrue(armed)
+
+        queue.takeIn(try XCTUnwrap(standIn), as: "i.added")
+        try await add.value
+        XCTAssertEqual(queue.ids, [current, stuck, "i.added"])
+    }
+
+    /// MusicKit never takes the song in: the add gives up at the limit, and the next one goes in.
+    func testAnAddMusicKitNeverTakesInGivesUpAtTheLimit() async throws {
+        let queue = Queue([current])
+        let clock = ManualPlaybackClock()
+        let adds = AppleMusicQueueAdds(changes: queue.changes(clock: clock))
+        let add = Task { try await adds.add(waitingForIt: true) { _ = queue.insertStandIn() } }
+        let armed = await clock.waitForSleepers(1)
+        XCTAssertTrue(armed)
+
+        clock.advance(by: AppleMusicQueueAdds.limit)
+        try await add.value
+
+        var next = false
+        try await adds.add(waitingForIt: false) { next = true }
+        XCTAssertTrue(next)
+    }
+
+    /// A failed insert doesn't hold up the add after it.
+    func testAFailedAddDoesNotHoldUpTheNext() async throws {
+        let queue = Queue([current])
+        let adds = AppleMusicQueueAdds(changes: queue.changes(clock: ManualPlaybackClock()))
+        do {
+            try await adds.add(waitingForIt: false) { throw CancellationError() }
+            XCTFail("the insert threw")
+        } catch is CancellationError {}
+
+        var next = false
+        try await adds.add(waitingForIt: false) { next = true }
+        XCTAssertTrue(next)
+    }
+}
