@@ -271,5 +271,24 @@ class ScreenshotMode(Scratch):
         self.assertFalse(state.exists())
 
 
+    def test_a_failed_delete_of_the_run_defaults_keeps_the_marker_for_a_retry(self):
+        state = self.home / 'Library/Application Support/Spotiglass Screenshot Mode'
+        state.mkdir(parents=True)
+        (state / 'owner').write_text(str(self.checkout) + '\n')
+        (state / 'real-defaults.saved').write_text('absent\n')
+        # The delete fails and the domain list still names the run's defaults.
+        write_tool(self.bin, 'defaults', f'echo "$*" >>"{self.defaults_log}"\n'
+                   'case "$1" in delete) exit 1 ;; domains) echo "com.isaaclins.spotiglass" ;; esac\nexit 0')
+        result = self.run_script('stop')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('could not delete', result.stderr)
+        self.assertEqual((state / 'real-defaults.saved').read_text().strip(), 'absent')
+        # Once the delete works, the retry finishes the job.
+        self.stub_defaults(domains='domains) echo "com.apple.finder" ;;')
+        result = self.run_script('stop')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(state.exists())
+
+
 if __name__ == '__main__':
     unittest.main()

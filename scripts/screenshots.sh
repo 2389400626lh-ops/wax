@@ -353,9 +353,16 @@ stop() {
         if [ -f "$REAL_DEFAULTS_MARKER" ]; then
             saved="$(cat "$REAL_DEFAULTS_MARKER" 2>/dev/null || true)"
             if [ "$saved" = absent ]; then
-                # There were none before the run: deleting the run's puts that back.
+                # There were none before the run: deleting the run's puts that back. The marker
+                # stays until the domain is really gone, so a failed delete can be retried.
                 defaults delete "$REAL_BUNDLE_ID" >/dev/null 2>&1 || true
-                rm -f "$REAL_DEFAULTS_BACKUP" "$REAL_DEFAULTS_MARKER"
+                if real_defaults_absent; then
+                    rm -f "$REAL_DEFAULTS_BACKUP" "$REAL_DEFAULTS_MARKER"
+                else
+                    echo "screenshots: could not delete the defaults this run wrote under $REAL_BUNDLE_ID" \
+                        "(there were none before); run 'stop' again, or 'defaults delete $REAL_BUNDLE_ID'" >&2
+                    restore_failed=1
+                fi
             elif [ ! -s "$REAL_DEFAULTS_BACKUP" ]; then
                 # Never delete the real defaults without a backup to put back (a marker left by an
                 # older version of this script, or a lost backup file): leave them as they are.
