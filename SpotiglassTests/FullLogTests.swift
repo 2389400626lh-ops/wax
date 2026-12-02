@@ -467,96 +467,159 @@ final class FullLogTests: XCTestCase {
     }
 
     // MARK: - Hangs
+    //
+    // These tests block the main thread only for the microseconds their looks take (#853): the
+    // watch reads a clock the test moves forward, the test takes the timer's looks itself while
+    // the main thread waits on a semaphore, and a hang of any length costs no real time. A real
+    // sleep long enough to catch made Xcode take a busy test run's runner for hung.
 
-    /// The main thread sleeps for 700 ms: the watch writes one line that says so and shows where
-    /// the main thread was stuck.
+    /// The main thread is blocked for 700 ms: the watch writes one line that says so and shows
+    /// where the main thread was stuck.
     func testABlockedMainThreadGetsALineWithItsStack() throws {
-        var captured: [String] = []
-        let lock = NSLock()
-        let watch = HangWatch(threshold: 0.25) { line in lock.withLock { captured.append(line) } }
+        let clock = HangClock()
+        let lines = HangLines()
+        let watch = HangWatch(threshold: 0.25, clock: clock.read, write: lines.append)
         watch.start()
         defer { watch.stop() }
-        // Let the watch's first turn land before blocking.
-        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
 
-        usleep(700_000)
-
-        let deadline = Date().addingTimeInterval(5)
-        while lock.withLock({ captured.isEmpty }), Date() < deadline {
-            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        Self.blockMainThread {
+            watch.look()
+            clock.advance(0.7)
+            watch.look()
         }
-        let line = try XCTUnwrap(lock.withLock { captured.first }, "No line for a 700 ms block")
-        XCTAssertTrue(line.hasPrefix("MAIN THREAD BLOCKED for "), line)
+
+        let line = try XCTUnwrap(Self.firstLine(in: lines), "No line for a 700 ms block")
+        XCTAssertTrue(line.hasPrefix("MAIN THREAD BLOCKED for 700.0 ms"), line)
         XCTAssertTrue(line.contains("main thread stack at "), line)
-        XCTAssertTrue(line.contains("usleep") || line.contains("nanosleep"), "The stack must show the sleep: \(line)")
+        XCTAssertTrue(line.contains("semaphore_wait"), "The stack must show where it waited: \(line)")
+    }
+
+    /// The timer takes the looks by itself: nothing but the clock moves while the main thread is
+    /// held, and the line written while it is still blocked comes from the timer's own looks.
+    func testTheTimerLooksByItself() throws {
+        let clock = HangClock()
+        let lines = HangLines()
+        let watch = HangWatch(threshold: 0.1, stillBlockedAfter: 0.2, clock: clock.read, write: lines.append)
+        watch.start()
+        defer { watch.stop() }
+
+        // Held for a few of the timer's 100 ms beats, on a semaphore, not a sleep.
+        Self.blockMainThread {
+            let deadline = Date().addingTimeInterval(3)
+            while lines.all.isEmpty, Date() < deadline {
+                clock.advance(0.05)
+                usleep(10_000)
+            }
+        }
+
+        let line = try XCTUnwrap(lines.all.first, "The timer never caught the blocked main thread")
+        XCTAssertTrue(line.hasPrefix("MAIN THREAD STILL BLOCKED after "), line)
+        XCTAssertTrue(line.contains("semaphore_wait"), "The stack must show where it waited: \(line)")
     }
 
     /// A hang someone may end by quitting the app: a line comes while it still lasts, and the
     /// usual one when it ends.
     func testALongHangGetsALineWhileItStillLasts() throws {
-        var captured: [String] = []
-        let lock = NSLock()
-        let watch = HangWatch(threshold: 0.1, stillBlockedAfter: 0.4) { line in lock.withLock { captured.append(line) }
-        }
+        let clock = HangClock()
+        let lines = HangLines()
+        let watch = HangWatch(threshold: 0.1, stillBlockedAfter: 0.4, clock: clock.read, write: lines.append)
         watch.start()
         defer { watch.stop() }
-        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
 
         // The line written while blocked is there before the main thread runs again.
-        var stillBlocked: String?
-        let deadline = Date().addingTimeInterval(10)
-        while stillBlocked == nil, Date() < deadline {
-            usleep(50_000)
-            stillBlocked = lock.withLock { captured.first }
+        Self.blockMainThread {
+            watch.look()
+            clock.advance(0.2)
+            watch.look()
+            clock.advance(0.3)
+            watch.look()
         }
-        let line = try XCTUnwrap(stillBlocked, "No line while the main thread was blocked")
-        XCTAssertTrue(line.hasPrefix("MAIN THREAD STILL BLOCKED after "), line)
-        XCTAssertTrue(line.contains("usleep") || line.contains("nanosleep"), "The stack must show the sleep: \(line)")
+        // The main queue hasn't run since, so the waiting block hasn't either.
+        let whileBlocked = lines.all
+        XCTAssertEqual(whileBlocked.count, 1, "\(whileBlocked)")
+        let line = try XCTUnwrap(whileBlocked.first, "No line while the main thread was blocked")
+        XCTAssertTrue(line.hasPrefix("MAIN THREAD STILL BLOCKED after 500.0 ms"), line)
+        XCTAssertTrue(line.contains("semaphore_wait"), "The stack must show where it waited: \(line)")
 
-        let ended = Date().addingTimeInterval(5)
-        while lock.withLock({ captured.count < 2 }), Date() < ended {
-            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        let deadline = Date().addingTimeInterval(5)
+        while lines.all.count < 2, Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
         }
-        let lines = lock.withLock { captured }
-        XCTAssertEqual(lines.count, 2, "\(lines)")
-        XCTAssertTrue(lines.last?.hasPrefix("MAIN THREAD BLOCKED for ") == true, "\(lines)")
+        let all = lines.all
+        XCTAssertEqual(all.count, 2, "\(all)")
+        XCTAssertTrue(all.last?.hasPrefix("MAIN THREAD BLOCKED for 500.0 ms") == true, "\(all)")
     }
 
     /// While Wax isn't the active app the watch looks once a second, and still catches a hang
     /// (at launch, or while a song changes behind other windows); back in front it looks as often
     /// as before.
     func testTheWatchStillCatchesAHangWhileTheAppIsInTheBackground() throws {
-        var captured: [String] = []
-        let lock = NSLock()
-        // A short background pace and a block five times as long: a look always lands inside it.
-        let watch = HangWatch(threshold: 0.1, backgroundInterval: 0.2) { line in lock.withLock { captured.append(line) }
-        }
+        let clock = HangClock()
+        let lines = HangLines()
+        let watch = HangWatch(threshold: 0.1, backgroundInterval: 0.2, clock: clock.read, write: lines.append)
         watch.start(followingAppActivity: true)
         defer { watch.stop() }
         let center = NotificationCenter.default
 
         center.post(name: NSApplication.didResignActiveNotification, object: nil)
-        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
-        usleep(1_000_000)
-        let backgroundDeadline = Date().addingTimeInterval(5)
-        while lock.withLock({ captured.isEmpty }), Date() < backgroundDeadline {
-            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        XCTAssertEqual(watch.lookInterval, 0.2, "In the background the watch looks at the slower pace")
+        Self.blockMainThread {
+            watch.look()
+            clock.advance(0.3)
+            watch.look()
         }
-        XCTAssertTrue(
-            lock.withLock { captured.first }?.hasPrefix("MAIN THREAD BLOCKED for ") == true,
-            "\(lock.withLock { captured })")
-        lock.withLock { captured = [] }
+        let background = try XCTUnwrap(Self.firstLine(in: lines), "No line for a hang in the background")
+        XCTAssertTrue(background.hasPrefix("MAIN THREAD BLOCKED for 300.0 ms"), background)
+        XCTAssertTrue(background.contains("main thread stack at "), background)
+        lines.clear()
 
         center.post(name: NSApplication.didBecomeActiveNotification, object: nil)
-        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
-        usleep(500_000)
-        let deadline = Date().addingTimeInterval(5)
-        while lock.withLock({ captured.isEmpty }), Date() < deadline {
-            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        XCTAssertEqual(watch.lookInterval, HangWatch.interval, "Back in front it looks as often as before")
+        Self.blockMainThread {
+            watch.look()
+            clock.advance(0.3)
+            watch.look()
         }
-        XCTAssertTrue(
-            lock.withLock { captured.first }?.hasPrefix("MAIN THREAD BLOCKED for ") == true,
-            "\(lock.withLock { captured })")
+        let foreground = try XCTUnwrap(Self.firstLine(in: lines), "No line for a hang in the foreground")
+        XCTAssertTrue(foreground.hasPrefix("MAIN THREAD BLOCKED for 300.0 ms"), foreground)
+        XCTAssertTrue(foreground.contains("main thread stack at "), foreground)
+    }
+
+    /// Holds the main thread on a semaphore while `body` runs on another thread: the watch's block
+    /// for the main queue waits until it ends, as it would behind any other work.
+    /// `body` starts only once the kernel says the main thread waits, so a stack sample never
+    /// lands on its way there.
+    private static func blockMainThread(_ body: @escaping @Sendable () -> Void) {
+        let done = DispatchSemaphore(value: 0)
+        let main = mach_thread_self()
+        DispatchQueue.global(qos: .userInitiated).async {
+            let deadline = Date().addingTimeInterval(5)
+            while !isWaiting(main), Date() < deadline { sched_yield() }
+            body()
+            done.signal()
+        }
+        done.wait()
+        mach_port_deallocate(mach_task_self_, main)
+    }
+
+    private nonisolated static func isWaiting(_ thread: thread_act_t) -> Bool {
+        var info = thread_basic_info()
+        var count = mach_msg_type_number_t(MemoryLayout<thread_basic_info>.size / MemoryLayout<natural_t>.size)
+        let status = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                thread_info(thread, thread_flavor_t(THREAD_BASIC_INFO), $0, &count)
+            }
+        }
+        return status == KERN_SUCCESS && info.run_state == TH_STATE_WAITING
+    }
+
+    /// Lets the main queue run the watch's waiting block, which writes the line for the hang.
+    private static func firstLine(in lines: HangLines) -> String? {
+        let deadline = Date().addingTimeInterval(5)
+        while lines.all.isEmpty, Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        }
+        return lines.all.first
     }
 
     // MARK: - Song changes
@@ -673,5 +736,33 @@ private final class InteractionFixture: NSObject, NSTableViewDataSource {
 
     nonisolated func tableView(_ tableView: NSTableView, objectValueFor tableColumn: NSTableColumn?, row: Int) -> Any? {
         "Song \(row + 1)"
+    }
+}
+
+/// The time a test's hang watch reads; only the test moves it.
+private final class HangClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var now: TimeInterval = 1_000
+
+    var read: @Sendable () -> TimeInterval { { [self] in lock.withLock { now } } }
+
+    func advance(_ seconds: TimeInterval) {
+        lock.withLock { now += seconds }
+    }
+}
+
+/// The lines a test's hang watch wrote.
+private final class HangLines: @unchecked Sendable {
+    private let lock = NSLock()
+    private var lines: [String] = []
+
+    var all: [String] { lock.withLock { lines } }
+
+    func append(_ line: String) {
+        lock.withLock { lines.append(line) }
+    }
+
+    func clear() {
+        lock.withLock { lines = [] }
     }
 }

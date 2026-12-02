@@ -7,7 +7,7 @@ import Foundation
 /// before it. A timer on a background queue sends the main queue a block every ``interval`` and
 /// notes when it runs; when one is still waiting after ``threshold``, the timer pauses the main
 /// thread for the few microseconds a stack sample takes and reads its frames, and samples again
-/// every second it stays stuck. Nothing here ever waits: the timer only looks at the clock.
+/// every second it stays stuck. The timer never waits: it only looks at the clock.
 ///
 /// While Wax isn't the active app the app's watch looks once a second instead of ten times: a
 /// background app shouldn't wake that often for nothing, and a hang there (at launch, or while
@@ -34,6 +34,7 @@ final class HangWatch: @unchecked Sendable {
     private let threshold: TimeInterval
     private let stillBlockedAfter: TimeInterval
     private let backgroundInterval: TimeInterval
+    private let clock: @Sendable () -> TimeInterval
     private let queue = DispatchQueue(label: "com.isaaclins.spotiglass.hangwatch", qos: .userInitiated)
     private var timer: DispatchSourceTimer?
     private var mainThread: thread_act_t = 0
@@ -43,6 +44,8 @@ final class HangWatch: @unchecked Sendable {
     private var sentAt: TimeInterval?
     private var hang: Hang?
     private var inBackground = false
+    /// The pace last handed to the timer.
+    private var pace = HangWatch.interval
     private var observers: [NSObjectProtocol] = []
 
     private struct Hang {
@@ -61,11 +64,13 @@ final class HangWatch: @unchecked Sendable {
         threshold: TimeInterval = HangWatch.threshold,
         stillBlockedAfter: TimeInterval = HangWatch.stillBlockedAfter,
         backgroundInterval: TimeInterval = HangWatch.backgroundInterval,
+        clock: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
         write: @escaping (String) -> Void = { SpotiglassLog.error(.performance, $0) }
     ) {
         self.threshold = threshold
         self.stillBlockedAfter = stillBlockedAfter
         self.backgroundInterval = backgroundInterval
+        self.clock = clock
         self.write = write
     }
 
@@ -100,6 +105,7 @@ final class HangWatch: @unchecked Sendable {
             inBackground = background
             // A hang being watched carries on: only the pace changes.
             let interval = background ? backgroundInterval : Self.interval
+            pace = interval
             timer.schedule(
                 deadline: .now() + interval, repeating: interval, leeway: .milliseconds(background ? 100 : 10))
         }
@@ -114,7 +120,22 @@ final class HangWatch: @unchecked Sendable {
         timer = nil
     }
 
-    private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
+    /// Takes one look right now, as the timer does. Tests drive a watch with this and a clock
+    /// of their own, so a hang of any length takes no real time (#853). Never call it on the
+    /// main thread: a look may pause the main thread to sample it.
+    // periphery:ignore
+    func look() {
+        queue.sync { tick() }
+    }
+
+    /// How often the timer looks now: the pace it was last scheduled with, ``interval`` or the
+    /// background pace while the app isn't active.
+    // periphery:ignore
+    var lookInterval: TimeInterval {
+        queue.sync { pace }
+    }
+
+    private var now: TimeInterval { clock() }
 
     private func tick() {
         let now = now
