@@ -203,7 +203,7 @@ final class ActiveLoopbackOAuthListener {
                     throw self.endedError
                 }
                 defer { self.finish(client: client) }
-                Self.boundReads(on: client, idleTimeout: self.clientIdleTimeout)
+                Self.prepare(client: client, idleTimeout: self.clientIdleTimeout)
 
                 var buffer = [UInt8](repeating: 0, count: 4096)
                 let bufferCount = buffer.count
@@ -255,7 +255,7 @@ final class ActiveLoopbackOAuthListener {
         }.value
     }
 
-    private static func boundReads(on client: Int32, idleTimeout: TimeInterval) {
+    private static func prepare(client: Int32, idleTimeout: TimeInterval) {
         let wholeSeconds = idleTimeout.rounded(.down)
         var limit = timeval(
             tv_sec: Int(wholeSeconds),
@@ -264,6 +264,10 @@ final class ActiveLoopbackOAuthListener {
         let size = socklen_t(MemoryLayout<timeval>.size)
         _ = setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &limit, size)
         _ = setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, &limit, size)
+        // A client that hangs up before the answer is written must not take Wax down with
+        // SIGPIPE: the write then just fails (#594).
+        var noSignal: Int32 = 1
+        _ = setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &noSignal, socklen_t(MemoryLayout<Int32>.size))
     }
 
     /// Why the listening socket stopped. The timeout closes it, which also wakes accept(), and
