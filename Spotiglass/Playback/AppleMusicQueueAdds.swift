@@ -10,30 +10,23 @@ import MusicKit
 struct AppleMusicQueueChanges {
     /// The ids of the entries the queue holds now.
     let entryIDs: @MainActor () -> [String]
-    /// Calls `changed` after every change MusicKit makes to the queue, until the token is dropped.
+    /// Counts the queues the player has been handed, so a wait can tell its queue was replaced.
+    let queueNumber: @MainActor () -> Int
+    /// Calls `changed` after every change MusicKit makes to the queue, and when a start replaces
+    /// the queue, until the token is dropped.
     let observe: @MainActor (_ changed: @escaping @MainActor () -> Void) -> AnyCancellable
     let clock: any PlaybackClock
 
     init(
         entryIDs: @escaping @MainActor () -> [String],
+        queueNumber: @escaping @MainActor () -> Int,
         observe: @escaping @MainActor (_ changed: @escaping @MainActor () -> Void) -> AnyCancellable,
         clock: any PlaybackClock = ContinuousClock()
     ) {
         self.entryIDs = entryIDs
+        self.queueNumber = queueNumber
         self.observe = observe
         self.clock = clock
-    }
-
-    init(player: ApplicationMusicPlayer) {
-        self.init(
-            entryIDs: { player.queue.entries.map(\.id) },
-            observe: { changed in
-                // A play hands MusicKit a new queue object; the one it holds now is the one to watch.
-                player.queue.objectWillChange.sink { _ in
-                    DispatchQueue.main.async { MainActor.assumeIsolated { changed() } }
-                }
-            }
-        )
     }
 
     /// Returns once `done` holds, checked now and after every change MusicKit makes to the queue,
@@ -60,13 +53,67 @@ struct AppleMusicQueueChanges {
     }
 }
 
+/// MusicKit's queue changes, followed onto the new queue object each start hands the player.
+@MainActor
+final class MusicKitQueueWatch {
+    private let player: ApplicationMusicPlayer
+    private var queueNumber = 0
+    private let replaced = PassthroughSubject<Void, Never>()
+
+    init(player: ApplicationMusicPlayer) {
+        self.player = player
+    }
+
+    /// Called right after the player was handed a new queue: waits on the old one would
+    /// otherwise never hear from it again.
+    func queueReplaced() {
+        queueNumber += 1
+        replaced.send()
+    }
+
+    var changes: AppleMusicQueueChanges {
+        AppleMusicQueueChanges(
+            entryIDs: { [player] in player.queue.entries.map(\.id) },
+            queueNumber: { [weak self] in self?.queueNumber ?? 0 },
+            observe: { [weak self] changed in self?.observe(changed) ?? AnyCancellable {} }
+        )
+    }
+
+    private final class Subscription {
+        var queue: AnyCancellable?
+    }
+
+    private func observe(_ changed: @escaping @MainActor () -> Void) -> AnyCancellable {
+        let subscription = Subscription()
+        let watchQueue = { [player] in
+            // MusicKit announces a change before it makes it: look on the next turn of the
+            // main queue, once it has landed.
+            subscription.queue = player.queue.objectWillChange.sink { _ in
+                DispatchQueue.main.async { MainActor.assumeIsolated { changed() } }
+            }
+        }
+        watchQueue()
+        // Sent right after the player took the new queue; looked at once the start that set
+        // it has noted it too.
+        let replacedToken = replaced.sink { _ in
+            MainActor.assumeIsolated { watchQueue() }
+            DispatchQueue.main.async { MainActor.assumeIsolated { changed() } }
+        }
+        return AnyCancellable {
+            replacedToken.cancel()
+            subscription.queue?.cancel()
+        }
+    }
+}
+
 /// Lets each add to MusicKit's queue in only once MusicKit has taken in the one before it.
 ///
 /// MusicKit takes an added entry in after `insert` returns: the entry keeps a stand-in UUID as
 /// its id until MusicKit gives it its own (measured in #389). Five adds within 3 ms stopped the
 /// playing song (#613, macOS 27), so an add waits for the add before it, whether that was
 /// Autoplay's or one made by hand (#625). Entries already waiting before an add don't hold it
-/// up, and no wait runs longer than ``limit``.
+/// up, an add whose queue a start replaced has nothing left to wait for, and no wait runs longer
+/// than ``limit``.
 @MainActor
 final class AppleMusicQueueAdds {
     static let limit: Duration = .seconds(2)
@@ -87,6 +134,7 @@ final class AppleMusicQueueAdds {
         lastAdd = Task { for await _ in taken {} }
         await previous?.value
         let waitingBefore = Set(changes.entryIDs().filter(Self.isStandIn))
+        let queue = changes.queueNumber()
         do {
             try await insert()
         } catch {
@@ -96,7 +144,10 @@ final class AppleMusicQueueAdds {
         let wait = Task { [changes] in
             let start = changes.clock.now
             let done = await changes.wait(
-                until: { !changes.entryIDs().contains { Self.isStandIn($0) && !waitingBefore.contains($0) } },
+                until: {
+                    changes.queueNumber() != queue
+                        || !changes.entryIDs().contains { Self.isStandIn($0) && !waitingBefore.contains($0) }
+                },
                 limit: Self.limit
             )
             PlaybackTrace.shared.command(

@@ -29,11 +29,14 @@ final class MusicKitApplicationPlayer: AppleMusicPlayerControlling {
         )
     })
     /// Starts queues and gives back what last played when MusicKit refuses one (#476).
-    private lazy var starts = AppleMusicQueueStarts<RestorePoint>(player: MusicKitQueueStarter(player: player))
+    /// MusicKit's queue changes, followed across the new queue each start hands the player (#625).
+    private lazy var queueWatch = MusicKitQueueWatch(player: player)
+    private lazy var starts = AppleMusicQueueStarts<RestorePoint>(
+        player: MusicKitQueueStarter(player: player, watch: queueWatch))
     /// Checks that the player took every song the last start asked for (#736).
     private var fillInTask: Task<Void, Never>?
     /// Holds each add to the queue until MusicKit has taken in the one before it (#613, #625).
-    private lazy var adds = AppleMusicQueueAdds(changes: AppleMusicQueueChanges(player: player))
+    private lazy var adds = AppleMusicQueueAdds(changes: queueWatch.changes)
 
     /// What the player keeps about a queue, given back with it after a refused start.
     private struct RestorePoint {
@@ -1385,11 +1388,11 @@ final class AppleMusicQueueStarts<Rows> {
 @MainActor
 final class MusicKitQueueStarter: AppleMusicQueueStarting {
     private let player: ApplicationMusicPlayer
-    private let changes: AppleMusicQueueChanges
+    private let watch: MusicKitQueueWatch
 
-    init(player: ApplicationMusicPlayer) {
+    init(player: ApplicationMusicPlayer, watch: MusicKitQueueWatch) {
         self.player = player
-        changes = AppleMusicQueueChanges(player: player)
+        self.watch = watch
     }
 
     var entries: [MusicPlayer.Queue.Entry] { Array(player.queue.entries) }
@@ -1417,6 +1420,7 @@ final class MusicKitQueueStarter: AppleMusicQueueStarting {
         player.queue =
             entry.map { ApplicationMusicPlayer.Queue(entries, startingAt: $0) }
             ?? ApplicationMusicPlayer.Queue(entries)
+        watch.queueReplaced()
     }
 
     func play() async throws {
@@ -1445,7 +1449,7 @@ final class MusicKitQueueStarter: AppleMusicQueueStarting {
 
     func settle(until done: @escaping @MainActor () -> Bool) async {
         let start = ContinuousClock.now
-        let settled = await changes.wait(until: done, limit: Self.settleLimit)
+        let settled = await watch.changes.wait(until: done, limit: Self.settleLimit)
         PlaybackTrace.shared.command(
             "queue settled", "after \(ContinuousClock.now - start)\(settled ? "" : " (limit reached)")")
     }

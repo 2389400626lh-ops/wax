@@ -13,6 +13,7 @@ final class AppleMusicQueueAddsTests: XCTestCase {
     @MainActor
     private final class Queue {
         var ids: [String]
+        private(set) var number = 0
         private var observers: [UUID: @MainActor () -> Void] = [:]
 
         init(_ ids: [String]) { self.ids = ids }
@@ -32,9 +33,17 @@ final class AppleMusicQueueAddsTests: XCTestCase {
             for observer in observers.values { observer() }
         }
 
+        /// A start hands the player a new queue; the old one's entries are gone with it.
+        func replace(with ids: [String]) {
+            self.ids = ids
+            number += 1
+            for observer in observers.values { observer() }
+        }
+
         func changes(clock: ManualPlaybackClock) -> AppleMusicQueueChanges {
             AppleMusicQueueChanges(
                 entryIDs: { self.ids },
+                queueNumber: { self.number },
                 observe: { changed in
                     let key = UUID()
                     self.observers[key] = changed
@@ -157,6 +166,34 @@ final class AppleMusicQueueAddsTests: XCTestCase {
         var next = false
         try await adds.add(waitingForIt: false) { next = true }
         XCTAssertTrue(next)
+    }
+
+    /// A new start replaced the queue while an add waited: its entry went with the old queue, so
+    /// it stops waiting and the add after it goes in at once instead of after the limit.
+    func testAnAddWhoseQueueWasReplacedDoesNotHoldUpTheNext() async throws {
+        let queue = Queue([current])
+        let clock = ManualPlaybackClock()
+        let adds = AppleMusicQueueAdds(changes: queue.changes(clock: clock))
+        var returned = false
+        let autoplay = Task {
+            try await adds.add(waitingForIt: true) { _ = queue.insertStandIn() }
+            returned = true
+        }
+        let armed = await clock.waitForSleepers(1)
+        XCTAssertTrue(armed)
+
+        // The new queue's own entries still carry stand-in ids: they aren't the add's to wait for.
+        let started = UUID().uuidString
+        queue.replace(with: [started])
+        for _ in 0..<1_000 where !returned { await Task.yield() }
+        XCTAssertTrue(returned, "kept waiting on the queue the start replaced")
+        // Ends the wait either way, so a failure doesn't hang the run.
+        clock.advance(by: AppleMusicQueueAdds.limit)
+        try await autoplay.value
+
+        var queueWhenNextWentIn: [String]?
+        try await adds.add(waitingForIt: false) { queueWhenNextWentIn = queue.ids }
+        XCTAssertEqual(queueWhenNextWentIn, [started])
     }
 
     /// A failed insert doesn't hold up the add after it.
