@@ -2,6 +2,17 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.128] - 2026-12-02
+
+### Improved
+
+- Each new volume value re-rendered the whole player bar and every view that watches the player, though only the volume slider shows the volume. A volume change redraws only the volume slider, so the rest of the player bar stays as it is. ([#798](https://github.com/isaaclins/wax/issues/798), [#822](https://github.com/isaaclins/wax/pull/822))
+
+### Behind the scenes
+
+- The three screenshot staging tests that check signing and staging failed whenever another process was using port 43900, such as screenshot mode in another checkout. They stopped at the port check before reaching what they test. The tests use their own free port and simulate a busy 43900, so they pass whether or not that port is in use. ([#841](https://github.com/isaaclins/wax/issues/841), [#842](https://github.com/isaaclins/wax/pull/842))
+- CI's Release latency job only timed a few player bar clicks, so long-list scrolling, clicking, shift-click, Select All and flicks in a 1,000-song playlist were not checked on every change. The Release latency job now also times those long-list interactions in a 1,000-song playlist, so a slowdown there gets caught. ([#749](https://github.com/isaaclins/wax/issues/749), [#830](https://github.com/isaaclins/wax/pull/830))
+
 ## [0.8.127] - 2026-12-02
 
 ### Fixed
