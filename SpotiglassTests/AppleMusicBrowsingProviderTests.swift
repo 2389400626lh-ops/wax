@@ -755,6 +755,38 @@ final class AppleMusicBrowsingProviderTests: XCTestCase {
         XCTAssertNil(kept["p.0"], "the oldest entries go first")
     }
 
+    /// A clock that steps back must not make the count just stored the oldest one (#565).
+    func testTrackCountCacheDropsTheOldestCountWhenTheClockStepsBack() async {
+        let clock = TrackCountTestClock()
+        let cache = AppleMusicPlaylistTrackCountCache(now: { clock.now })
+        let total = AppleMusicPlaylistTrackCountCache.maxPlaylists
+        for index in 0..<total {
+            await cache.store(["p.\(index)": index], from: cache.startLookup(["p.\(index)"]))
+        }
+        clock.now = clock.now.addingTimeInterval(-60)
+        await cache.store(["p.new": 1], from: cache.startLookup(["p.new"]))
+        var listing = Dictionary(uniqueKeysWithValues: (0..<total).map { ("p.\($0)", Date?.none) })
+        listing["p.new"] = Date?.none
+        let kept = await cache.counts(forVersions: listing)
+        XCTAssertEqual(kept["p.new"], 1, "stored last, kept")
+        XCTAssertNil(kept["p.0"], "stored first, dropped")
+    }
+
+    /// A clock that steps back must not make the artist just stored the oldest one (#565).
+    func testArtistAlbumsCacheDropsTheArtistStoredFirstWhenTheClockStepsBack() async {
+        let clock = TrackCountTestClock()
+        let cache = AppleMusicArtistAlbumsCache(now: { clock.now })
+        for index in 0..<AppleMusicArtistAlbumsCache.maxArtists {
+            await cache.store([], forArtistID: "a.\(index)")
+        }
+        clock.now = clock.now.addingTimeInterval(-60)
+        await cache.store([], forArtistID: "a.new")
+        let new = await cache.list(forArtistID: "a.new", startsPaging: false) { false }
+        let first = await cache.list(forArtistID: "a.0", startsPaging: false) { false }
+        XCTAssertNotNil(new, "stored last, kept")
+        XCTAssertNil(first, "stored first, dropped")
+    }
+
     /// A lookup that was already reading the library when the playlist was edited, or when a
     /// newer listing saw it change, read the count from before: it must not be kept.
     func testACountReadBeforeAnEditOrANewerVersionIsNotKept() async {
