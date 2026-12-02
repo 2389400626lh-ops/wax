@@ -33,9 +33,13 @@ struct MusicLibraryEdits: OptionSet {
     static let confirmLibraryRemoval = MusicLibraryEdits(rawValue: 1 << 3)
     /// Dragging rows to a new spot in a playlist the user may edit (#543).
     static let reorderPlaylistTracks = MusicLibraryEdits(rawValue: 1 << 4)
+    /// An album page marks the songs in the library (#658), and Save or Remove moves the mark
+    /// on the open page at once (#668). Spotify's album pages show no mark.
+    static let markSavedSongs = MusicLibraryEdits(rawValue: 1 << 5)
 
     static let all: MusicLibraryEdits = [
         .removeFromPlaylist, .deletePlaylist, .saveAlbums, .confirmLibraryRemoval, .reorderPlaylistTracks,
+        .markSavedSongs,
     ]
 }
 

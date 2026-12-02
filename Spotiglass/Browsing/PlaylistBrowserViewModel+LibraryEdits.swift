@@ -418,6 +418,7 @@ extension PlaylistBrowserViewModel {
             return
         }
         savedAlbumStates[albumID] = !isSaved
+        let marks = markOpenAlbumRows(nil, inLibrary: !isSaved, albumID: albumID)
         do {
             if isSaved {
                 try await api.removeSavedAlbums(ids: [albumID])
@@ -438,6 +439,7 @@ extension PlaylistBrowserViewModel {
                     )))
         } catch {
             savedAlbumStates[albumID] = isSaved
+            undoOpenAlbumMarks(marks)
             trackMutationToast = Self.failureToast(error, operation: .saveAlbum)
         }
     }

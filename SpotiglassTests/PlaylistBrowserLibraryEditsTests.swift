@@ -179,6 +179,140 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         XCTAssertEqual(viewModel.trackMutationToast?.text, SpotiglassL10n.string("appleMusic.edit.error.notInMusicYet"))
     }
 
+    // MARK: - An album page's library marks (#668)
+
+    /// Opens album 1440 with three songs; `saved` come with the "In your library" mark.
+    private func openAlbum(
+        _ api: LibraryEditsMockAPI, saved: Set<String>, uriPrefix: String = "applemusic:song:"
+    ) async -> PlaylistBrowserViewModel {
+        api.albumTracksByID["1440"] = ["101", "102", "103"].map { id in
+            var track = AppleMusicLibraryEditorTests.track(id: id, name: "Song \(id)")
+            track = MusicTrack(
+                id: track.id, name: track.name, artists: track.artists, albumArtworkURL: nil,
+                durationMilliseconds: track.durationMilliseconds, isExplicit: false, isPlayable: true,
+                linkedFromID: nil, uri: uriPrefix + id)
+            track.isInLibrary = saved.contains(id)
+            return track
+        }
+        let viewModel = await makeViewModel(api)
+        await viewModel.selectAlbum(
+            id: "1440", displayTitle: "Computer World", displaySubtitle: "Kraftwerk", artworkURL: nil)
+        return viewModel
+    }
+
+    private func markedSongs(_ viewModel: PlaylistBrowserViewModel) -> [String] {
+        PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).filter(\.isInLibrary).map(\.title)
+    }
+
+    private func albumRow(_ viewModel: PlaylistBrowserViewModel, _ title: String) throws -> TrackRowViewModel {
+        try XCTUnwrap(PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).first { $0.title == title })
+    }
+
+    /// Right-click a song on the open album page, Save to Library, then Remove: the check
+    /// follows each at once, where it stayed as loaded until the album opened again.
+    func testSavingAndRemovingASongOnAnAlbumPageMovesItsCheckAtOnce() async throws {
+        let api = LibraryEditsMockAPI(edits: .all)
+        let viewModel = await openAlbum(api, saved: ["101"])
+        XCTAssertEqual(markedSongs(viewModel), ["Song 101"])
+
+        await viewModel.favoriteRows([try albumRow(viewModel, "Song 102")])
+
+        XCTAssertEqual(api.calls.last, "saveTracks(102)")
+        XCTAssertEqual(markedSongs(viewModel), ["Song 101", "Song 102"])
+
+        await viewModel.unfavoriteRows([try albumRow(viewModel, "Song 101")], confirmed: true)
+
+        XCTAssertEqual(api.calls.last, "removeSavedTracks(101)")
+        XCTAssertEqual(markedSongs(viewModel), ["Song 102"])
+    }
+
+    func testAFailedSaveLeavesTheAlbumPagesChecksAsTheyWere() async throws {
+        let api = LibraryEditsMockAPI(edits: .all)
+        let viewModel = await openAlbum(api, saved: ["101"])
+        api.error = URLError(.notConnectedToInternet)
+
+        await viewModel.favoriteRows([try albumRow(viewModel, "Song 102")])
+
+        XCTAssertEqual(markedSongs(viewModel), ["Song 101"])
+    }
+
+    /// The check moves when Save to Library is picked, not once Apple Music has answered.
+    func testTheCheckMovesBeforeTheSaveIsAnswered() async throws {
+        let api = LibraryEditsMockAPI(edits: .all)
+        let viewModel = await openAlbum(api, saved: [])
+        let gate = LibraryEditsGate()
+        api.saveGate = gate
+
+        let row = try albumRow(viewModel, "Song 102")
+        let saving = Task { await viewModel.favoriteRows([row]) }
+        await waitUntil("the row's check", changes: viewModel.$detailState) {
+            self.markedSongs(viewModel) == ["Song 102"]
+        }
+        XCTAssertEqual(api.calls, [], "the save is still waiting for its answer")
+        gate.open()
+        await saving.value
+
+        XCTAssertEqual(markedSongs(viewModel), ["Song 102"])
+    }
+
+    /// A save of two songs that stops after the first: only that one keeps its check.
+    func testASaveThatPartlyWentThroughChecksOnlyTheSongsItSaved() async throws {
+        let api = LibraryEditsMockAPI(edits: .all)
+        let viewModel = await openAlbum(api, saved: [])
+        api.error = MusicLibraryPartialEditError(
+            step: "save to library", completed: 1, total: 2, underlying: URLError(.notConnectedToInternet))
+
+        await viewModel.favoriteRows([try albumRow(viewModel, "Song 102"), try albumRow(viewModel, "Song 103")])
+
+        XCTAssertEqual(markedSongs(viewModel), ["Song 102"])
+    }
+
+    func testAFailedAlbumRemovalPutsTheChecksBack() async {
+        let api = LibraryEditsMockAPI(edits: .all)
+        api.albumSaved = true
+        let viewModel = await openAlbum(api, saved: ["101", "102", "103"])
+        await viewModel.loadSavedAlbumState(for: "1440")
+        api.error = URLError(.notConnectedToInternet)
+
+        await viewModel.toggleAlbumInLibrary(albumID: "1440", albumName: "Computer World", confirmed: true)
+
+        XCTAssertEqual(markedSongs(viewModel), ["Song 101", "Song 102", "Song 103"])
+    }
+
+    /// Add Album to Library and Remove Album from Library on the open album mark or clear every song.
+    func testSavingOrRemovingTheOpenAlbumMarksOrClearsEverySong() async {
+        let api = LibraryEditsMockAPI(edits: .all)
+        let viewModel = await openAlbum(api, saved: ["101"])
+        await viewModel.loadSavedAlbumState(for: "1440")
+
+        await viewModel.toggleAlbumInLibrary(albumID: "1440", albumName: "Computer World")
+        XCTAssertEqual(markedSongs(viewModel), ["Song 101", "Song 102", "Song 103"])
+
+        await viewModel.toggleAlbumInLibrary(albumID: "1440", albumName: "Computer World", confirmed: true)
+        XCTAssertEqual(markedSongs(viewModel), [])
+    }
+
+    func testSavingAnotherAlbumLeavesTheOpenAlbumsChecksAlone() async {
+        let api = LibraryEditsMockAPI(edits: .all)
+        let viewModel = await openAlbum(api, saved: ["101"])
+        await viewModel.loadSavedAlbumState(for: "other")
+
+        await viewModel.toggleAlbumInLibrary(albumID: "other", albumName: "Radio-Activity")
+
+        XCTAssertEqual(markedSongs(viewModel), ["Song 101"])
+    }
+
+    /// Spotify's album pages never show the check, not even after Save to Library.
+    func testSpotifyAlbumPagesNeverShowTheCheck() async throws {
+        let api = LibraryEditsMockAPI(edits: [.reorderPlaylistTracks])
+        let viewModel = await openAlbum(api, saved: [], uriPrefix: "spotify:track:")
+
+        await viewModel.favoriteRows([try albumRow(viewModel, "Song 102")])
+
+        XCTAssertEqual(api.calls.last, "saveTracks(102)")
+        XCTAssertEqual(markedSongs(viewModel), [])
+    }
+
     // MARK: - Albums
 
     func testAlbumToggleShowsTheNewStateAtOnceAndGoesBackOnFailure() async {
@@ -684,7 +818,11 @@ final class LibraryEditsMockAPI: MusicBrowsingProvider {
         ids.map { _ in albumSaved }
     }
 
+    /// Holds Save to Library until `open()`.
+    var saveGate: LibraryEditsGate?
+
     func saveTracks(ids: [String]) async throws {
+        await saveGate?.wait()
         if let error { throw error }
         calls.append("saveTracks(\(ids.joined(separator: ",")))")
     }
@@ -774,7 +912,11 @@ final class LibraryEditsMockAPI: MusicBrowsingProvider {
     func search(query: String, limit: Int) async throws -> MusicSearchResults {
         MusicSearchResults(tracks: [], artists: [], albums: [], playlists: [])
     }
-    func albumTracks(albumID: String, market: String?, limit: Int) async throws -> [MusicTrack] { [] }
+    /// An album page's songs, by album ID, as the provider lists them.
+    var albumTracksByID: [String: [MusicTrack]] = [:]
+    func albumTracks(albumID: String, market: String?, limit: Int) async throws -> [MusicTrack] {
+        albumTracksByID[albumID] ?? []
+    }
 }
 
 /// Holds a call until `open()`.
