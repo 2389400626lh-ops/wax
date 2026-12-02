@@ -601,8 +601,8 @@ final class LongListScrollCostTests: XCTestCase {
     /// An artist page put its whole "In your library" section into the list's footer, one block
     /// the list laid out and drew as a whole: every saved song's row was built when the page
     /// opened, and again with each selection and each start or pause of playback (#887). As rows of
-    /// the list only the ones on screen are built. 300 saved songs open, scroll, show more of them,
-    /// select and play within 50 ms.
+    /// the list only the ones on screen are built. 250 saved songs open, scroll and show 50 more,
+    /// and the 300 scroll, select, play and open again, each within 50 ms.
     func testAnArtistPageWith300SavedSongsBuildsOnlyTheSongsOnScreen() async throws {
         let covers = try makeCovers()
         let savedCount = 300
@@ -666,18 +666,22 @@ final class LongListScrollCostTests: XCTestCase {
             scrollView.reflectScrolledClipView(clip)
         }
 
-        // Scrolling through all of them, a frame at a time.
-        var frames: [TimeInterval] = []
-        var mostRowsInAFrame = 0
-        while true {
-            let before = scrollView.contentView.bounds.origin.y
-            ViewBodyTally.counts = [:]
-            frames.append(timeToShow(window) { scroll(to: before + 120) })
-            mostRowsInAFrame = max(mostRowsInAFrame, savedRowBodies())
-            if scrollView.contentView.bounds.origin.y <= before { break }
+        // Scrolling through all of them, a frame at a time, from the top.
+        func scrollThrough(_ name: String) {
+            scroll(to: 0)
+            var frames: [TimeInterval] = []
+            var mostRowsInAFrame = 0
+            while true {
+                let before = scrollView.contentView.bounds.origin.y
+                ViewBodyTally.counts = [:]
+                frames.append(timeToShow(window) { scroll(to: before + 120) })
+                mostRowsInAFrame = max(mostRowsInAFrame, savedRowBodies())
+                if scrollView.contentView.bounds.origin.y <= before { break }
+            }
+            XCTAssertLessThan(mostRowsInAFrame, 50, "a frame of the \(name) built \(mostRowsInAFrame) saved songs")
+            times.append((name, frames.max() ?? 0))
         }
-        XCTAssertLessThan(mostRowsInAFrame, 50, "a frame of the scroll built \(mostRowsInAFrame) saved songs")
-        times.append(("worst scroll frame", frames.max() ?? 0))
+        scrollThrough("worst scroll frame")
 
         // Showing 50 more, as Show more does: only the new rows on screen are built.
         measure("show more") { page.detail = detail(saved: savedCount) }
@@ -685,10 +689,12 @@ final class LongListScrollCostTests: XCTestCase {
         XCTAssertTrue(
             AppKitTestSupport.pumpRunLoop(until: { (table?.numberOfRows ?? 0) > savedCount }),
             "the 50 more saved songs didn't come in as rows")
+        // And through all 300 of them.
+        scrollThrough("worst scroll frame of 300")
 
         // Selecting a saved song and starting it: its row shows both, the others aren't built again.
-        // One on screen: the last ones before Show more.
-        let shown = savedSongID(savedCount - 53)
+        // One on screen: the scroll ended at the last of them.
+        let shown = savedSongID(savedCount - 3)
         measure("select") { browser.selectedDetailTrackIDs = [shown] }
         XCTAssertNotNil(
             ViewBodyTally.counts?["TrackRowSelectionLook:\(shown):selected"],
@@ -700,6 +706,15 @@ final class LongListScrollCostTests: XCTestCase {
         XCTAssertNotNil(
             ViewBodyTally.counts?["TrackListRowMark:\(shown):playing"], "the saved song didn't show it is playing")
         measure("pause") { playbackHost.playbackViewModel.setConnectionState(.paused(nowPlaying)) }
+
+        // Opening the page again with all 300 shown, as after Show more and coming back to it.
+        page.detail = nil
+        await AppKitTestSupport.settle()
+        measure("open with 300") { page.detail = detail(saved: savedCount) }
+        XCTAssertTrue(
+            AppKitTestSupport.pumpRunLoop(until: {
+                (AppKitTestSupport.tables(in: window.contentView).first?.numberOfRows ?? 0) > savedCount
+            }), "the page didn't open again with its 300 saved songs as rows")
 
         let report = times.map { String(format: "%@ %.1f ms", $0.0, $0.1 * 1000) }.joined(separator: ", ")
         XCTContext.runActivity(named: "ArtistLibrarySection \(report)") { _ in }

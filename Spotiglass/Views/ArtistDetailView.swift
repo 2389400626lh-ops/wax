@@ -350,9 +350,9 @@ struct ArtistDetailContent: View {
         )
     }
 
-    /// A song of the "In your library" section. A row of the list but not of the track table, so
-    /// it keeps its own double-click and menu (#658, #689). It shows whether it is selected from
-    /// the list's selection (#887).
+    /// A song of the "In your library" section. A row of the list, selected like the top songs,
+    /// but not one of the table's songs, so it keeps its own double-click and menu (#658, #689).
+    /// It shows whether it is selected from the list's selection (#887).
     private func libraryTrackRow(
         for track: TrackRowViewModel,
         mark: TrackRowPlaybackMark

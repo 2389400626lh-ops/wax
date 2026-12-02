@@ -56,8 +56,9 @@ struct TrackListView<Row: View>: View {
     /// 2,000-song playlist that was 2,000 rows per click and a first scroll frame of over 200 ms
     /// (#655).
     var rowContentKey: AnyHashable? = nil
-    /// Songs listed under the footer, each a row of the list (#887). They aren't the table's
-    /// songs: the table doesn't select them and their rows keep their own double-click and menu.
+    /// Songs listed under the footer, each a row of the list (#887). The list selects them like its
+    /// own songs (a click, the arrow keys), but they aren't in `tracks`: their rows keep their own
+    /// double-click and menu.
     var trailingSection: TrackListTrailingSection<Row>? = nil
 
     init(
@@ -571,9 +572,10 @@ struct TrackListTrailingSection<Row: View> {
     var footer: AnyView? = nil
 }
 
-/// The songs of a ``TrackListTrailingSection``, a row of the list each. Not tagged: the table's
-/// selection is its own songs'. A row shows whether it is selected as the table's rows do, from
-/// the list's selection, so a click doesn't build it again.
+/// The songs of a ``TrackListTrailingSection``, a row of the list each. The `ForEach` over the
+/// songs tags each row with its song's id, so the list's selection takes them. A row shows whether
+/// it is selected as the table's rows do, from the list's selection, so a click doesn't build it
+/// again.
 private struct TrackListTrailingRows<Row: View>: View, Equatable {
     let section: TrackListTrailingSection<Row>
     let tracksGeneration: Int
