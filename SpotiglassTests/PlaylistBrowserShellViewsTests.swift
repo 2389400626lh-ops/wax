@@ -169,6 +169,25 @@ final class PlaylistBrowserShellViewsTests: XCTestCase {
         XCTAssertEqual(try failed.inspect().findAll(ErrorBanner.self).count, 2)
     }
 
+    /// #623: when the sign-in came back, "paused" ended at once, but the pins lookup and Home's
+    /// reload ran after it, so for those round trips the triangles with Retry and the pins failure
+    /// line flashed back. The calm look holds until that reload has run, and only then lets a real
+    /// failure show.
+    func testTheCalmLookHoldsUntilTheReloadAfterTheSignInIsBackHasRun() {
+        var hold = SignInWaitHold()
+        XCTAssertFalse(hold.showsWait(signInPaused: false), "never paused: real failures show")
+
+        hold.signInPaused(true)
+        XCTAssertTrue(hold.showsWait(signInPaused: true))
+
+        // The order the app sees: the pause ends, then the reload starts and takes its time.
+        hold.signInPaused(false)
+        XCTAssertTrue(hold.showsWait(signInPaused: false), "the pause is over but nothing has reloaded yet")
+
+        hold.reloadFinished()
+        XCTAssertFalse(hold.showsWait(signInPaused: false), "after the reload a failure is a real one")
+    }
+
     func testDetailWithQueueSplitHostsMainColumn() throws {
         let browserVM = PlaylistBrowserViewModel(
             api: MockBrowsingAPI(playlistResults: [], trackResults: [:]),

@@ -80,6 +80,7 @@ struct PlaylistBrowserView: View {
     /// Height of the player bar floating over the columns' bottom edge, for the lyrics to keep
     /// their lines clear of it (#474).
     @State private var playerBarHeight: CGFloat = 0
+    @State private var signInWaitHold = SignInWaitHold()
     /// Only written to, so not observed (#422).
     let commandPaletteManager: CommandPaletteManager
     /// Catalog search and profile lookups for the command palette, Search view
@@ -193,7 +194,7 @@ struct PlaylistBrowserView: View {
                 viewModel: viewModel,
                 playbackViewModel: playbackViewModel,
                 libraryRowOrder: libraryRowOrder,
-                signInPaused: signInPaused,
+                signInPaused: signInWaitHold.showsWait(signInPaused: signInPaused),
                 retryPinnedBinding: {
                     Task { await bindPinnedStoreToCurrentUser() }
                 },
@@ -234,7 +235,7 @@ struct PlaylistBrowserView: View {
                     playbackViewModel: playbackViewModel,
                     queueViewModel: queueViewModel,
                     hasPlaybackDevice: hasPlaybackDevice,
-                    signInPaused: signInPaused,
+                    signInPaused: signInWaitHold.showsWait(signInPaused: signInPaused),
                     onRequestCreatePlaylist: requestCreatePlaylist,
                     onRequestLibraryContinuation: requestLibraryContinuation
                 )
@@ -385,10 +386,14 @@ struct PlaylistBrowserView: View {
             .task {
                 await bindPinnedStoreToCurrentUser()
             }
+            .onChange(of: signInPaused, initial: true) { _, paused in
+                signInWaitHold.signInPaused(paused)
+            }
             .onChange(of: signInResumptions) { _, _ in
                 // While the sign-in was paused, the pins couldn't find the account, and the playlist
                 // list and Home could only show the cache or an error (#593).
                 Task {
+                    defer { signInWaitHold.reloadFinished() }
                     if pinnedStore.didFailToBind {
                         await bindPinnedStoreToCurrentUser()
                     }
@@ -764,5 +769,24 @@ final class UnobservedStateObject<Object: AnyObject>: ObservableObject {
 
     init(_ object: Object) {
         self.object = object
+    }
+}
+
+/// Whether the pins and Home show a paused sign-in calmly. It holds from the pause until the reload
+/// after the sign-in is back has run: the pause ends first, and the failures from it flashed back
+/// with Retry while the account lookup and Home's reload were still on their way (#623).
+struct SignInWaitHold: Equatable {
+    private(set) var reloadPending = false
+
+    mutating func signInPaused(_ paused: Bool) {
+        if paused { reloadPending = true }
+    }
+
+    mutating func reloadFinished() {
+        reloadPending = false
+    }
+
+    func showsWait(signInPaused: Bool) -> Bool {
+        signInPaused || reloadPending
     }
 }
