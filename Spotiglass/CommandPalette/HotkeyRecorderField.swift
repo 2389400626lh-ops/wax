@@ -92,6 +92,7 @@ struct HotkeyRecorderField: NSViewRepresentable {
             }
             mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) {
                 [weak view] event in
+                MainActor.assumeIsolated { RecorderKeyContainerView.finishPendingRecording() }
                 guard let view, view.isRecording else { return event }
                 guard event.window === view.window else { return event }
                 let p = view.convert(event.locationInWindow, from: nil)
@@ -114,6 +115,9 @@ struct HotkeyRecorderField: NSViewRepresentable {
             // while this field is armed, so a live menu chord such as Cmd-R or
             // Cmd-K cannot be swallowed by NSMenu first.
             keyDownMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self, weak view] event in
+                // A key queued behind a new chord: the chord is saved and the menu items' shortcuts
+                // are back before AppKit looks at this key (#815).
+                MainActor.assumeIsolated { RecorderKeyContainerView.finishPendingRecording() }
                 guard let self, let view else { return event }
                 let handled = MainActor.assumeIsolated {
                     guard let window = view.window,
@@ -253,6 +257,7 @@ struct HotkeyRecorderField: NSViewRepresentable {
 
         /// Shared by Delete while recording and the clear control on the field.
         func clearBinding() {
+            RecorderKeyContainerView.finishPendingRecording()
             do {
                 try parent.keymapStore.clearBinding(commandID: parent.commandID)
                 parent.onApplied()
@@ -348,13 +353,15 @@ final class RecorderKeyContainerView: NSView, FocusedKeyEventOwner {
     /// run right after that frame (#815).
     func showRecorded(_ shortcut: CommandShortcut, then save: @escaping @MainActor () -> Void) {
         guard isRecording else { return }
+        Self.finishPendingRecording()
         savingShortcut = shortcut
         isRecording = false
+        // The page clears a reason shown under the row once it hears recording ended; until then
+        // the new keys mustn't draw in the problem colour.
+        showsProblem = false
         syncFromStore()
-        MainRunLoop.afterThisFrameIsCommitted { [weak self] in
-            // Space or Return queued behind the chord can arm the field again before this runs:
-            // then that new recording keeps its monitors and focus.
-            if let self, !isRecording {
+        Self.pendingFinish = { [weak self] in
+            if let self {
                 coordinator?.recordingEnded()
                 if window?.firstResponder === self {
                     window?.makeFirstResponder(nil)
@@ -362,6 +369,20 @@ final class RecorderKeyContainerView: NSView, FocusedKeyEventOwner {
             }
             save()
         }
+        MainRunLoop.afterThisFrameIsCommitted { Self.finishPendingRecording() }
+    }
+
+    /// The end of a recording whose chord is on screen but not saved yet (``showRecorded(_:then:)``).
+    /// One at a time: the field that had it gave up focus.
+    private static var pendingFinish: (@MainActor () -> Void)?
+
+    /// Runs the pending end of a recording now. Any key or click on a shortcut field that arrives
+    /// before the frame was committed calls this first, so it finds the chord saved, the menu
+    /// items' shortcuts back and the field done, as if the save had run in the key press (#815).
+    static func finishPendingRecording() {
+        guard let finish = pendingFinish else { return }
+        pendingFinish = nil
+        finish()
     }
 
     func savingEnded() {
@@ -571,6 +592,7 @@ final class RecorderKeyContainerView: NSView, FocusedKeyEventOwner {
     }
 
     override func mouseDown(with event: NSEvent) {
+        RecorderKeyContainerView.finishPendingRecording()
         _ = window?.makeFirstResponder(self)
         beginRecordingFromUser()
     }
@@ -609,7 +631,16 @@ final class RecorderKeyContainerView: NSView, FocusedKeyEventOwner {
         syncFromStore()
     }
 
+    /// Finishes a pending recording before a key reaches this field. True when that took focus
+    /// from it, so the key isn't the field's any more.
+    private func pendingFinishCameFirst() -> Bool {
+        guard Self.pendingFinish != nil else { return false }
+        Self.finishPendingRecording()
+        return window?.firstResponder !== self
+    }
+
     private func beginRecordingFromUser() {
+        Self.finishPendingRecording()
         guard !isRecording else { return }
         isRecording = true
         liveModifiers = []
@@ -675,6 +706,7 @@ final class RecorderKeyContainerView: NSView, FocusedKeyEventOwner {
     }
 
     override func keyDown(with event: NSEvent) {
+        if pendingFinishCameFirst() { return }
         if isRecording {
             coordinator?.handleKeyDown(event, in: self)
             return

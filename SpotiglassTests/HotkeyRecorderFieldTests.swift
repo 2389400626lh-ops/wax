@@ -222,29 +222,71 @@ final class ZHotkeyRecorderFieldTests: XCTestCase {
         XCTAssertNil(keymap.lastError)
     }
 
-    /// Space pressed right behind the chord, before the run loop turned, arms the field again. The
-    /// end of the first recording, which runs after that frame, must not end the new one.
-    func testSpaceRightBehindAChordKeepsTheNewRecording() throws {
+    /// Keys queued right behind a new chord are handled before the run loop turns, so before the
+    /// chord's deferred save. Space would arm the field again and Delete would clear it, and the
+    /// late save then put the chord back over them. They now find the chord saved and the field
+    /// done, as when the save ran in the key press: the field gave up focus, so they aren't its.
+    func testKeysRightBehindAChordFindItSavedAndTheFieldDone() throws {
         var recording: [Bool] = []
+        var applied = 0
         let (_, keymap, view, _, attached) = try makeHarness(
             onRecordingChange: { recording.append($0) },
+            onApplied: { applied += 1 },
             attachWindow: true
         )
         let window = try XCTUnwrap(attached)
         XCTAssertTrue(window.makeFirstResponder(view))
+        let commandID = CommandPaletteCommandID.openSettings
         let new = try CommandShortcut(keystroke: "ctrl-alt-shift-j")
 
         view.testing_beginKeyCapture()
         view.keyDown(with: keyEvent(virtualKey: 38, modifierFlags: [.control, .option, .shift]))
         view.keyDown(with: keyEvent(virtualKey: 49))
-        XCTAssertTrue(view.isRecording)
+        view.keyDown(with: keyEvent(virtualKey: 51))
+
+        XCTAssertEqual(keymap.primaryShortcut(for: commandID), new, "saved, and Delete didn't clear it")
+        XCTAssertEqual(applied, 1)
+        XCTAssertFalse(view.isRecording, "Space didn't arm the field again")
+        XCTAssertFalse(window.firstResponder === view)
+        XCTAssertEqual(recording, [true, false])
 
         waitForTheSave(of: view)
 
-        XCTAssertEqual(keymap.primaryShortcut(for: CommandPaletteCommandID.openSettings), new)
-        XCTAssertTrue(view.isRecording, "the new recording goes on")
-        XCTAssertTrue(window.firstResponder === view)
-        XCTAssertEqual(recording, [true, true], "the page isn't told the new recording ended")
+        XCTAssertEqual(keymap.primaryShortcut(for: commandID), new, "the late frame changes nothing")
+        XCTAssertEqual(applied, 1)
+        XCTAssertEqual(recording, [true, false])
+    }
+
+    /// Another shortcut field armed before the first one's chord was saved: the first one finishes
+    /// first, and its end doesn't end the new recording.
+    func testArmingAnotherFieldRightBehindAChordKeepsTheNewRecording() throws {
+        var firstRecording: [Bool] = []
+        var secondRecording: [Bool] = []
+        let (_, firstKeymap, first, _, _) = try makeHarness(
+            onRecordingChange: { firstRecording.append($0) }
+        )
+        let (_, _, second, _, _) = try makeHarness(
+            commandID: CommandPaletteCommandID.openPalette,
+            onRecordingChange: { secondRecording.append($0) }
+        )
+        let new = try CommandShortcut(keystroke: "ctrl-alt-shift-j")
+
+        first.testing_beginKeyCapture()
+        first.keyDown(with: keyEvent(virtualKey: 38, modifierFlags: [.control, .option, .shift]))
+        second.testing_beginKeyCapture()
+
+        XCTAssertEqual(firstKeymap.primaryShortcut(for: CommandPaletteCommandID.openSettings), new)
+        XCTAssertEqual(firstRecording, [true, false])
+        XCTAssertNil(first.savingShortcut)
+
+        let deadline = Date().addingTimeInterval(0.2)
+        while Date() < deadline {
+            RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.01))
+        }
+
+        XCTAssertTrue(second.isRecording)
+        XCTAssertEqual(secondRecording, [true], "the second field is still recording")
+        XCTAssertEqual(firstRecording, [true, false])
     }
 
     /// A chord the field showed but that couldn't be saved (here the settings folder became a
