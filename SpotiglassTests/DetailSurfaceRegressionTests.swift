@@ -330,6 +330,101 @@ final class DetailSurfaceRegressionTests: XCTestCase {
         }
     }
 
+    /// VoiceOver opens a song's menu with VO-Shift-M, which is the row's show-menu action. A song
+    /// row in a playlist, on an artist page and in Home's top tracks offers it, the way its
+    /// right-click menu is there for the mouse (#729).
+    func testSongRowsInEveryTrackListOfferVoiceOversShowMenuAction() throws {
+        let fixture = PlaylistBrowsingTestFixtures.fallbackTrack(
+            id: "menu-track", name: "Menu Reach Song", artistId: "artist-1")
+        let artist = MusicArtistDetail(
+            id: "artist-1", name: "Artist", imageURL: nil, followersTotal: nil, genres: [],
+            uri: "spotify:artist:artist-1")
+        let homeBrowser = browserViewModel()
+        homeBrowser.homeTopTracks = .loaded(TrackRowViewModel.numberedTopTracks([fixture]))
+        let playback = PlaybackSessionViewModel(
+            provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI(), webCommander: MockWebPlaybackCommander()))
+        let surfaces: [(String, AnyView)] = [
+            (
+                "playlist",
+                AnyView(
+                    playlistView(
+                        detail: PlaylistDetailViewModel(
+                            playlist: PlaylistRowViewModel(
+                                PlaylistBrowsingTestFixtures.playlist(id: "playlist-1", name: "Playlist")),
+                            tracks: TrackRowViewModel.numberedTopTracks([fixture])
+                        )))
+            ),
+            (
+                "artist",
+                AnyView(artistView(detail: ArtistDetailViewModel(artist: artist, tracks: [fixture], albums: [])))
+            ),
+            (
+                "Home",
+                AnyView(
+                    HomeView(
+                        viewModel: homeBrowser, playbackViewModel: playback,
+                        queueViewModel: QueueViewModel(provider: playback.provider, playbackSession: playback),
+                        hasPlaybackDevice: true))
+            ),
+        ]
+        let application = AXUIElementCreateApplication(ProcessInfo.processInfo.processIdentifier)
+        guard AppKitTestSupport.axAttribute(application, kAXWindowsAttribute) != nil else {
+            throw XCTSkip("The test host has no accessibility tree in this environment.")
+        }
+
+        for (surface, view) in surfaces {
+            let controller = ViewTestHost.host(
+                view.environmentObject(pinnedStore()), size: CGSize(width: 900, height: 700))
+            let window = try XCTUnwrap(controller.view.window)
+            defer { AppKitTestSupport.closeWindowSafely(window) }
+            window.title = "AXTestSongMenu-\(surface)"
+            window.makeKeyAndOrderFront(nil)
+            var row: AXUIElement?
+            XCTAssertTrue(
+                AppKitTestSupport.pumpRunLoop(until: {
+                    row = Self.songRowElement(titled: "Menu Reach Song", inWindowTitled: window.title)
+                    return row != nil
+                }),
+                "the \(surface) song row never reached the accessibility tree"
+            )
+            guard let row else { continue }
+            var names: CFArray?
+            XCTAssertEqual(AXUIElementCopyActionNames(row, &names), .success, surface)
+            let actions = (names as? [String]) ?? []
+            XCTAssertTrue(
+                actions.contains(kAXShowMenuAction),
+                "the \(surface) song row offers \(actions), without VoiceOver's show-menu action"
+            )
+        }
+    }
+
+    /// The song's own element: the first one, top down, that can be pressed and whose description
+    /// names the song. That is the row VoiceOver reads, since the row combines its children into
+    /// one element; a plain label with the same text can't be pressed, so it is never taken instead.
+    private static func songRowElement(titled title: String, inWindowTitled windowTitle: String) -> AXUIElement? {
+        let application = AXUIElementCreateApplication(ProcessInfo.processInfo.processIdentifier)
+        guard
+            let windows = AppKitTestSupport.axAttribute(application, kAXWindowsAttribute) as? [AXUIElement],
+            let window = windows.first(where: {
+                AppKitTestSupport.axAttribute($0, kAXTitleAttribute) as? String == windowTitle
+            })
+        else { return nil }
+        func find(_ element: AXUIElement) -> AXUIElement? {
+            let description = AppKitTestSupport.axAttribute(element, kAXDescriptionAttribute) as? String ?? ""
+            var names: CFArray?
+            if description.contains(title), AXUIElementCopyActionNames(element, &names) == .success,
+                ((names as? [String]) ?? []).contains(kAXPressAction)
+            {
+                return element
+            }
+            for child in AppKitTestSupport.axAttribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? [] {
+                if let found = find(child) { return found }
+            }
+            return nil
+        }
+        return find(window)
+    }
+
     private static func firstTableView(in view: NSView) -> NSTableView? {
         if let table = view as? NSTableView { return table }
         for subview in view.subviews {

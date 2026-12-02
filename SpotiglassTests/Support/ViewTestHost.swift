@@ -348,7 +348,7 @@ extension AppKitTestSupport {
         return lines
     }
 
-    private static func axAttribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+    static func axAttribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success else { return nil }
         return value
