@@ -3612,6 +3612,25 @@ final class AppleMusicCrossingPlaylistEditsTests: XCTestCase {
         try await expectShown(["B", "A"])
     }
 
+    /// The same when this Mac's library already left A out by the time I add it back: a read
+    /// that started before the unlike and ends after the add still shows A once, at the end.
+    func testASongUnlikedThenAddedBackAfterTheLibraryLeftItOutShowsOnceAtTheEnd() async throws {
+        try library("A", "B")
+        try await expectShown(["A", "B"])
+        try await provider.removeSavedTracks(ids: [songA])
+        try library("B")
+        try await expectShown(["B"], "the library has the unlike")
+
+        try await add(songA)
+
+        try library("A", "B")
+        try await expectShown(["B", "A"], "a read from before both edits")
+        try library("B")
+        try await expectShown(["B", "A"], "a read with the unlike but not the add")
+        try library("B", "A")
+        try await expectShown(["B", "A"], "the library has caught up")
+    }
+
     /// The same with A in the playlist twice: Music takes both copies out, and A shows once.
     func testASongListedTwiceUnlikedThenAddedBackShowsOnceAtTheEnd() async throws {
         try library("A", "B", "A")
