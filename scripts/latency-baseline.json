@@ -53,6 +53,10 @@
       "issue": 879,
       "measuredMs": 44
     },
+    "playback.next": {
+      "issue": 704,
+      "measuredMs": 51
+    },
     "playback.previous": {
       "issue": 704,
       "measuredMs": 53
@@ -84,6 +88,10 @@
     "settings.open": {
       "issue": 676,
       "measuredMs": 61
+    },
+    "sidebar.toggle": {
+      "issue": 873,
+      "measuredMs": 54
     }
   },
   "ci": {
