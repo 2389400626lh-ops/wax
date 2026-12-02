@@ -59,7 +59,7 @@ No Wax server is required. Updates use:
 | Archive signatures | Sparkle EdDSA (`SUPublicEDKey` in the app; private key stored locally and never committed) |
 | Gatekeeper trust | Developer ID Application, hardened runtime, Apple notarization ticket stapled to the app and disk image |
 
-The app checks the feed automatically about once per day, or via **Wax → Check for Updates…** in the menu bar. Automatic **install** is off by default (`SUAllowsAutomaticUpdates` = false); the user confirms the update.
+The app checks the feed by itself every 4 hours (`SUScheduledCheckInterval` = 14400), or right away via **Wax → Check for Updates…** in the menu bar. Automatic **install** is on by default (`SUAutomaticallyUpdate` = true): a new version downloads in the background and installs the next time the app quits, without asking. Turning off **Settings → Account → Install updates automatically** makes it ask before installing instead.
 
 ### One-time setup (maintainer)
 
