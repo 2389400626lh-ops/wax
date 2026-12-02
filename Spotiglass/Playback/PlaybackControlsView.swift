@@ -702,12 +702,16 @@ struct PlaybackControlsView: View {
                 .layoutValue(key: PlaybackTransportArrangementLayout.PartKey.self, value: .device)
             // A player without its own volume (Apple Music) follows the Mac's volume.
             if viewModel.supportsPlayerVolume {
-                PlaybackVolumeControl(
-                    viewModel: viewModel,
-                    volume: viewModel.playbackVolume,
-                    isReady: isPlaybackVolumeReady
-                )
-                .equatable()
+                // Reads the volume through its own model: a new volume runs the control again,
+                // not the bar (#798).
+                PlaybackVolumeReader(volume: viewModel.volume) { volume in
+                    PlaybackVolumeControl(
+                        viewModel: viewModel,
+                        volume: volume,
+                        isReady: isPlaybackVolumeReady
+                    )
+                    .equatable()
+                }
                 .layoutValue(key: PlaybackTransportArrangementLayout.PartKey.self, value: .volume)
             }
 

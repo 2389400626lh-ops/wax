@@ -462,6 +462,7 @@
 		F67100000000000000000001 /* CommandPaletteRenderScopeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F67100000000000000000002 /* CommandPaletteRenderScopeTests.swift */; };
 		F73000000000000000000005 /* MenuOnlyShortcutsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F73000000000000000000006 /* MenuOnlyShortcutsTests.swift */; };
 		F73000000000000000000001 /* RootViewRenderScopeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F73000000000000000000002 /* RootViewRenderScopeTests.swift */; };
+		F79800000000000000000001 /* PlayerBarClickTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F79800000000000000000002 /* PlayerBarClickTests.swift */; };
 		F42200000000000000000003 /* PlayPauseRenderScopeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F42200000000000000000004 /* PlayPauseRenderScopeTests.swift */; };
 		F67200000000000000000001 /* SidebarToggleRenderScopeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F67200000000000000000002 /* SidebarToggleRenderScopeTests.swift */; };
 		TST00000000000000000800D0 /* ScrubberViewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST00000000000000000800D1 /* ScrubberViewTests.swift */; };
@@ -877,6 +878,7 @@
 		F67100000000000000000002 /* CommandPaletteRenderScopeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandPaletteRenderScopeTests.swift; sourceTree = "<group>"; };
 		F73000000000000000000006 /* MenuOnlyShortcutsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuOnlyShortcutsTests.swift; sourceTree = "<group>"; };
 		F73000000000000000000002 /* RootViewRenderScopeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootViewRenderScopeTests.swift; sourceTree = "<group>"; };
+		F79800000000000000000002 /* PlayerBarClickTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerBarClickTests.swift; sourceTree = "<group>"; };
 		F42200000000000000000004 /* PlayPauseRenderScopeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayPauseRenderScopeTests.swift; sourceTree = "<group>"; };
 		F67200000000000000000002 /* SidebarToggleRenderScopeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarToggleRenderScopeTests.swift; sourceTree = "<group>"; };
 		TST00000000000000000800D1 /* ScrubberViewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrubberViewTests.swift; sourceTree = "<group>"; };
@@ -1270,6 +1272,7 @@
 				SRC0000000000000000080B01 /* PlaybackPositionUpdateScopeTests.swift */,
 				F67100000000000000000002 /* CommandPaletteRenderScopeTests.swift */,
 				F42200000000000000000004 /* PlayPauseRenderScopeTests.swift */,
+				F79800000000000000000002 /* PlayerBarClickTests.swift */,
 				F67200000000000000000002 /* SidebarToggleRenderScopeTests.swift */,
 				F73000000000000000000002 /* RootViewRenderScopeTests.swift */,
 				F73000000000000000000006 /* MenuOnlyShortcutsTests.swift */,
@@ -2183,6 +2186,7 @@
 				SRC0000000000000000080B00 /* PlaybackPositionUpdateScopeTests.swift in Sources */,
 				F67100000000000000000001 /* CommandPaletteRenderScopeTests.swift in Sources */,
 				F42200000000000000000003 /* PlayPauseRenderScopeTests.swift in Sources */,
+				F79800000000000000000001 /* PlayerBarClickTests.swift in Sources */,
 				F67200000000000000000001 /* SidebarToggleRenderScopeTests.swift in Sources */,
 				F73000000000000000000001 /* RootViewRenderScopeTests.swift in Sources */,
 				F73000000000000000000005 /* MenuOnlyShortcutsTests.swift in Sources */,

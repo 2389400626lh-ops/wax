@@ -231,6 +231,20 @@ Seek stays listed with #730. Its median is 24-29 ms and this work didn't change 
 from the key monitor already), but its checked time still reaches 45 ms now and then, also in one
 of these five, at load 3, so it isn't under the list's 40 ms yet.
 
+Clicks in the player bar after #678 and #726 (2026-12-02, Release builds on a Mac mini under load
+5-110, five rounds of 8 tries each, main and the change taking turns): the scrubber is at 29 ms
+median (3 of 40 tries over 40 ms) and the volume at 39 ms (14 of 40 over 40 ms). The artist link
+stays at 52-57 ms: a cached artist's page is built in full in the click's frame.
+
+- The volume has its own model (`PlaybackVolumeModel`, like the position's since #409), which only
+  the slider reads (#798). Before, every new value, each step of a drag too, re-rendered the whole
+  bar and every view that watches the player. The click itself didn't get measurably faster (38.4
+  ms median against 39.3).
+- Seeking in the release's own turn (`Task.immediate`) instead of the next one was tried and made
+  the scrubber slower in every round (31 ms median against 29, 9 tries over 40 ms against 3): the
+  seek already shows in the click's first frame. Opening the artist in the click's own turn made
+  that click slower too (98 ms), since the page then also finished loading before the first frame.
+
 ## The sound (Apple Music)
 
 Pause, resume and skipping should change what you hear within 50 ms too (#679). The interaction

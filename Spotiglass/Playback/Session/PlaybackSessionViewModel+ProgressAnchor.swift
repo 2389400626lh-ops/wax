@@ -11,6 +11,28 @@ final class PlaybackProgressModel: ObservableObject {
     @Published var anchor: PlaybackProgressAnchor?
 }
 
+/// The in-app player's volume, 0...1. Kept apart from ``PlaybackSessionViewModel`` like
+/// ``PlaybackProgressModel``: a click or drag in the volume slider changes it many times, and only
+/// the slider shows it, so a new volume re-renders the slider, not the whole player bar and every
+/// other view that observes the session (#798).
+@MainActor
+final class PlaybackVolumeModel: ObservableObject {
+    @Published var value: Double = 1
+}
+
+/// Hands its content the current volume and re-renders only that content when it changes (#798).
+struct PlaybackVolumeReader<Content: View>: View {
+    @ObservedObject var volume: PlaybackVolumeModel
+    @ViewBuilder let content: (Double) -> Content
+
+    var body: some View {
+        #if DEBUG
+            let _ = ViewBodyTally.record("PlaybackVolumeReader")
+        #endif
+        content(volume.value)
+    }
+}
+
 /// Hands its content the current position anchor and re-renders only that content when the
 /// player reports a new position, not the view around it (#409).
 struct PlaybackProgressReader<Content: View>: View {
