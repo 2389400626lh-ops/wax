@@ -2,6 +2,16 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.145] - 2026-12-02
+
+### Fixed
+
+- An artist you only have uploads from, whose name is shared by another Apple Music artist, could open that other artist's releases and top songs instead of your saved artist's page. Your saved page stays put unless the Apple Music artist clearly matches one of your saved albums. ([#691](https://github.com/isaaclins/wax/issues/691), [#881](https://github.com/isaaclins/wax/pull/881))
+
+### Improved
+
+- Reopening an artist that Apple Music has no match for repeated the whole catalog search every time. A confirmed no-match is remembered for an hour, so reopening that artist is quick. ([#691](https://github.com/isaaclins/wax/issues/691), [#881](https://github.com/isaaclins/wax/pull/881))
+
 ## [0.8.144] - 2026-12-02
 
 ### Fixed
