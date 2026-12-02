@@ -62,6 +62,34 @@ final class SpotifyAutoplayTests: XCTestCase {
         XCTAssertEqual(h.queue.addsAheadOfOtherSongs, 0)
     }
 
+    /// Spotify's own Autoplay (#781), an account setting that is on by default, lists its own
+    /// suggestions in the queue the Web API reports, with nothing that tells them apart from
+    /// songs the listener queued. At the end of an album something is always ahead, so Wax's
+    /// Autoplay adds nothing and Spotify's songs play. The help text says so in every language.
+    func testWhileSpotifysOwnAutoplayIsOnItsSongsComeAfterTheQueue() async throws {
+        let h = makeHarness()
+        h.queue.spotifyOwnAutoplay = (1...10).map { Self.track("radio-\($0)", artist: "Spotify Pick") }
+        h.queue.play((1...3).map { Self.track("album-\($0)", artist: "Seed Artist") })
+        try await h.notePlaying()
+        h.autoplay.setEnabled(true)
+        await h.autoplay.settle()
+        for _ in 0..<5 { try await h.next() }
+
+        XCTAssertEqual(h.queue.current?.uri, "spotify:track:radio-3", "Spotify's own suggestions play after the album")
+        XCTAssertEqual(h.queue.appended, [], "Spotify's songs are always ahead, so Wax adds none")
+        XCTAssertEqual(h.autoplay.status, .on)
+
+        let settingsWords = [
+            "en": "Spotify’s own settings", "de": "Einstellungen von Spotify", "es": "ajustes de Spotify",
+        ]
+        for key in ["queue.autoplay.help.off.spotify", "queue.autoplay.help.on.spotify"] {
+            for (language, words) in settingsWords {
+                let text = SpotiglassL10n.string(key, locale: Locale(identifier: language))
+                XCTAssertTrue(text.contains(words), "\(key) [\(language)] says Spotify's Autoplay takes over: \(text)")
+            }
+        }
+    }
+
     /// Spotify's queue read lags the song change: on the album's last song it still lists that
     /// song ahead. It is the one playing, so a song is still added and playback goes on.
     func testAQueueReadFromBeforeTheSongChangeStillAddsOnTheLastSong() async throws {
@@ -334,6 +362,9 @@ final class SpotifyLikeQueue: QueueAutoplayPlayer {
     private(set) var appended: [String] = []
     /// Adds that went in while the context still had songs ahead: they cut ahead of them.
     private(set) var addsAheadOfOtherSongs = 0
+    /// Spotify's own Autoplay (#781): when set, the queue lists these after the context and
+    /// plays them once nothing else is left, as Spotify does while its account setting is on.
+    var spotifyOwnAutoplay: [MusicTrack] = []
 
     func play(_ tracks: [MusicTrack], episodesAfter: Int = 0) {
         current = tracks.first
@@ -352,6 +383,8 @@ final class SpotifyLikeQueue: QueueAutoplayPlayer {
             current = userQueue.removeFirst()
         } else if !context.isEmpty {
             current = context.removeFirst()
+        } else if !spotifyOwnAutoplay.isEmpty {
+            current = spotifyOwnAutoplay.removeFirst()
         } else {
             current = nil
         }
@@ -373,7 +406,7 @@ final class SpotifyLikeQueue: QueueAutoplayPlayer {
                     durationMilliseconds: 1_000_000, isPlayable: true, uri: "spotify:episode:ep-\(index)"
                 ))
         }
-        return (userQueue + context).map { .track($0) } + episodes
+        return (userQueue + context).map { .track($0) } + episodes + spotifyOwnAutoplay.prefix(2).map { .track($0) }
     }
 
     func autoplayAppend(_ track: MusicTrack, isWanted: @escaping @MainActor () -> Bool) async throws {
