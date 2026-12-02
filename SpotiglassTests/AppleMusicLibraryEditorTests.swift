@@ -1066,6 +1066,22 @@ final class AppleMusicPendingLibraryEditsTests: XCTestCase {
             ["B", "C", "D"])
     }
 
+    /// Opening the playlist shows the read kept from earlier at once, while a fresh read runs. That
+    /// read may be from before the one that listed C: shown a minute later, it doesn't make C go.
+    func testAKeptReadFromBeforeACopyWasListedDoesNotTakeItForRemoved() {
+        let (pending, advance, b, c, _) = removedElsewhereSetUp()
+        let row = { (track: MusicTrack) in (track: track, keys: Set([track.id])) }
+        _ = pending.applied(toPlaylistTracks: [row(b)], playlistID: "-1")
+        _ = pending.applied(toPlaylistTracks: [row(b), row(c)], playlistID: "-1")
+
+        advance(AppleMusicPendingLibraryEdits.settledGrace + 1)
+        XCTAssertEqual(
+            pending.applied(toPlaylistTracks: [row(b)], playlistID: "-1", mayBeOld: true).map(\.name),
+            ["B", "C", "D"])
+        XCTAssertEqual(
+            pending.applied(toPlaylistTracks: [row(b), row(c)], playlistID: "-1").map(\.name), ["B", "C", "D"])
+    }
+
     /// Since #681 a copy a read listed among the rows is placed there when I edit from that
     /// read. Removed on another device, it goes too.
     func testAPlacedCopyRemovedOnAnotherDeviceGoes() {

@@ -163,10 +163,11 @@ extension AppleMusicBrowsingProvider {
         return editor.pending.applied(toLibrarySongs: identified, isComplete: isComplete)
     }
 
-    /// `isComplete` is false when the read stopped at its limit.
-    func applyingPendingEdits(toPlaylistTracks tracks: [Track], playlistID: String, isComplete: Bool = true)
-        -> [MusicTrack]
-    {
+    /// `isComplete` is false when the read stopped at its limit; `mayBeOld` is true for a read
+    /// kept from earlier.
+    func applyingPendingEdits(
+        toPlaylistTracks tracks: [Track], playlistID: String, isComplete: Bool = true, mayBeOld: Bool = false
+    ) -> [MusicTrack] {
         editor.songReferences.remember(tracks, playlistID: playlistID)
         // Removing a song from the library also takes it out of every playlist.
         guard editor.pending.laysEditsOver(playlistID: playlistID) || editor.pending.hasPendingSongs else {
@@ -179,7 +180,8 @@ extension AppleMusicBrowsingProvider {
             let mapped = AppleMusicItemMapping.track(track)
             return (mapped, [track.id.rawValue, AppleMusicPendingLibraryEdits.metadataKey(mapped)])
         }
-        return editor.pending.applied(toPlaylistTracks: identified, playlistID: playlistID, isComplete: isComplete)
+        return editor.pending.applied(
+            toPlaylistTracks: identified, playlistID: playlistID, isComplete: isComplete, mayBeOld: mayBeOld)
     }
 
     /// Each playlist's count, leaving out the songs removed from the library from Spotiglass

@@ -756,10 +756,13 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
     /// One playlist's tracks: songs added from Spotiglass at the end, removed copies left out,
     /// and songs removed from the library left out (Music takes them out of every playlist).
     /// `isComplete` is false when the read stopped at its limit, so rows past it prove nothing.
+    /// `mayBeOld` is true for a read kept from earlier and shown again: it may be older than the
+    /// read that listed a copy, so it never takes a copy for removed elsewhere (#686).
     func applied(
         toPlaylistTracks tracks: [(track: MusicTrack, keys: Set<String>)],
         playlistID: String,
-        isComplete: Bool = true
+        isComplete: Bool = true,
+        mayBeOld: Bool = false
     ) -> [MusicTrack] {
         locked {
             expire()
@@ -775,7 +778,7 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
                 rememberRead(of: tracks, playlistID: playlistID)
                 return result.map(\.track)
             }
-            if isComplete { markRemovedElsewhere(in: &playlist, rows: result) }
+            if isComplete, !mayBeOld { markRemovedElsewhere(in: &playlist, rows: result) }
             let fit = fitting(result, to: playlist, isComplete: isComplete)
             let final = fit.entries(playlist.lastStep)
             let paired = fit.pairs(fit.step)

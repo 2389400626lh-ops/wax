@@ -323,7 +323,8 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
         // Counting stops at its bound, so a list that long may go on past its last row (#570).
         let isComplete = tracks.count < MusicKitContentSource.maxCountedPlaylistTracks
         return AppleMusicItemMapping.playlistItems(
-            applyingPendingEdits(toPlaylistTracks: tracks, playlistID: playlistID, isComplete: isComplete))
+            applyingPendingEdits(
+                toPlaylistTracks: tracks, playlistID: playlistID, isComplete: isComplete, mayBeOld: true))
     }
 
     func currentUserSavedTracks(limit: Int, maxPages: Int?) async throws -> MusicSavedTracksResult {
