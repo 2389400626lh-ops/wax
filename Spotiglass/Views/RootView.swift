@@ -747,7 +747,8 @@ struct RootView: View {
                 signOut: signOutAction,
                 disconnectSwitchesTo: spotifyDisconnectSwitchesTo,
                 sidebarHeader: AnyView(spotifySidebarHeader),
-                signInResumptions: spotifySignInResumptions
+                signInResumptions: spotifySignInResumptions,
+                signInPaused: isSpotifySignInPaused
             )
             // Another account's sign-in is a new browser, not the old one with its selection (#629).
             .id(viewModel.spotifyAccountSwitches)
@@ -831,6 +832,13 @@ struct RootView: View {
         case .signedIn, .refreshing, .paused, .reconnecting:
             EmptyView()
         }
+    }
+
+    /// True while the Spotify sign-in is paused (offline or Spotify busy, #593): the pins don't
+    /// show a failure then, they load again once it's back (#623).
+    private var isSpotifySignInPaused: Bool {
+        if case .paused = spotifyState { return true }
+        return false
     }
 
     /// The service switcher, and under it one calm line while the sign-in is paused (offline or

@@ -6252,6 +6252,29 @@
         }
       }
     },
+    "home.section.waitingForSpotify": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erscheint, sobald Spotify wieder da ist."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This fills in when Spotify is back."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aparecerá cuando Spotify vuelva."
+          }
+        }
+      }
+    },
     "home.topTracks.empty": {
       "extractionState": "manual",
       "localizations": {

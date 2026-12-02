@@ -110,6 +110,27 @@ final class PlaybackSessionViewModelCoreTests: XCTestCase {
         XCTAssertEqual(shown.action, .reconnect)
     }
 
+    /// #623: the paused sign-in on the player bar showed the orange warning triangle of a real
+    /// playback error, although nothing is wrong and it starts again by itself. It shows a calm
+    /// clock now, still with Reconnect; a real playback error keeps its warning.
+    func testPausedSignInLooksCalmOnThePlayerBarAndARealErrorStillWarns() {
+        let viewModel = PlaybackSessionViewModel(
+            provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI(), webCommander: MockWebPlaybackCommander()))
+
+        viewModel.handle(.signInPaused(SpotiglassL10n.string("app.connection.paused.busy")))
+        guard case .error(let paused) = viewModel.connectionState else {
+            return XCTFail("Expected the pause on the player, got \(viewModel.connectionState)")
+        }
+        XCTAssertEqual(paused.action, .reconnect)
+        XCTAssertEqual(PlaybackControlsView.stateIcon(for: viewModel.connectionState), "clock")
+        XCTAssertFalse(PlaybackControlsView.stateIconIsWarning(for: viewModel.connectionState))
+
+        viewModel.handle(.playbackError("boom"))
+        XCTAssertEqual(
+            PlaybackControlsView.stateIcon(for: viewModel.connectionState), "exclamationmark.triangle")
+        XCTAssertTrue(PlaybackControlsView.stateIconIsWarning(for: viewModel.connectionState))
+    }
+
     /// #470: a failure that is neither Spotify's nor a URLError (WebKit's "web content process
     /// terminated" while the player page connects) showed its own text, which follows the Mac's
     /// language, and losing the device showed a hard-coded English line.

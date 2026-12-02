@@ -82,6 +82,112 @@ final class PlaylistBrowserShellViewsTests: XCTestCase {
         XCTAssertNoThrow(try sidebar.inspect().find(text: "Daily"))
     }
 
+    /// #623: while the Spotify sign-in was paused, the account lookup behind the pins failed and
+    /// the sidebar said "Could not load your pinned items." with Retry, although the pins come
+    /// back by themselves once the sign-in does. Paused: no failure line. Not paused: as before.
+    func testPinnedFailureLineHidesWhileTheSignInIsPaused() throws {
+        let browserVM = PlaylistBrowserViewModel(
+            api: MockBrowsingAPI(playlistResults: [], trackResults: [:]),
+            cache: MockBrowsingCache()
+        )
+        let playbackVM = PlaybackSessionViewModel(
+            provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI(), webCommander: MockWebPlaybackCommander()))
+        let store = PinnedItemsStore(cache: InMemoryPinnedItemsCache())
+        store.reportBindingFailure()
+        XCTAssertTrue(store.didFailToBind)
+        let liked = PlaylistRowViewModel(likedSongsOwnerDisplay: "You", totalTrackCount: nil, artworkURL: nil)
+        let failureLine = SpotiglassL10n.string("browser.pinned.loadFailed")
+
+        func sidebar(signInPaused: Bool) -> some View {
+            PlaylistBrowserSidebar(
+                viewModel: browserVM,
+                playbackViewModel: playbackVM,
+                libraryRowOrder: [LibrarySidebarOrder.homeToken],
+                signInPaused: signInPaused,
+                retryPinnedBinding: {},
+                likedSongsStubRow: liked,
+                playlistSummaryFromRow: { row in
+                    MusicPlaylistSummary(
+                        id: row.id, name: row.title, ownerID: "o", ownerName: row.owner,
+                        imageURL: nil, trackCount: 0, snapshotID: row.snapshotID)
+                },
+                onLibraryAppear: {},
+                onSidebarListSelectionChange: { _, _ in },
+                moveLibraryRows: { _, _ in },
+                pinDroppedTransfers: { _ in false }
+            )
+            .pinnedItemsStore(store)
+        }
+
+        let paused = sidebar(signInPaused: true)
+        ViewTestHost.host(paused, size: CGSize(width: 280, height: 480))
+        XCTAssertThrowsError(try paused.inspect().find(text: failureLine))
+
+        let failed = sidebar(signInPaused: false)
+        ViewTestHost.host(failed, size: CGSize(width: 280, height: 480))
+        XCTAssertNoThrow(try failed.inspect().find(text: failureLine))
+    }
+
+    /// #846: while Spotify answered "busy" (503) and the sign-in was paused, Home's rows showed the
+    /// warning triangle with Retry next to the calm "Spotify is busy" line, although Home loads again
+    /// by itself once the sign-in is back. Paused: one calm line, no failure. Not paused: as before.
+    func testHomeWaitsCalmlyWhileTheSignInIsPaused() async throws {
+        let api = MockBrowsingAPI(playlistResults: [], trackResults: [:])
+        let busy = SpotifyAPIError.server(statusCode: 503, message: "Service Unavailable", details: nil)
+        api.recentlyPlayedHandler = { _ in throw busy }
+        api.topTracksHandler = { _, _ in throw busy }
+        let browserVM = PlaylistBrowserViewModel(api: api, cache: MockBrowsingCache())
+        await browserVM.reloadHomeSections()
+        guard case .failed = browserVM.homeRecentlyPlayed, case .failed = browserVM.homeTopTracks else {
+            return XCTFail(
+                "Expected both sections to fail: \(browserVM.homeRecentlyPlayed), \(browserVM.homeTopTracks)")
+        }
+        let playbackVM = PlaybackSessionViewModel(
+            provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI(), webCommander: MockWebPlaybackCommander()))
+        let queueVM = QueueViewModel(
+            provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI()), playbackSession: playbackVM)
+        let waiting = SpotiglassL10n.string("home.section.waitingForSpotify")
+
+        func home(signInPaused: Bool) -> some View {
+            HomeView(
+                viewModel: browserVM, playbackViewModel: playbackVM, queueViewModel: queueVM,
+                hasPlaybackDevice: false, signInPaused: signInPaused
+            )
+            .pinnedItemsStore(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
+        }
+
+        let paused = home(signInPaused: true)
+        ViewTestHost.host(paused, size: CGSize(width: 720, height: 520))
+        XCTAssertEqual(
+            try paused.inspect().findAll(ViewType.Text.self, where: { try $0.string() == waiting }).count, 1,
+            "said once for Home")
+        XCTAssertTrue(try paused.inspect().findAll(ErrorBanner.self).isEmpty)
+
+        let failed = home(signInPaused: false)
+        ViewTestHost.host(failed, size: CGSize(width: 720, height: 520))
+        XCTAssertTrue(try failed.inspect().findAll(ViewType.Text.self, where: { try $0.string() == waiting }).isEmpty)
+        XCTAssertEqual(try failed.inspect().findAll(ErrorBanner.self).count, 2)
+    }
+
+    /// #623: when the sign-in came back, "paused" ended at once, but the pins lookup and Home's
+    /// reload ran after it, so for those round trips the triangles with Retry and the pins failure
+    /// line flashed back. The calm look holds until that reload has run, and only then lets a real
+    /// failure show.
+    func testTheCalmLookHoldsUntilTheReloadAfterTheSignInIsBackHasRun() {
+        var hold = SignInWaitHold()
+        XCTAssertFalse(hold.showsWait(signInPaused: false), "never paused: real failures show")
+
+        hold.signInPaused(true)
+        XCTAssertTrue(hold.showsWait(signInPaused: true))
+
+        // The order the app sees: the pause ends, then the reload starts and takes its time.
+        hold.signInPaused(false)
+        XCTAssertTrue(hold.showsWait(signInPaused: false), "the pause is over but nothing has reloaded yet")
+
+        hold.reloadFinished()
+        XCTAssertFalse(hold.showsWait(signInPaused: false), "after the reload a failure is a real one")
+    }
+
     func testDetailWithQueueSplitHostsMainColumn() throws {
         let browserVM = PlaylistBrowserViewModel(
             api: MockBrowsingAPI(playlistResults: [], trackResults: [:]),

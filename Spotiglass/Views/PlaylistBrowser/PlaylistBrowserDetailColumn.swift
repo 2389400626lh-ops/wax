@@ -122,12 +122,15 @@ struct PlaylistBrowserMainDetailColumn: View {
     let onRequestLibraryContinuation: ((TrackRowViewModel) -> Void)?
 
     let hasPlaybackDevice: Bool
+    /// True while the Spotify sign-in is paused: Home waits calmly instead of showing failures (#846).
+    let signInPaused: Bool
 
     init(
         viewModel: PlaylistBrowserViewModel,
         playbackViewModel: PlaybackSessionViewModel,
         queueViewModel: QueueViewModel,
         hasPlaybackDevice: Bool,
+        signInPaused: Bool = false,
         onRequestCreatePlaylist: (([TrackRowViewModel]) -> Void)? = nil,
         onRequestLibraryContinuation: ((TrackRowViewModel) -> Void)? = nil
     ) {
@@ -137,6 +140,7 @@ struct PlaylistBrowserMainDetailColumn: View {
         self.onRequestCreatePlaylist = onRequestCreatePlaylist
         self.onRequestLibraryContinuation = onRequestLibraryContinuation
         self.hasPlaybackDevice = hasPlaybackDevice
+        self.signInPaused = signInPaused
     }
 
     var body: some View {
@@ -160,6 +164,7 @@ struct PlaylistBrowserMainDetailColumn: View {
                             playbackViewModel: playbackViewModel,
                             queueViewModel: queueViewModel,
                             hasPlaybackDevice: hasPlaybackDevice,
+                            signInPaused: signInPaused,
                             onRequestCreatePlaylist: onRequestCreatePlaylist,
                             onRequestLibraryContinuation: onRequestLibraryContinuation
                         )

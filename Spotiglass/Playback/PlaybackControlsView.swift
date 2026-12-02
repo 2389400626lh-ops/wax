@@ -1441,7 +1441,22 @@ struct PlaybackControlsView: View {
     }
 
     private var stateIcon: String {
+        Self.stateIcon(for: viewModel.connectionState)
+    }
+
+    /// The playing and ready states are an accent, so they grey out with the window.
+    private var stateIconStyle: AnyShapeStyle {
+        if Self.stateIconIsWarning(for: viewModel.connectionState) { return AnyShapeStyle(.orange) }
         switch viewModel.connectionState {
+        case .playing, .ready:
+            return AnyShapeStyle(SpotiglassAccentStyle())
+        default:
+            return AnyShapeStyle(.secondary)
+        }
+    }
+
+    static func stateIcon(for state: PlaybackConnectionState) -> String {
+        switch state {
         case .disconnected:
             "speaker.slash"
         case .connecting, .transferring:
@@ -1454,22 +1469,22 @@ struct PlaybackControlsView: View {
             "pause.circle"
         case .unavailable:
             "exclamationmark.circle"
+        // A paused sign-in is a wait that ends by itself: the clock of the sidebar's line (#623).
+        case .error(let error) where error.isWaiting:
+            "clock"
         case .error:
             "exclamationmark.triangle"
         }
     }
 
-    /// The playing and ready states are an accent, so they grey out with the window.
     /// Error and unavailable stay orange: that is a status, not an emphasis, and a warning
-    /// that only reads while the window is frontmost is a warning you can miss.
-    private var stateIconStyle: AnyShapeStyle {
-        switch viewModel.connectionState {
-        case .error, .unavailable:
-            AnyShapeStyle(.orange)
-        case .playing, .ready:
-            AnyShapeStyle(SpotiglassAccentStyle())
-        default:
-            AnyShapeStyle(.secondary)
+    /// that only reads while the window is frontmost is a warning you can miss. A wait that
+    /// starts again by itself isn't a warning (#623).
+    static func stateIconIsWarning(for state: PlaybackConnectionState) -> Bool {
+        switch state {
+        case .error(let error): !error.isWaiting
+        case .unavailable: true
+        default: false
         }
     }
 
