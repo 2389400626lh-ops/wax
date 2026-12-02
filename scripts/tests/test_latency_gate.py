@@ -137,14 +137,19 @@ class LongListTests(unittest.TestCase):
         self.assertEqual(len(failed), 1)
         self.assertIn("median over twice", failed[0])
 
-    def test_a_click_as_slow_as_before_683_fails_on_a_mac(self):
-        # A click on one song after a range: 55.3 ms before #683.
+    def test_a_click_over_50_ms_fails_on_a_mac(self):
+        # 55.3 ms: the test's click on one song after a range, before #683.
         self.assertEqual(self.judge("mac", m("list.click", [55.3] * 8)), ["list.click"])
+
+    def test_a_click_after_a_range_twice_as_slow_as_listed_fails_on_a_mac(self):
+        # Listed with #837 at 69 ms; at twice that it's a new slowdown, not #837.
+        failed = self.judge("mac", m("list.clickAfterRange", [140] * 8))
+        self.assertEqual(failed, ["list.clickAfterRange (listed at 69 ms for #837)"])
 
     def test_select_all_as_slow_as_694_found_it_fails(self):
         # ⌘A took 7.7 s: it never shows within the probe's 3 s.
         failed = self.judge("mac", m("list.selectAll", [], 8))
-        self.assertEqual(failed, ["list.selectAll (listed at 92 ms for #694)"])
+        self.assertEqual(failed, ["list.selectAll (listed at 93 ms for #694)"])
 
 
 if __name__ == "__main__":

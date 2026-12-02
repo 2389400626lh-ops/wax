@@ -1,13 +1,21 @@
 {
   "_comment": "known: interactions over 50 ms on a Mac today, each with the issue that fixes it (#656) and its checked time when it was listed (measuredMs, null: never showed within 3 s); remove an entry when its fix lands. ci: every interaction's median on GitHub's macOS runner, which is 2-4 times slower than a Mac (null: never shows there, or not timed there yet: interactions added since the last CI run, #680); set it from the CI job's report when a change makes one faster, with room for the runner's swings (docs/latency.md). The rules are in scripts/latency_gate.py and docs/latency.md.",
   "known": {
+    "list.clickAfterRange": {
+      "issue": 837,
+      "measuredMs": 69
+    },
+    "list.down": {
+      "issue": 837,
+      "measuredMs": 62
+    },
     "list.firstClick": {
       "issue": 689,
       "measuredMs": 62
     },
     "list.selectAll": {
       "issue": 694,
-      "measuredMs": 92
+      "measuredMs": 93
     },
     "list.shiftClick": {
       "issue": 694,
@@ -111,6 +119,9 @@
     "list.firstClick": 51,
     "list.click": 50,
     "list.shiftClick": 69,
-    "list.selectAll": 210
+    "list.selectAll": 210,
+    "list.shiftDown": null,
+    "list.down": null,
+    "list.clickAfterRange": null
   }
 }

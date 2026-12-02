@@ -69,32 +69,45 @@ The `list.*` interactions are the ones `LongListScrollCostTests` makes in a 2,00
 checks the same things against 50 ms, but nothing runs it on its own. The probe clicks only songs a
 click reaches (the page's pinned header and the player bar cover some of the list's rows), and the
 first click hands the keyboard to the sidebar before each try, as a freshly opened playlist has
-it. A shift-click goes from the second song on screen to the second to last. The test's
-right-click is `menu.song` (#680).
+it. A shift-click selects 30 songs: the first song on screen is clicked, the list scrolled until
+the 30th is in its middle, and that one shift-clicked. ↓, shift-↓ and the click after a range come
+after a song clicked and a shift-click up to the second song on screen (up to 8 songs), as the
+test's arrow keys do (#718); the click lands below the range. The test's right-click is
+`menu.song` (#680), its playback `playback.toggle.longList`.
 
-Measured on 2026-12-02, Release build of 0.8.117, Mac mini M4 with other builds running (play/pause
-took 31 ms in the same run). Median and checked time in ms:
+`list.scroll` and `list.flick` time one wheel event each: from the event to the first frame that
+shows the list moved. The test holds every frame of a whole flick to 50 ms; the probe holds the
+first one.
+
+Measured on 2026-12-02, Release build of 0.8.118, Mac mini M4 with other builds running. Median
+and checked time in ms:
 
 | Interaction | Median | Checked |
 |---|---|---|
-| `list.scroll` | 32 | 34 |
-| `list.flick` | 40 | 45 |
-| `list.firstClick` | 47 | 48 |
-| `list.click` | 47 | 48 |
-| `list.shiftClick` | 56 | 57 |
-| `list.selectAll` | 89 | 91 |
+| `list.scroll` | 31 | 34 |
+| `list.flick` | 40 | 41 |
+| `list.firstClick` | 44 | 44 |
+| `list.click` | 40 | 41 |
+| `list.shiftClick` | 54 | 57 |
+| `list.shiftDown` | 44 | 46 |
+| `list.down` | 52 | 61 |
+| `list.clickAfterRange` | 59 | 69 |
+| `list.selectAll` | 84 | 93 |
+| `menu.song` | 18 | 21 |
 
 On CI's runner, as `LongListScrollCostTests` found, a click posted to the app's event queue doesn't
 reach the list. The probe tries one before the first click step; where it doesn't select, the
-table selects the row itself for each click step, as a click makes it do, and the report says so
+table selects the rows itself for each click step, as a click makes it do, and the report says so
 next to the step's name. That leaves out the list's own handling of the click, but not the redraw
 of the rows, which is what made long lists slow (#655). Their `ci` times: the first click, a click
 and the flick are the slower median of two runs (51, 50 and 62 ms); a shift-click and ⌘A showed in
-one run so far (46 and 140 ms) and have half again on top (69 and 210 ms).
+one run so far (46 and 140 ms) and have half again on top (69 and 210 ms). ↓, shift-↓ and the
+click after a range aren't timed there yet (`null`): their first CI report sets them.
 
 #694 has ⌘A at 7.7 s and a shift-click over 30 songs at 98 ms in the test's 2,000-song playlist.
-Here ⌘A and the shift-click are still over 50 ms. The first click was at 61 ms checked in an
-earlier run the same night, so it stays listed with #689 until a quiet Mac gets it under 40.
+Here ⌘A and the shift-click are still over 50 ms. Going from a range back to one song, with ↓ or
+a click, is too (#837). The first click was at 61 ms checked in an earlier run the same night, so
+it stays listed with #689 until a quiet Mac gets it under 40.
 
 ## In CI
 
