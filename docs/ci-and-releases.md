@@ -19,7 +19,7 @@ The workflow **CI** lives at [.github/workflows/ci.yml](../.github/workflows/ci.
 | macOS jobs on pull requests | `test` and `latency` run once, right before merging (started by hand, see below), not on every push to a branch of this repo. Fork pull requests run them right away. |
 | `static-checks` job | `ubuntu-latest`: microphone / process-tap audit, then the four-part localization audit |
 | `format` job | `ubuntu-latest` in the `swift:6.4.3-noble` image (pinned by digest): `make lint`, so a pull request that adds a format violation fails |
-| `test` job | `macos-26`: resolve packages, full unit test suite with coverage, per-file coverage gate |
+| `test` job | `macos-26`, Xcode 26.6: resolve packages, full unit test suite with coverage, per-file coverage gate |
 | `latency` job | `macos-26`, Xcode 26.6: times every interaction in a Release build and fails when one gets clearly slower than its time on that runner or stops showing ([latency.md](latency.md)), then builds the Release test bundle `make test-speed` runs, which can fail to link while the Debug one is fine (#782) |
 | On failure | The `.xcresult` bundle is uploaded as an artifact for 14 days; the latency job always uploads its report |
 | Concurrency | Superseded runs are cancelled per branch, except on `main` |
@@ -203,7 +203,16 @@ SPARKLE_RELEASE_VALIDATE_ONLY=1 ./scripts/sparkle-release.sh 0.5.0 7 docs/releas
 
 The app and test targets declare **macOS 26** as the deployment minimum. `xcodebuild test` requires the host OS to satisfy the test bundle’s deployment target. Use a GitHub runner image that matches (for example a `macos-26`-class runner), not an older `macos-latest` image whose host OS is below the project minimum.
 
-The workflow pins Xcode explicitly where needed (see the workflow file for the current action steps).
+The workflows pin Xcode explicitly where needed (see the workflow files for the current action steps).
+
+### Keeping the pins current
+
+Every action in `.github/workflows` is pinned to a commit SHA with its version in a comment (`uses: actions/checkout@<sha> # v4.4.0`). [`.github/dependabot.yml`](../.github/dependabot.yml) checks them once a month and opens one pull request with all the bumps together. Dependabot reads the `# vX.Y.Z` comment to know which version a SHA is, so a new or edited `uses:` line keeps that form; `scripts/tests/test_ci_pins.py` fails the static audits when one doesn't.
+
+Two pins aren't covered by Dependabot and are bumped by hand:
+
+- **Xcode** (`xcode-version: '26.6'` in `ci.yml` twice and in `release-artifact.yml`). Bump it when GitHub's [macOS 26 runner image](https://github.com/actions/runner-images/blob/main/images/macos/macos-26-arm64-Readme.md) lists a newer Xcode and my own Xcode on the release machine has moved to it, so CI builds with what the releases are built with. Change every `xcode-version` and the step names that say it together, update the version in the job table above, then run the macOS jobs (`gh workflow run ci.yml --ref <branch>`) before merging. The pin test fails when the workflows disagree.
+- **The Swift image** of the `format` job (`swift:<version>-noble@sha256:<digest>`). The image carries the `swift-format` that judges `make lint`, so bump it when a new Swift release is out and `make lint` with that toolchain still passes on `main` (or the same pull request reformats what changed). Take the new tag's digest from `docker buildx imagetools inspect swift:<version>-noble`, replace tag and digest in one change, and update the version in the job table above.
 
 ## Signing and notarization
 
