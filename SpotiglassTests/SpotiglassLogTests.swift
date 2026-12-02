@@ -208,6 +208,48 @@ final class SpotiglassLogTests: XCTestCase {
             "The earlier part must be back under its own name")
     }
 
+    /// A session that quit between the two moves of an in-session rotation left the earlier part
+    /// under the temporary name. The next launch puts it back, so it stays with that session.
+    func testALaunchAfterAQuitMidRotationKeepsTheEarlierPart() throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try "the session's first part\n".write(
+            to: directory.appendingPathComponent(FileLogSink.replacedEarlierFileName), atomically: true,
+            encoding: .utf8)
+        try "the session's last part\n".write(
+            to: directory.appendingPathComponent(FileLogSink.currentFileName), atomically: true, encoding: .utf8)
+
+        FileLogSink(directory: { self.directory }).boot()
+
+        let previousEarlier = try String(
+            contentsOf: directory.appendingPathComponent(FileLogSink.previousEarlierFileName), encoding: .utf8)
+        XCTAssertEqual(previousEarlier, "the session's first part\n")
+        XCTAssertFalse(
+            FileManager.default.fileExists(
+                atPath: directory.appendingPathComponent(FileLogSink.replacedEarlierFileName).path))
+    }
+
+    /// Quit after the full file already became the earlier part: the temporary file is the part
+    /// it replaced, and the next launch deletes it instead of leaving it on the Mac.
+    func testALaunchAfterAQuitLateInTheRotationDeletesTheReplacedPart() throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try "replaced\n".write(
+            to: directory.appendingPathComponent(FileLogSink.replacedEarlierFileName), atomically: true,
+            encoding: .utf8)
+        try "the session's first part\n".write(
+            to: directory.appendingPathComponent(FileLogSink.earlierFileName), atomically: true, encoding: .utf8)
+        try "the session's last part\n".write(
+            to: directory.appendingPathComponent(FileLogSink.currentFileName), atomically: true, encoding: .utf8)
+
+        FileLogSink(directory: { self.directory }).boot()
+
+        let previousEarlier = try String(
+            contentsOf: directory.appendingPathComponent(FileLogSink.previousEarlierFileName), encoding: .utf8)
+        XCTAssertEqual(previousEarlier, "the session's first part\n")
+        XCTAssertFalse(
+            FileManager.default.fileExists(
+                atPath: directory.appendingPathComponent(FileLogSink.replacedEarlierFileName).path))
+    }
+
     func testAnUnusableFolderLeavesNoFileAndDoesNotCrash() {
         struct NoFolder: Error {}
         let sink = FileLogSink(directory: { throw NoFolder() })

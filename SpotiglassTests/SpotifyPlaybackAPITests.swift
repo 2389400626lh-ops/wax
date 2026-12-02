@@ -801,6 +801,22 @@ extension SpotifyPlaybackAPITests {
         XCTAssertTrue(
             lines.contains { $0.contains("[INFO] [api] Spotify PUT /v1/me/player/shuffle cancelled") }, "\(lines)")
     }
+
+    /// A player read URLSession cancels (-999) is not retried and leaves no error line.
+    func testACancelledPlayerReadIsNotLoggedAsAnError() async throws {
+        let marker = UUID().uuidString
+        let http = AlwaysFailHTTPClient(
+            error: URLError(.cancelled, userInfo: [NSLocalizedDescriptionKey: "cancelled \(marker)"]))
+        let api = SpotifyPlaybackAPI(tokenProvider: StaticPlaybackTokenProvider(token: "t"), httpClient: http)
+
+        do {
+            _ = try await api.fetchPlayerSnapshot()
+            XCTFail("expected throw")
+        } catch {}
+
+        let lines = try SpotiglassLogReader.lines(containing: marker)
+        XCTAssertFalse(lines.contains { $0.contains("[ERROR]") }, "\(lines)")
+    }
 }
 
 // MARK: - 401 refresh (#598)
