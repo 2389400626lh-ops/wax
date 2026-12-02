@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.140] - 2026-12-02
+
+### Fixed
+
+- At full window size, opening the lyrics with ⌥⌘L sometimes took 50 to 56 ms. The lyrics caught up with the song in the same frame they appeared, which added the delay. Opening the lyrics with ⌥⌘L now takes under 50 ms at full window size, and they still fade in and land on the current line as before. ([#870](https://github.com/isaaclins/wax/issues/870), [#704](https://github.com/isaaclins/wax/issues/704), [#877](https://github.com/isaaclins/wax/pull/877))
+
 ## [0.8.139] - 2026-12-02
 
 ### Fixed
