@@ -217,8 +217,8 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
     func whyLibraryReadEmpty(_ part: MusicLibraryPart) async -> MusicLibraryEmptyRead {
         // try?: the read logs its own failure; an unknown answer shows the library as read.
         guard (try? await source.cloudLibraryHasItems(part)) ?? false else { return .empty }
-        // try?: logged too; unknown counts as on, which waits a while as right after a sign-in.
-        let syncs = (try? await source.syncsLibraryToThisMac()) ?? true
+        // try?: logged too; the browser waits a while on an unknown answer, as right after a sign-in.
+        guard let syncs = try? await source.syncsLibraryToThisMac() else { return .syncLibraryUnknown }
         return syncs ? .stillArriving : .syncLibraryOff
     }
 

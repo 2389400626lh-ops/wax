@@ -69,6 +69,9 @@ enum MusicLibraryEmptyRead: Sendable, Equatable {
     /// The library is in iCloud, but Sync Library is off in Music, so it never comes to this
     /// Mac (#661).
     case syncLibraryOff
+    /// The library is in iCloud, but whether Sync Library is on couldn't be read (offline). The
+    /// browser treats it as still arriving, but it doesn't confirm a setting turned back on.
+    case syncLibraryUnknown
 }
 
 /// Everything the browser reads from (and writes to) a music service's

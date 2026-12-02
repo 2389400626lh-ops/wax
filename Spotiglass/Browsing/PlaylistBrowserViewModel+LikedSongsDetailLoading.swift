@@ -141,7 +141,7 @@ extension PlaylistBrowserViewModel {
         let why = await whyReadEmpty(.songs)
         guard session == detailSession else { return }
         switch why {
-        case .stillArriving:
+        case .stillArriving, .syncLibraryUnknown:
             detailState = .loading
             waitForLibraryToArrive(.songs)
         case .syncLibraryOff:

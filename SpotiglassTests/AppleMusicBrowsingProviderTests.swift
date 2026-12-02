@@ -2919,6 +2919,49 @@ final class AppleMusicLibraryArrivalTests: XCTestCase {
         XCTAssertEqual(viewModel.detailState, .empty(LocalizedText.syncLibraryOff))
     }
 
+    /// Coming back while Sync Library can't be read (its check fails, the iCloud one works): that
+    /// doesn't say it was turned on, so both messages stay instead of turning into loading.
+    @MainActor
+    func testComingBackWithAnUnknownSyncLibraryKeepsTheMessages() async {
+        let source = MockAppleMusicSource()
+        source.cloudLibraryParts = [.playlists, .songs]
+        source.syncsLibrary = false
+        let viewModel = browser(source, clock: ManualPlaybackClock())
+        await viewModel.refreshPlaylists()
+        await viewModel.selectSidebar(.likedSongs)
+        await waitUntil("Liked Songs says Sync Library is off", changes: viewModel.$detailState) {
+            viewModel.detailState == .empty(LocalizedText.syncLibraryOff)
+        }
+
+        source.syncsLibrary = nil
+        await viewModel.readAgainIfSyncLibraryWasOff()
+        XCTAssertEqual(viewModel.playlistState, .empty(LocalizedText.syncLibraryOff))
+        XCTAssertEqual(viewModel.detailState, .empty(LocalizedText.syncLibraryOff))
+        XCTAssertNil(viewModel.libraryArrivalTask)
+    }
+
+    /// An earlier arrival used up its looks (#654), then Sync Library was off. Turning it on
+    /// starts a new arrival with looks of its own, so the library still fills in.
+    @MainActor
+    func testTurningSyncLibraryOnAfterAnEarlierArrivalStillShowsTheLibraryArriving() async throws {
+        let source = MockAppleMusicSource()
+        source.cloudLibraryParts = [.playlists]
+        source.syncsLibrary = false
+        let clock = ManualPlaybackClock()
+        let viewModel = browser(source, clock: clock)
+        viewModel.libraryArrivalReads = PlaylistBrowserViewModel.maxLibraryArrivalReads
+        await viewModel.refreshPlaylists()
+        XCTAssertEqual(viewModel.playlistState, .empty(LocalizedText.syncLibraryOff))
+
+        source.syncsLibrary = true
+        await viewModel.readAgainIfSyncLibraryWasOff()
+        XCTAssertEqual(viewModel.playlistState, .loading)
+
+        source.playlists = [try AppleMusicFixtures.playlist(id: "p.1", name: "Road")]
+        await nextLook(viewModel, clock)
+        XCTAssertEqual(viewModel.playlistState.currentValue?.map(\.id), ["p.1"])
+    }
+
     /// Sync Library turned on while Wax stays in front (or read off for a moment right after a
     /// sign-in): the account's change reads the library again, without leaving Wax and coming back.
     @MainActor

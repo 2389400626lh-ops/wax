@@ -137,13 +137,15 @@ extension PlaylistBrowserViewModel {
     static let maxLibraryArrivalReads = 60
 
     /// Why this part read empty: still arriving only as long as the bound on looking again
-    /// allows. Sync Library off is said at once and starts no looks (#661); coming back to Wax
-    /// after turning it on reads again (``readAgainIfSyncLibraryWasOff()``).
+    /// allows, and when Sync Library can't be read, rather than say to turn on a setting that
+    /// may be on. Sync Library off is said at once and starts no looks (#661); coming back to
+    /// Wax after turning it on reads again (``readAgainIfSyncLibraryWasOff()``).
     func whyReadEmpty(_ part: MusicLibraryPart) async -> MusicLibraryEmptyRead {
         let generation = libraryArrivalGeneration
         var why = await api.whyLibraryReadEmpty(part)
         // An answer about an account that left meanwhile starts no looks.
         guard generation == libraryArrivalGeneration else { return .empty }
+        if why == .syncLibraryUnknown { why = .stillArriving }
         if why == .stillArriving, libraryArrivalReads >= Self.maxLibraryArrivalReads { why = .empty }
         return why
     }
@@ -152,19 +154,23 @@ extension PlaylistBrowserViewModel {
     /// it may be on now, so those parts are read again. Then the library is on its way, which
     /// shows as loading until it is here (#654).
     func readAgainIfSyncLibraryWasOff() async {
-        // Each part is read again only once it is on its way: not while the setting is still
-        // off (Liked Songs would flash a spinner on every switch back), and not when the check
-        // fails offline, which would put "No playlists" in place of the message.
-        if playlistState == .empty(.syncLibraryOff), await whyReadEmpty(.playlists) == .stillArriving,
-            playlistState == .empty(.syncLibraryOff)
-        {
+        let playlistsSayOff = playlistState == .empty(.syncLibraryOff)
+        let likedSongsSayOff = showsLikedSongs && detailState == .empty(.syncLibraryOff)
+        guard playlistsSayOff || likedSongsSayOff else { return }
+        let session = detailSession
+        let generation = libraryArrivalGeneration
+        // A part is read again only once Sync Library is confirmed on: not while it is still off
+        // (Liked Songs would flash a spinner on every switch back), and not when a check fails
+        // offline, which would put loading or "No playlists" in place of the message.
+        let playlistsArrive = playlistsSayOff ? await api.whyLibraryReadEmpty(.playlists) == .stillArriving : false
+        let likedSongsArrive = likedSongsSayOff ? await api.whyLibraryReadEmpty(.songs) == .stillArriving : false
+        guard generation == libraryArrivalGeneration, playlistsArrive || likedSongsArrive else { return }
+        // Turning Sync Library on starts a new arrival, with its own bound on looking again.
+        libraryArrivalReads = 0
+        if playlistsArrive, playlistState == .empty(.syncLibraryOff) {
             await refreshPlaylists(trigger: .automatic)
         }
-        if showsLikedSongs, detailState == .empty(.syncLibraryOff) {
-            let session = detailSession
-            guard await whyReadEmpty(.songs) == .stillArriving, session == detailSession,
-                showsLikedSongs, detailState == .empty(.syncLibraryOff)
-            else { return }
+        if likedSongsArrive, session == detailSession, showsLikedSongs, detailState == .empty(.syncLibraryOff) {
             await refreshSelectedPlaylist()
         }
     }
