@@ -2,6 +2,16 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.142] - 2026-12-02
+
+### Fixed
+
+- In playlists with thousands of songs, the menu bar's Add to Queue and Pin items were recalculated on every selection update, even when the selected songs had not changed. That was wasted work on the main thread, which made large playlists feel heavier to click through. The menu bar items are only recalculated when the selected songs actually change. ([#698](https://github.com/isaaclins/wax/issues/698), [#884](https://github.com/isaaclins/wax/pull/884))
+
+### Behind the scenes
+
+- Some window resize tests could check the result before work on the main thread had finished, so a check that said nothing re-rendered could pass without really testing it. The resize test helpers now wait for main-thread work to finish before they run their checks. ([#695](https://github.com/isaaclins/wax/issues/695), [#885](https://github.com/isaaclins/wax/pull/885))
+
 ## [0.8.141] - 2026-12-02
 
 ### Fixed
