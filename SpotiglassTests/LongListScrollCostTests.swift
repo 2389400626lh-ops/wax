@@ -412,7 +412,7 @@ final class LongListScrollCostTests: XCTestCase {
     /// it never saw: 5 to 11, and 11 (#718).
     func testArrowKeysAfterAShiftClickUpwardsGoOnFromTheClickedSong() throws {
         let covers = [try XCTUnwrap(URL(string: "https://covers.invalid/cover.jpg"))]
-        let tracks = TrackRowViewModel.numberedPlaylistRows((0..<20).map { track($0, covers: covers) })
+        let tracks = TrackRowViewModel.numberedPlaylistRows((0..<20).map { track($0, covers: covers, id: "t\($0)") })
         let positions = TrackListSelectionShortcuts.positions(of: tracks)
         func ids(_ rows: ClosedRange<Int>) -> Set<String> { Set(rows.map { "t\($0)" }) }
         var selection: Set<String> = []
