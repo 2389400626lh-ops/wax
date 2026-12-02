@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.132] - 2026-12-02
+
+### Fixed
+
+- With an Apple Music subscription that can't play, or when that's unknown, Wax asked Apple for a fresh sign-in check every time it came back to the front. Each check was a round trip to Apple, even when nothing had changed. Wax reuses a recent sign-in answer when you switch back from other apps, and asks Apple again only when the answer could have changed. ([#666](https://github.com/isaaclins/wax/issues/666), [#855](https://github.com/isaaclins/wax/pull/855))
+
 ## [0.8.131] - 2026-12-02
 
 ### Fixed
