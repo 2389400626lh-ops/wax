@@ -362,13 +362,13 @@ extension PlaylistBrowserViewModel {
             return
         }
         guard await ensureEditAllowed(.addToLikedSongs) else { return }
+        let marks = markOpenAlbumRows(Set(ids), inLibrary: true)
         do {
             try await api.saveTracks(ids: ids, shown: rows.compactMap(\.shownTrack))
             dropSavedTrackStatesTheProviderNowAnswers()
             for id in ids {
                 savedTrackStates[id] = true
             }
-            markOpenAlbumRows(Set(ids), inLibrary: true)
             // Albums whose songs these are may have changed too; they load again when shown.
             savedAlbumStates = [:]
             invalidateLikedSongsCache()
@@ -381,8 +381,9 @@ extension PlaylistBrowserViewModel {
                     )))
         } catch let partial as MusicLibraryPartialEditError {
             logPartialEdit(partial, playlistID: SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID)
-            await showPartialLikedSongsEdit(partial, ids: ids, isSaved: true)
+            await showPartialLikedSongsEdit(partial, ids: ids, isSaved: true, marks: marks)
         } catch {
+            undoOpenAlbumMarks(marks)
             trackMutationToast = Self.failureToast(error, operation: .addToLikedSongs)
         }
     }
@@ -400,13 +401,13 @@ extension PlaylistBrowserViewModel {
             return
         }
         guard await ensureEditAllowed(.removeFromLikedSongs) else { return }
+        let marks = markOpenAlbumRows(Set(ids), inLibrary: false)
         do {
             try await api.removeSavedTracks(ids: ids)
             dropSavedTrackStatesTheProviderNowAnswers()
             for id in ids {
                 savedTrackStates[id] = false
             }
-            markOpenAlbumRows(Set(ids), inLibrary: false)
             // Albums whose songs these are may have changed too; they load again when shown.
             savedAlbumStates = [:]
             invalidateLikedSongsCache()
@@ -421,31 +422,42 @@ extension PlaylistBrowserViewModel {
         } catch let partial as MusicLibraryPartialEditError {
             logPartialEdit(partial, playlistID: SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID)
             recountPlaylistTracksAfterLibraryRemoval()
-            await showPartialLikedSongsEdit(partial, ids: ids, isSaved: false)
+            await showPartialLikedSongsEdit(partial, ids: ids, isSaved: false, marks: marks)
         } catch {
+            undoOpenAlbumMarks(marks)
             trackMutationToast = Self.failureToast(error, operation: .removeFromLikedSongs)
         }
     }
 
-    /// Moves the "In your library" mark on the open album page's rows whose songs were just saved
-    /// or removed; the marks came with the page's load and would otherwise stay as they were
-    /// until the album opens again (#668). `ids` are catalog IDs (`catalogTrackIDs`); `nil`
-    /// marks every row, for the album itself saved or removed.
-    func markOpenAlbumRows(_ ids: Set<String>?, inLibrary: Bool, albumID: String? = nil) {
+    /// The "In your library" marks one edit moved on an album page, so a failed edit can put
+    /// them back.
+    struct OpenAlbumMarks {
+        let albumID: String
+        let ids: Set<String>
+        let inLibrary: Bool
+    }
+
+    /// Moves the "In your library" mark on the open album page's rows whose songs are being saved
+    /// or removed, before the request goes out; the marks came with the page's load and would
+    /// otherwise stay as they were until the album opens again (#668). `ids` are catalog IDs
+    /// (`catalogTrackIDs`); `nil` marks every row, for the album itself saved or removed.
+    /// Returns what it moved, for `undoOpenAlbumMarks` when the edit fails.
+    @discardableResult
+    func markOpenAlbumRows(_ ids: Set<String>?, inLibrary: Bool, albumID: String? = nil) -> OpenAlbumMarks? {
         guard supportedLibraryEdits.contains(.markSavedSongs),
             case .playlist(let detail)? = detailState.currentValue,
             detail.playlist.isAlbumDetail,
             albumID == nil || detail.playlist.id == albumID
-        else { return }
-        var changed = false
+        else { return nil }
+        var changed: Set<String> = []
         let tracks = detail.tracks.map { row in
             guard row.isInLibrary != inLibrary, let id = LibraryEditableTrackURI.trackID(row.playableURI),
                 ids?.contains(id) ?? true
             else { return row }
-            changed = true
+            changed.insert(id)
             return row.marked(inLibrary: inLibrary)
         }
-        guard changed else { return }
+        guard !changed.isEmpty else { return nil }
         let marked = BrowsingDetailContent.playlist(PlaylistDetailViewModel(playlist: detail.playlist, tracks: tracks))
         switch detailState {
         case .loaded: detailState = .loaded(marked)
@@ -453,6 +465,16 @@ extension PlaylistBrowserViewModel {
         case .staleCache(_, let error): detailState = .staleCache(marked, error)
         case .loading, .empty, .error: break
         }
+        return OpenAlbumMarks(albumID: detail.playlist.id, ids: changed, inLibrary: inLibrary)
+    }
+
+    /// Puts back the marks an edit moved, except on the songs in `kept`, which went through.
+    /// Only on the same album page, still open.
+    func undoOpenAlbumMarks(_ marks: OpenAlbumMarks?, kept: Set<String> = []) {
+        guard let marks else { return }
+        let undone = marks.ids.subtracting(kept)
+        guard !undone.isEmpty else { return }
+        markOpenAlbumRows(undone, inLibrary: !marks.inLibrary, albumID: marks.albumID)
     }
 
     func logPartialEdit(_ partial: MusicLibraryPartialEditError, playlistID: String) {
@@ -465,15 +487,17 @@ extension PlaylistBrowserViewModel {
     /// A like or unlike that stopped part way: the songs sent before the failure changed, the
     /// rest are asked again, and Liked Songs reloads (#596). Batches go in the order of `ids`
     /// with repeats left out, so the first `completed` of those are the ones that changed.
-    private func showPartialLikedSongsEdit(_ partial: MusicLibraryPartialEditError, ids: [String], isSaved: Bool) async
-    {
+    /// The album page's marks moved before the request; the songs that didn't go through get theirs back.
+    private func showPartialLikedSongsEdit(
+        _ partial: MusicLibraryPartialEditError, ids: [String], isSaved: Bool, marks: OpenAlbumMarks?
+    ) async {
         var seen: Set<String> = []
         let unique = ids.filter { seen.insert($0).inserted }
         dropSavedTrackStatesTheProviderNowAnswers()
         for id in unique.prefix(partial.completed) {
             savedTrackStates[id] = isSaved
         }
-        markOpenAlbumRows(Set(unique.prefix(partial.completed)), inLibrary: isSaved)
+        undoOpenAlbumMarks(marks, kept: Set(unique.prefix(partial.completed)))
         for id in unique.dropFirst(partial.completed) {
             savedTrackStates.removeValue(forKey: id)
         }

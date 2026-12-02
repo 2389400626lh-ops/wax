@@ -418,6 +418,7 @@ extension PlaylistBrowserViewModel {
             return
         }
         savedAlbumStates[albumID] = !isSaved
+        let marks = markOpenAlbumRows(nil, inLibrary: !isSaved, albumID: albumID)
         do {
             if isSaved {
                 try await api.removeSavedAlbums(ids: [albumID])
@@ -426,7 +427,6 @@ extension PlaylistBrowserViewModel {
             }
             // The album's songs changed too; their liked state loads again when a menu needs it.
             forgetSavedTrackStates()
-            markOpenAlbumRows(nil, inLibrary: !isSaved, albumID: albumID)
             invalidateLikedSongsCache()
             if isSaved { recountPlaylistTracksAfterLibraryRemoval() }
             await refreshLikedSongsDetailAfterMutation()
@@ -439,6 +439,7 @@ extension PlaylistBrowserViewModel {
                     )))
         } catch {
             savedAlbumStates[albumID] = isSaved
+            undoOpenAlbumMarks(marks)
             trackMutationToast = Self.failureToast(error, operation: .saveAlbum)
         }
     }

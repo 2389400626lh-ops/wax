@@ -236,6 +236,49 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         XCTAssertEqual(markedSongs(viewModel), ["Song 101"])
     }
 
+    /// The check moves when Save to Library is picked, not once Apple Music has answered.
+    func testTheCheckMovesBeforeTheSaveIsAnswered() async throws {
+        let api = LibraryEditsMockAPI(edits: .all)
+        let viewModel = await openAlbum(api, saved: [])
+        let gate = LibraryEditsGate()
+        api.saveGate = gate
+
+        let row = try albumRow(viewModel, "Song 102")
+        let saving = Task { await viewModel.favoriteRows([row]) }
+        await waitUntil("the row's check", changes: viewModel.$detailState) {
+            self.markedSongs(viewModel) == ["Song 102"]
+        }
+        XCTAssertEqual(api.calls, [], "the save is still waiting for its answer")
+        gate.open()
+        await saving.value
+
+        XCTAssertEqual(markedSongs(viewModel), ["Song 102"])
+    }
+
+    /// A save of two songs that stops after the first: only that one keeps its check.
+    func testASaveThatPartlyWentThroughChecksOnlyTheSongsItSaved() async throws {
+        let api = LibraryEditsMockAPI(edits: .all)
+        let viewModel = await openAlbum(api, saved: [])
+        api.error = MusicLibraryPartialEditError(
+            step: "save to library", completed: 1, total: 2, underlying: URLError(.notConnectedToInternet))
+
+        await viewModel.favoriteRows([try albumRow(viewModel, "Song 102"), try albumRow(viewModel, "Song 103")])
+
+        XCTAssertEqual(markedSongs(viewModel), ["Song 102"])
+    }
+
+    func testAFailedAlbumRemovalPutsTheChecksBack() async {
+        let api = LibraryEditsMockAPI(edits: .all)
+        api.albumSaved = true
+        let viewModel = await openAlbum(api, saved: ["101", "102", "103"])
+        await viewModel.loadSavedAlbumState(for: "1440")
+        api.error = URLError(.notConnectedToInternet)
+
+        await viewModel.toggleAlbumInLibrary(albumID: "1440", albumName: "Computer World", confirmed: true)
+
+        XCTAssertEqual(markedSongs(viewModel), ["Song 101", "Song 102", "Song 103"])
+    }
+
     /// Add Album to Library and Remove Album from Library on the open album mark or clear every song.
     func testSavingOrRemovingTheOpenAlbumMarksOrClearsEverySong() async {
         let api = LibraryEditsMockAPI(edits: .all)
@@ -775,7 +818,11 @@ final class LibraryEditsMockAPI: MusicBrowsingProvider {
         ids.map { _ in albumSaved }
     }
 
+    /// Holds Save to Library until `open()`.
+    var saveGate: LibraryEditsGate?
+
     func saveTracks(ids: [String]) async throws {
+        await saveGate?.wait()
         if let error { throw error }
         calls.append("saveTracks(\(ids.joined(separator: ",")))")
     }
