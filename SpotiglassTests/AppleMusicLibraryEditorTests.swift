@@ -1770,9 +1770,17 @@ final class EditTestContentSource: AppleMusicContentSource, @unchecked Sendable 
     /// Thrown by the playlists read while set.
     var playlistsError: Error?
 
+    /// Holds the playlists read after it read its first page, with `onLibraryPlaylists` run then.
+    var libraryPlaylistsGate: LibraryEditsGate?
+    var onLibraryPlaylists: (@Sendable () -> Void)?
+
     func libraryPlaylists(limit: Int, offset: Int) async throws -> [Playlist] {
         if let playlistsError { throw playlistsError }
-        return offset == 0 ? playlists : []
+        let page = offset == 0 ? playlists : []
+        let gate = libraryPlaylistsGate
+        onLibraryPlaylists?()
+        await gate?.wait()
+        return page
     }
     /// Holds the batch read, with `onLibraryTracks` run once it started.
     var libraryTracksGate: LibraryEditsGate?

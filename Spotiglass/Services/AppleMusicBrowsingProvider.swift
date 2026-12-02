@@ -177,6 +177,9 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
     /// The library playlists, each with the cover the Music app shows for it, Apple's
     /// generated ones included (#477).
     func libraryPlaylists(limit: Int) async throws -> [MusicPlaylistSummary] {
+        // A sign-out or account change while the pages are read must not bring this read's
+        // playlists back as the new account's (#712).
+        let mark = editor.pending.playlistsReadMark
         let playlists = try await readLibraryPlaylists(pageSize: max(1, limit))
         let counts = await trackCountCache.counts(
             forVersions: Dictionary(
@@ -193,7 +196,9 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
                     fallbackOwnerName: libraryOwnerName,
                     cachedTrackCount: cached
                 )
-            })
+            },
+            readSince: mark
+        )
     }
 
     private func readLibraryPlaylists(pageSize: Int) async throws -> [Playlist] {

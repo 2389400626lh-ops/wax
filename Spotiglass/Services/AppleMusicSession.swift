@@ -42,6 +42,9 @@ final class AppleMusicSession: ObservableObject {
     @Published private(set) var canPlayCatalogContent: Bool?
 
     private let authorization: any AppleMusicAuthorizing
+    /// The library edits Wax lays over its reads: they belong to the account signed in now, so
+    /// a sign-out forgets them (#712).
+    private let pendingEdits: AppleMusicPendingLibraryEdits
     /// The sign-in check's grace period and the signed-out recheck wait on this clock (a test
     /// steps it).
     private let clock: any PlaybackClock
@@ -59,10 +62,18 @@ final class AppleMusicSession: ObservableObject {
 
     init(
         authorization: any AppleMusicAuthorizing = SystemAppleMusicAuthorization(),
-        clock: any PlaybackClock = ContinuousClock()
+        clock: any PlaybackClock = ContinuousClock(),
+        pendingEdits: AppleMusicPendingLibraryEdits = .shared
     ) {
         self.authorization = authorization
         self.clock = clock
+        self.pendingEdits = pendingEdits
+    }
+
+    /// Apple Music was removed from Wax: what it remembers of that account's library goes with it,
+    /// so adding it again under another Apple Account starts clean (#712).
+    func forgetAccount() {
+        pendingEdits.forgetAccount()
     }
 
     /// How long the window waits on the sign-in check before it shows the library anyway. The
@@ -132,8 +143,13 @@ final class AppleMusicSession: ObservableObject {
     /// out of Music while Spotiglass is open shows without a relaunch (#654). `afterEach` runs
     /// after each refresh, e.g. to read the library again once Sync Library turned on (#661).
     func followAccountChanges(afterEach: @MainActor () async -> Void = {}) async {
+        // Nothing followed the account while Wax showed another service, and the stream doesn't
+        // repeat a change from then: the playlists read before may be another account's (#712).
+        pendingEdits.forgetListedPlaylists()
         for await _ in authorization.accountChanges() {
             guard !Task.isCancelled else { return }
+            // Possibly another Apple Account now: its playlists aren't the ones read before.
+            pendingEdits.forgetListedPlaylists()
             await refresh()
             await afterEach()
         }
@@ -179,6 +195,10 @@ final class AppleMusicSession: ObservableObject {
             state = .denied
         @unknown default:
             state = .denied
+        }
+        // No account to read any more: the next one that signs in has its own library (#712).
+        if state == .signedOut || state == .denied {
+            pendingEdits.forgetAccount()
         }
     }
 

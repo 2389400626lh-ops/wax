@@ -650,6 +650,7 @@ struct RootView: View {
                 // showing the library and place from before the sign-out.
                 if !serviceStore.isAdded(.appleMusic), serviceStore.pendingAddition != .appleMusic {
                     sceneHost.discardBrowserViewModel(for: .appleMusic)
+                    appleMusicSession.forgetAccount()
                 }
             }
             .onChange(of: serviceStore.pendingAddition) { old, new in
