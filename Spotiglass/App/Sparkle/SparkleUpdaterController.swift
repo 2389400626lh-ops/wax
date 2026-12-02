@@ -5,13 +5,15 @@ import Sparkle
 /// and in screenshot mode (no update prompt in a capture).
 final class SparkleUpdaterController {
     let standardController: SPUStandardUpdaterController
+    /// Sparkle holds its user driver's delegate weakly.
+    private let releaseNotesDelegate = SkippedVersionsReleaseNotesDelegate()
 
     init() {
         let startUpdater = !AppMetadata.isRunningUnitTests && !ScreenshotMode.isActive
         standardController = SPUStandardUpdaterController(
             startingUpdater: startUpdater,
             updaterDelegate: nil,
-            userDriverDelegate: nil
+            userDriverDelegate: releaseNotesDelegate
         )
     }
 
