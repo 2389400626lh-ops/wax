@@ -2,6 +2,16 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.146] - 2026-12-02
+
+### Fixed
+
+- The In your library section on an Apple Music artist page stopped at 20 albums and 50 songs, so the rest of what you had saved from that artist could not be reached. A Show more from your library button under the section reveals the rest, 50 songs and 20 albums at a time, until everything saved from the artist is on the page. ([#690](https://github.com/isaaclins/wax/issues/690), [#878](https://github.com/isaaclins/wax/pull/878))
+
+### Behind the scenes
+
+- On a full latency test run, Next song (⇧⌘→) and the sidebar toggle (⌘S) sometimes took just over 50 ms, and neither was listed as a known slow interaction, so the run failed. Both are listed as known slow interactions with their measured times, so the full latency run passes again. ([#873](https://github.com/isaaclins/wax/issues/873), [#876](https://github.com/isaaclins/wax/pull/876))
+
 ## [0.8.145] - 2026-12-02
 
 ### Fixed
