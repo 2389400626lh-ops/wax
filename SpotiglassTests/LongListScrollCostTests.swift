@@ -22,9 +22,17 @@ final class LongListScrollCostTests: XCTestCase {
     /// Times only mean something in an optimized build; a Debug one takes several times as long.
     private static let checksTimes = !_isDebugAssertConfiguration()
 
+    /// The id of song `index`. Its own prefix, so a row a window of this test leaves behind can't
+    /// be counted as a row of another test's list (`PlayPauseRenderScopeTests` uses `t1`...).
+    private static func songID(_ index: Int) -> String { "long-list-\(index)" }
+
     private var coverURLs: [URL] = []
-    /// Whether this machine hands a posted click to the test's window (``click(_:row:modifiers:)``).
-    private var clicksReachTheWindow = true
+    /// Whether a click posted on this machine selects the row it lands on. GitHub's runners hand
+    /// posted clicks to the window and its views, but the list's own click doesn't select a row
+    /// there (shift-clicks and keys, which the song list handles in its own code, do); CI says so
+    /// with `TEST_RUNNER_WAX_POSTED_CLICKS_DONT_SELECT=1`, which xcodebuild hands the tests as
+    /// `WAX_POSTED_CLICKS_DONT_SELECT`. Everywhere else a click that didn't select fails (#748).
+    private let postedClicksSelectRows = ProcessInfo.processInfo.environment["WAX_POSTED_CLICKS_DONT_SELECT"] != "1"
 
     override func tearDown() {
         ViewBodyTally.counts = nil
@@ -127,7 +135,7 @@ final class LongListScrollCostTests: XCTestCase {
             ViewBodyTally.counts?["TrackListRows"],
             "the list built its rows again, so this didn't test the rows it keeps")
         let stale = (visible.location..<(visible.location + visible.length)).filter {
-            ViewBodyTally.counts?["TrackListRow:t\($0)"] == nil
+            ViewBodyTally.counts?["TrackListRow:\(Self.songID($0))"] == nil
         }
         XCTAssertEqual(stale, [], "these rows on screen kept their English text")
     }
@@ -172,23 +180,31 @@ final class LongListScrollCostTests: XCTestCase {
         // Clicks go through the app's event queue the way the mouse's do. In the app the table
         // doesn't have the keyboard before the first click (the sidebar does), so neither does
         // it here; that click selects the row and gives the table the keyboard (#628). It is the
-        // one that was slow: about 55 ms against 20 for every later click (#689). The table takes
-        // the keyboard from AppKit now: SwiftUI's own focus state stayed behind when the keyboard
-        // left outside SwiftUI, and then a click sometimes didn't hand it back (#748).
-        host.window.makeFirstResponder(nil)
+        // one that was slow: about 55 ms against 20 for every later click (#689). The keyboard
+        // goes to the sidebar's list, a view SwiftUI's focus follows: taking it away with
+        // `makeFirstResponder(nil)` left SwiftUI's focus state saying the song list still had it,
+        // and the click then sometimes didn't move it back (#748).
+        try await giveSidebarTheKeyboard(host)
         measure("click") { click(host, row: middle) }
-        XCTAssertEqual(browser.selectedDetailTrackIDs, ["t\(middle)"], "the click didn't select its row")
-        XCTAssertNotNil(ViewBodyTally.counts?["TrackListRow:t\(middle)"], "the clicked row didn't show it is selected")
+        XCTAssertEqual(browser.selectedDetailTrackIDs, [Self.songID(middle)], "the click didn't select its row")
+        XCTAssertNotNil(
+            ViewBodyTally.counts?["TrackListRow:\(Self.songID(middle))"], "the clicked row didn't show it is selected")
         // The keyboard comes with the click itself, so only a machine that hands the window its
         // clicks can tell.
-        if clicksReachTheWindow {
-            XCTAssertTrue(host.window.firstResponder === table, "the click left the table without the keyboard")
+        if postedClicksSelectRows {
+            XCTAssertTrue(host.window.firstResponder === table, "the click left the keyboard in the sidebar")
+            // And again, once SwiftUI has seen the list lose it and get it back. This click is on
+            // the row already selected, which hands the table the keyboard a moment later (#689).
+            try await giveSidebarTheKeyboard(host)
+            click(host, row: middle)
+            await AppKitTestSupport.settle()
+            XCTAssertTrue(host.window.firstResponder === table, "the second click left the keyboard in the sidebar")
         }
         measure("click another") { click(host, row: middle + 1) }
-        XCTAssertEqual(browser.selectedDetailTrackIDs, ["t\(middle + 1)"])
+        XCTAssertEqual(browser.selectedDetailTrackIDs, [Self.songID(middle + 1)])
         // Shift-click and ⌘A are caught on their way to the window, so they're only checked where
         // posted events reach it (not on GitHub's runners).
-        if clicksReachTheWindow {
+        if postedClicksSelectRows {
             // A shift-click 29 songs further down, scrolled to as someone would: the 30 songs from the
             // last one clicked. When the table made this selection, SwiftUI built every row it added,
             // on screen or not (#694).
@@ -197,12 +213,12 @@ final class LongListScrollCostTests: XCTestCase {
             // the first one, as the table does. The list notes the ⌘-click on its way to the table;
             // the table reads ⌘ from the keyboard, which a test can't press, so where it took the
             // click as a plain one the selection is set as its ⌘-click leaves it.
-            let picked = "t\(start - 3)"
+            let picked = Self.songID(start - 3)
             click(host, row: start - 3)
             XCTAssertEqual(browser.selectedDetailTrackIDs, [picked])
             click(host, row: start, modifiers: .command)
-            if browser.selectedDetailTrackIDs != [picked, "t\(start)"] {
-                browser.selectedDetailTrackIDs = [picked, "t\(start)"]
+            if browser.selectedDetailTrackIDs != [picked, Self.songID(start)] {
+                browser.selectedDetailTrackIDs = [picked, Self.songID(start)]
             }
             await AppKitTestSupport.settle()
             scrollTo(
@@ -211,52 +227,53 @@ final class LongListScrollCostTests: XCTestCase {
                     - table.rect(ofRow: start + 1).minY)
             measure("shift-click 30") { click(host, row: start + 29, modifiers: .shift) }
             XCTAssertEqual(
-                browser.selectedDetailTrackIDs, Set((start...(start + 29)).map { "t\($0)" } + [picked]),
+                browser.selectedDetailTrackIDs, Set((start...(start + 29)).map { Self.songID($0) } + [picked]),
                 "shift-click didn't select the songs from the last clicked one, next to the ⌘-clicked one"
             )
             // Another shift-click extends from the same song, not from the end of the range, and
             // swaps only the range.
             click(host, row: start + 27, modifiers: .shift)
-            XCTAssertEqual(browser.selectedDetailTrackIDs, Set((start...(start + 27)).map { "t\($0)" } + [picked]))
+            XCTAssertEqual(
+                browser.selectedDetailTrackIDs, Set((start...(start + 27)).map { Self.songID($0) } + [picked]))
             // A shift-click upwards, then the arrow keys: they go on from the clicked song, as a
             // plain table's do, not from the bottom of the range (#718).
             // Below the range: a posted click on a song already selected among others doesn't
             // reach the table as a click that selects it alone.
             let bottom = start + 28
             click(host, row: bottom)
-            XCTAssertTrue(clicksReachTheWindow, "the click the arrow keys start from didn't reach the window")
             click(host, row: bottom - 7, modifiers: .shift)
-            XCTAssertEqual(browser.selectedDetailTrackIDs, Set(((bottom - 7)...bottom).map { "t\($0)" }))
+            XCTAssertEqual(browser.selectedDetailTrackIDs, Set(((bottom - 7)...bottom).map { Self.songID($0) }))
             measure("shift-down") { press(host, arrow: .down, modifiers: .shift) }
             XCTAssertEqual(
-                browser.selectedDetailTrackIDs, Set(((bottom - 6)...bottom).map { "t\($0)" }),
+                browser.selectedDetailTrackIDs, Set(((bottom - 6)...bottom).map { Self.songID($0) }),
                 "shift-down after a shift-click upwards didn't shrink the range from the top"
             )
             press(host, arrow: .up, modifiers: .shift)
             press(host, arrow: .up, modifiers: .shift)
-            XCTAssertEqual(browser.selectedDetailTrackIDs, Set(((bottom - 8)...bottom).map { "t\($0)" }))
+            XCTAssertEqual(browser.selectedDetailTrackIDs, Set(((bottom - 8)...bottom).map { Self.songID($0) }))
             measure("down") { press(host, arrow: .down) }
             XCTAssertEqual(
-                browser.selectedDetailTrackIDs, ["t\(bottom - 7)"],
+                browser.selectedDetailTrackIDs, [Self.songID(bottom - 7)],
                 "down after a shift-click upwards didn't go to the song below the clicked one"
             )
             // Down again goes on from there, not from the table's own older state.
             press(host, arrow: .down)
-            XCTAssertEqual(browser.selectedDetailTrackIDs, ["t\(bottom - 6)"])
+            XCTAssertEqual(browser.selectedDetailTrackIDs, [Self.songID(bottom - 6)])
             // Held down, the key repeats faster than the page hands each selection back: every
             // repeat still goes on from the song the one before moved to.
             press(host, arrow: .down, modifiers: .shift, repeats: 4)
             XCTAssertEqual(
-                browser.selectedDetailTrackIDs, Set(((bottom - 6)...(bottom - 2)).map { "t\($0)" }),
+                browser.selectedDetailTrackIDs, Set(((bottom - 6)...(bottom - 2)).map { Self.songID($0) }),
                 "a held shift-down went back to the table's arrow keys")
             press(host, arrow: .down, repeats: 4)
             XCTAssertEqual(
-                browser.selectedDetailTrackIDs, ["t\(bottom + 2)"], "a held down went back to the table's arrow keys")
+                browser.selectedDetailTrackIDs, [Self.songID(bottom + 2)],
+                "a held down went back to the table's arrow keys")
             let back = host.scrollView.contentView.bounds.origin.y
             scrollTo(host, y: back - (table.rect(ofRow: start + 29).minY - table.rect(ofRow: start + 1).minY))
         }
         measure("click one") { click(host, row: middle) }
-        XCTAssertEqual(browser.selectedDetailTrackIDs, ["t\(middle)"])
+        XCTAssertEqual(browser.selectedDetailTrackIDs, [Self.songID(middle)])
 
         // A right-click: the menu the table hands AppKit for the row, built in full.
         let rowRect = table.rect(ofRow: middle)
@@ -282,14 +299,14 @@ final class LongListScrollCostTests: XCTestCase {
         // Starting a song in the list: the row and the player bar show it.
         let nowPlaying = PlaybackNowPlaying(
             name: "Song", artists: ["Artist"], albumName: nil, albumID: nil, albumArtURL: nil,
-            durationMilliseconds: 180_000, positionMilliseconds: 0, uri: "spotify:track:t\(middle)"
+            durationMilliseconds: 180_000, positionMilliseconds: 0, uri: "spotify:track:\(Self.songID(middle))"
         )
         measure("start playback", showsInPlayerBar: true) { host.playback.setConnectionState(.playing(nowPlaying)) }
         measure("pause", showsInPlayerBar: true) { host.playback.setConnectionState(.paused(nowPlaying)) }
 
         // ⌘A, pressed on the table. When the table selected them itself, SwiftUI built all
         // 2,000 rows and it took seconds (#694).
-        if clicksReachTheWindow {
+        if postedClicksSelectRows {
             XCTAssertTrue(host.window.firstResponder === table, "the table lost the keyboard")
             measure("select all") { press(host, "a", modifiers: .command) }
             XCTAssertEqual(browser.selectedDetailTrackIDs.count, Self.trackCount, "⌘A didn't select every song")
@@ -297,9 +314,9 @@ final class LongListScrollCostTests: XCTestCase {
 
         let report =
             times.map { String(format: "%@ %.1f ms", $0.0, $0.1 * 1000) }.joined(separator: ", ")
-            + (clicksReachTheWindow
+            + (postedClicksSelectRows
                 ? ""
-                : " (clicks made by the table, shift-click and ⌘A not checked: this machine doesn't hand posted events to the window)")
+                : " (clicks made by the table, shift-click and ⌘A not checked: posted clicks don't select rows on this machine)")
         XCTContext.runActivity(named: "LongListInteractions \(report)") { _ in }
         print("LongListInteractions \(report)")
         if Self.checksTimes {
@@ -315,7 +332,7 @@ final class LongListScrollCostTests: XCTestCase {
     /// here too, without the window: GitHub's runners don't hand posted clicks to it.
     func testAShiftClickSelectsFromTheLastClickedSong() throws {
         let covers = [try XCTUnwrap(URL(string: "https://covers.invalid/cover.jpg"))]
-        let tracks = TrackRowViewModel.numberedPlaylistRows((0..<10).map { track($0, covers: covers) })
+        let tracks = TrackRowViewModel.numberedPlaylistRows((0..<10).map { track($0, covers: covers, id: "t\($0)") })
         let positions = TrackListSelectionShortcuts.positions(of: tracks)
         func extend(to row: Int, from anchor: Int?, keeping base: Set<String> = []) -> Set<String> {
             TrackListSelectionShortcuts.extend(
@@ -340,7 +357,7 @@ final class LongListScrollCostTests: XCTestCase {
     /// the bookkeeping the clicks go through on a Mac.
     func testShiftClicksKeepWhatTheTableKeeps() throws {
         let covers = [try XCTUnwrap(URL(string: "https://covers.invalid/cover.jpg"))]
-        let tracks = TrackRowViewModel.numberedPlaylistRows((0..<20).map { track($0, covers: covers) })
+        let tracks = TrackRowViewModel.numberedPlaylistRows((0..<20).map { track($0, covers: covers, id: "t\($0)") })
         let positions = TrackListSelectionShortcuts.positions(of: tracks)
         func ids(_ rows: [Int]) -> Set<String> { Set(rows.map { "t\($0)" }) }
         var selection: Set<String> = []
@@ -425,7 +442,7 @@ final class LongListScrollCostTests: XCTestCase {
     /// it never saw: 5 to 11, and 11 (#718).
     func testArrowKeysAfterAShiftClickUpwardsGoOnFromTheClickedSong() throws {
         let covers = [try XCTUnwrap(URL(string: "https://covers.invalid/cover.jpg"))]
-        let tracks = TrackRowViewModel.numberedPlaylistRows((0..<20).map { track($0, covers: covers) })
+        let tracks = TrackRowViewModel.numberedPlaylistRows((0..<20).map { track($0, covers: covers, id: "t\($0)") })
         let positions = TrackListSelectionShortcuts.positions(of: tracks)
         func ids(_ rows: ClosedRange<Int>) -> Set<String> { Set(rows.map { "t\($0)" }) }
         var selection: Set<String> = []
@@ -618,12 +635,14 @@ final class LongListScrollCostTests: XCTestCase {
         return urls
     }
 
-    private func track(_ index: Int, covers: [URL]) -> MusicPlaylistTrackItem {
-        MusicPlaylistTrackItem(
-            id: "t\(index)",
+    /// Song `index`; `id` is for lists that never reach a window (the selection checks above).
+    private func track(_ index: Int, covers: [URL], id: String? = nil) -> MusicPlaylistTrackItem {
+        let id = id ?? Self.songID(index)
+        return MusicPlaylistTrackItem(
+            id: id,
             content: .track(
                 MusicTrack(
-                    id: "t\(index)",
+                    id: id,
                     name: "Song number \(index) with a longer title",
                     artists: ["Artist \(index % 97)", "Featured \(index % 13)"],
                     artistRefs: [
@@ -635,7 +654,7 @@ final class LongListScrollCostTests: XCTestCase {
                     isExplicit: index % 5 == 0,
                     isPlayable: true,
                     linkedFromID: nil,
-                    uri: "spotify:track:t\(index)"
+                    uri: "spotify:track:\(id)"
                 ))
         )
     }
@@ -702,25 +721,57 @@ final class LongListScrollCostTests: XCTestCase {
     }
 
     /// A click on `row`, posted to the app's event queue and handed out from it as the app's own
-    /// event loop does, so the app sees it as the current event. GitHub's runners don't hand a
-    /// posted click to the window; there the table selects the row itself, as its own click does,
-    /// and the report says so.
-    private func click(_ host: Host, row: Int, modifiers: NSEvent.ModifierFlags = []) {
-        defer {
-            if modifiers.isEmpty, host.browser.selectedDetailTrackIDs != ["t\(row)"] {
-                clicksReachTheWindow = false
-                host.table.selectRowIndexes([row], byExtendingSelection: false)
-            }
-        }
+    /// event loop does, so the app sees it as the current event. Where posted clicks don't select
+    /// rows (GitHub's runners, see ``postedClicksSelectRows``) the table selects the row itself, as
+    /// its own click does, and the report says so. Everywhere else a plain click that didn't select
+    /// its row fails the test (#748).
+    private func click(
+        _ host: Host, row: Int, modifiers: NSEvent.ModifierFlags = [],
+        file: StaticString = #filePath, line: UInt = #line
+    ) {
         let rect = host.table.rect(ofRow: row)
         // On the title, clear of the cover and the hover play button.
-        let point = host.table.convert(NSPoint(x: rect.minX + rect.width * 0.4, y: rect.midY), to: nil)
+        post(
+            click: host.table.convert(NSPoint(x: rect.minX + rect.width * 0.4, y: rect.midY), to: nil),
+            in: host.window, modifiers: modifiers)
+        guard modifiers.isEmpty else { return }
+        if postedClicksSelectRows {
+            XCTAssertEqual(
+                host.browser.selectedDetailTrackIDs, [Self.songID(row)],
+                "the click didn't select its row (on a Mac that never selects rows on posted clicks, set "
+                    + "TEST_RUNNER_WAX_POSTED_CLICKS_DONT_SELECT=1)", file: file, line: line)
+        } else if host.browser.selectedDetailTrackIDs != [Self.songID(row)] {
+            host.table.selectRowIndexes([row], byExtendingSelection: false)
+        }
+    }
+
+    /// Puts the keyboard in the sidebar's list, where it is when the window opens. A click posted
+    /// on the sidebar's open playlist leaves it where it was in this window, so the list takes it
+    /// directly; it is a SwiftUI list, so SwiftUI's focus moves with it. What the last click on a
+    /// song set off lands first: it hands the table the keyboard a moment after the click, as it
+    /// would before someone reaches for the sidebar (#689).
+    private func giveSidebarTheKeyboard(_ host: Host) async throws {
+        // The list left of the songs, not whichever other list (the queue's) comes first.
+        let songsLeftEdge = host.table.convert(host.table.bounds, to: nil).minX
+        let sidebar = try XCTUnwrap(
+            AppKitTestSupport.tables(in: host.window.contentView).first {
+                $0 !== host.table && $0.convert($0.bounds, to: nil).maxX <= songsLeftEdge
+            },
+            "the window has no sidebar list left of the songs")
+        await AppKitTestSupport.settle()
+        XCTAssertTrue(host.window.makeFirstResponder(sidebar), "the sidebar's list didn't take the keyboard")
+        await AppKitTestSupport.settle()
+        XCTAssertTrue(host.window.firstResponder === sidebar, "the keyboard didn't stay in the sidebar")
+    }
+
+    /// Posts a click at `point` (in `window`) and hands the app's queue out as its event loop does.
+    private func post(click point: NSPoint, in window: NSWindow, modifiers: NSEvent.ModifierFlags = []) {
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             guard
                 let event = NSEvent.mouseEvent(
                     with: type, location: point, modifierFlags: modifiers,
                     timestamp: ProcessInfo.processInfo.systemUptime,
-                    windowNumber: host.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
                     pressure: type == .leftMouseDown ? 1 : 0
                 )
             else { return XCTFail("no \(type) event") }

@@ -48,6 +48,8 @@ jobs:
       DERIVED_DATA: ${{ github.workspace }}/build/DerivedData
       MARKETING_VERSION: ${{ inputs.marketing_version }}
       BUILD_NUMBER: ${{ inputs.build_number || github.run_number }}
+      # As in ci.yml: the runner's lists don't select rows on posted clicks (#748).
+      TEST_RUNNER_WAX_POSTED_CLICKS_DONT_SELECT: "1"
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
