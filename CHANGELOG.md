@@ -2,6 +2,16 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.133] - 2026-12-02
+
+### Fixed
+
+- When the Spotify player started, Wax put back your saved volume but dropped any error silently. If Spotify refused the change, the player started at a different volume than the slider, and the log gave no reason. A failed volume restore now writes one line to the log with the error code and the saved volume, and the slider keeps the saved value until the player reports its real volume. ([#632](https://github.com/isaaclins/wax/issues/632), [#848](https://github.com/isaaclins/wax/pull/848))
+
+### Behind the scenes
+
+- Pinned CI actions and the Xcode version had no update check, so they could go stale without anyone noticing. Nothing also stopped the workflows from drifting to different Xcode versions. Dependabot checks the pinned actions monthly and groups the updates into one pull request, and a test fails when the pins or Xcode versions drift. The CI docs explain how to bump the Xcode pin. ([#659](https://github.com/isaaclins/wax/issues/659), [#854](https://github.com/isaaclins/wax/pull/854))
+
 ## [0.8.132] - 2026-12-02
 
 ### Fixed
