@@ -105,6 +105,20 @@ final class ZHotkeyRecorderFieldTests: XCTestCase {
         return (field, keymap, view, coordinator, window)
     }
 
+    /// A recorded chord is saved right after the frame that shows it (#815). Turns the run loop
+    /// until that save ran.
+    private func waitForTheSave(
+        of view: RecorderKeyContainerView,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        let deadline = Date().addingTimeInterval(2)
+        while view.savingShortcut != nil, Date() < deadline {
+            RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.01))
+        }
+        XCTAssertNil(view.savingShortcut, "the chord is saved after the frame", file: file, line: line)
+    }
+
     private func keyEvent(
         virtualKey: CGKeyCode,
         modifierFlags: NSEvent.ModifierFlags = []
@@ -155,10 +169,85 @@ final class ZHotkeyRecorderFieldTests: XCTestCase {
 
         view.testing_beginKeyCapture()
         view.keyDown(with: keyEvent(virtualKey: 25, modifierFlags: [.control]))
+        waitForTheSave(of: view)
 
         XCTAssertEqual(applied, 1)
         XCTAssertNotNil(keymap.primaryShortcut(for: CommandPaletteCommandID.openSettings))
         XCTAssertFalse(view.isRecording)
+    }
+
+    /// Pressing a new chord showed it about 95 ms later (#815): saving it rewrote the settings file
+    /// and refreshed the Keyboard page and the menu bar inside the frame that was to show it. The
+    /// field now shows the chord in that frame, before anything is saved or published, and the
+    /// save follows right after.
+    func testANewChordShowsBeforeItIsSavedAndIsSavedRightAfter() throws {
+        var applied = 0
+        let (_, keymap, view, _, _) = try makeHarness(onApplied: { applied += 1 })
+        let commandID = CommandPaletteCommandID.openSettings
+        let before = keymap.primaryShortcut(for: commandID)
+        let fileBefore = try? Data(contentsOf: keymap.fileURL)
+        var published = 0
+        let keymapChanges = keymap.objectWillChange.sink { published += 1 }
+        let settingsChanges = keymap.settingsStore.objectWillChange.sink { published += 1 }
+        defer {
+            keymapChanges.cancel()
+            settingsChanges.cancel()
+        }
+        let new = try CommandShortcut(keystroke: "ctrl-alt-shift-j")
+
+        view.testing_beginKeyCapture()
+        view.keyDown(with: keyEvent(virtualKey: 38, modifierFlags: [.control, .option, .shift]))
+
+        XCTAssertFalse(view.isRecording)
+        XCTAssertEqual(view.content, .keys(new.displayChips), "the field shows the new keys in this frame")
+        XCTAssertTrue(view.showsClearControl)
+        XCTAssertEqual(published, 0, "nothing the Keyboard page or the menu bar follow changes in this frame")
+        XCTAssertEqual(keymap.primaryShortcut(for: commandID), before, "not saved yet")
+        XCTAssertEqual(try? Data(contentsOf: keymap.fileURL), fileBefore, "the file isn't written in this frame")
+        XCTAssertEqual(applied, 0)
+
+        waitForTheSave(of: view)
+
+        XCTAssertEqual(keymap.primaryShortcut(for: commandID), new)
+        XCTAssertGreaterThan(published, 0)
+        XCTAssertNotEqual(try? Data(contentsOf: keymap.fileURL), fileBefore, "saved to the settings file")
+        XCTAssertEqual(applied, 1)
+        XCTAssertEqual(view.content, .keys(new.displayChips))
+        XCTAssertNil(keymap.lastError)
+    }
+
+    /// A chord the field showed but that couldn't be saved (here the settings folder became a
+    /// file) goes back to the saved shortcut, with the reason on its row.
+    func testAChordThatCannotBeSavedGoesBackAndSaysWhy() throws {
+        var failure: DisplayError?
+        var applied = 0
+        let (_, keymap, view, _, _) = try makeHarness(
+            onCaptureFailure: { failure = $0 },
+            onApplied: { applied += 1 }
+        )
+        let commandID = CommandPaletteCommandID.openSettings
+        let before = keymap.primaryShortcut(for: commandID)
+        let folder = keymap.fileURL.deletingLastPathComponent()
+
+        view.testing_beginKeyCapture()
+        view.keyDown(with: keyEvent(virtualKey: 38, modifierFlags: [.control, .option, .shift]))
+        XCTAssertEqual(view.content, .keys(try CommandShortcut(keystroke: "ctrl-alt-shift-j").displayChips))
+        // Before the save runs, the folder it writes to stops being one.
+        try? FileManager.default.removeItem(at: folder)
+        try Data("not a folder".utf8).write(to: folder)
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        waitForTheSave(of: view)
+
+        XCTAssertNotNil(failure, "the reason shows on the row")
+        XCTAssertNotNil(keymap.lastError)
+        XCTAssertEqual(applied, 0)
+        XCTAssertEqual(keymap.primaryShortcut(for: commandID), before)
+        XCTAssertEqual(
+            view.content,
+            before.map { .keys($0.displayChips) }
+                ?? .prompt(SpotiglassL10n.string("palette.hotkeyRecorder.clickToRecord")),
+            "the field goes back to the shortcut that is saved")
     }
 
     /// The reason under the row, and the pane's message, follow a language switch made while
@@ -215,6 +304,7 @@ final class ZHotkeyRecorderFieldTests: XCTestCase {
 
         view.keyDown(with: keyEvent(virtualKey: 38, modifierFlags: [.control, .option]))
         XCTAssertFalse(view.isRecording)
+        waitForTheSave(of: view)
         XCTAssertEqual(applied, 1)
         XCTAssertEqual(
             keymap.primaryShortcut(for: CommandPaletteCommandID.openSettings),
@@ -345,6 +435,7 @@ final class ZHotkeyRecorderFieldTests: XCTestCase {
 
         view.testing_beginKeyCapture()
         XCTAssertTrue(view.performKeyEquivalent(with: event))
+        waitForTheSave(of: view)
 
         XCTAssertEqual(applied, 1)
         let recorded = keymap.primaryShortcut(for: CommandPaletteCommandID.openSettings)
@@ -365,6 +456,7 @@ final class ZHotkeyRecorderFieldTests: XCTestCase {
         for (digit, virtualKey) in numericKeys {
             view.testing_beginKeyCapture()
             view.keyDown(with: keyEvent(virtualKey: virtualKey, modifierFlags: [.command, .shift]))
+            waitForTheSave(of: view)
 
             XCTAssertEqual(
                 keymap.primaryShortcut(for: CommandPaletteCommandID.openSettings),

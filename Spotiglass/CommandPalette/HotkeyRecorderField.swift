@@ -196,13 +196,11 @@ struct HotkeyRecorderField: NSViewRepresentable {
                 return
             }
             do {
-                try parent.keymapStore.setBinding(
+                try parent.keymapStore.checkBinding(
                     commandID: parent.commandID,
                     shortcut: shortcut,
                     replaceConflicting: false
                 )
-                parent.onApplied()
-                view.finishRecordingAndResign()
             } catch let conflict as KeymapConflictError {
                 switch conflict {
                 case .conflict(let otherID):
@@ -211,26 +209,47 @@ struct HotkeyRecorderField: NSViewRepresentable {
                     parent.onCaptureConflict(shortcut, otherID)
                 case .reservedByMenuItem:
                     // Like an unusable key: say why on the row, keep recording.
-                    let source = parent.keymapStore.fileURL.path
-                    let message = CommandPaletteKeymapErrorPresenter.report(
-                        for: conflict,
-                        source: source,
-                        operation: "record shortcut"
-                    )
-                    parent.keymapStore.lastError = message
-                    parent.onCaptureFailure(message)
+                    reportFailure(conflict, operation: "record shortcut")
                 }
+                return
             } catch {
                 view.finishRecordingAndResign()
-                let source = parent.keymapStore.fileURL.path
-                let message = CommandPaletteKeymapErrorPresenter.report(
-                    for: error,
-                    source: source,
-                    operation: "record shortcut"
-                )
-                parent.keymapStore.lastError = message
-                parent.onCaptureFailure(message)
+                reportFailure(error, operation: "record shortcut")
+                return
             }
+            // The field shows the new keys in this frame. Saving them rewrites the settings file
+            // and refreshes the Keyboard page's rows and the menu bar, which held that frame back
+            // to about 95 ms (#815), so it runs right after the frame instead.
+            view.showSaving(shortcut)
+            view.finishRecordingAndResign()
+            let store = parent.keymapStore
+            let commandID = parent.commandID
+            MainRunLoop.afterThisFrame { [weak self, weak view] in
+                do {
+                    try store.setBinding(commandID: commandID, shortcut: shortcut, replaceConflicting: false)
+                    view?.savingEnded()
+                    self?.parent.onApplied()
+                } catch {
+                    // Nothing was saved: the field goes back to the shortcut that is.
+                    view?.savingEnded()
+                    if case .conflict(let otherID) = error as? KeymapConflictError {
+                        self?.parent.onCaptureConflict(shortcut, otherID)
+                    } else {
+                        self?.reportFailure(error, operation: "record shortcut")
+                    }
+                }
+            }
+        }
+
+        private func reportFailure(_ error: Error, operation: String) {
+            let source = parent.keymapStore.fileURL.path
+            let message = CommandPaletteKeymapErrorPresenter.report(
+                for: error,
+                source: source,
+                operation: operation
+            )
+            parent.keymapStore.lastError = message
+            parent.onCaptureFailure(message)
         }
 
         /// Shared by Delete while recording and the clear control on the field.
@@ -239,14 +258,7 @@ struct HotkeyRecorderField: NSViewRepresentable {
                 try parent.keymapStore.clearBinding(commandID: parent.commandID)
                 parent.onApplied()
             } catch {
-                let source = parent.keymapStore.fileURL.path
-                let message = CommandPaletteKeymapErrorPresenter.report(
-                    for: error,
-                    source: source,
-                    operation: "clear shortcut"
-                )
-                parent.keymapStore.lastError = message
-                parent.onCaptureFailure(message)
+                reportFailure(error, operation: "clear shortcut")
             }
         }
     }
@@ -322,9 +334,23 @@ final class RecorderKeyContainerView: NSView, FocusedKeyEventOwner {
 
     // MARK: State shown
 
+    /// A chord just recorded that is shown while it is saved, right after the frame that shows it
+    /// (#815).
+    private(set) var savingShortcut: CommandShortcut?
+
     private var savedShortcut: CommandShortcut? {
+        if let savingShortcut { return savingShortcut }
         guard let coordinator else { return nil }
         return coordinator.parent.keymapStore.primaryShortcut(for: coordinator.parent.commandID)
+    }
+
+    func showSaving(_ shortcut: CommandShortcut) {
+        savingShortcut = shortcut
+    }
+
+    func savingEnded() {
+        savingShortcut = nil
+        refresh()
     }
 
     /// What the field shows right now. Recording wins, then a pending conflict,

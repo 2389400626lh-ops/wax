@@ -596,6 +596,12 @@ final class InteractionLatencyProbe {
                     return { !field.isRecording && field.content == .keys(expected) }
                 },
                 finish: { probe in
+                    // The field saves the chord right after the frame that shows it (#815): put
+                    // the old one back only once it is saved, or the save would undo that.
+                    await probe.waitUntil(timeout: 1) {
+                        $0.shortcutStore?.primaryShortcut(for: Self.shortcutStepCommandID)
+                            == Self.shortcutStepShortcut
+                    }
                     probe.putShortcutBack()
                     probe.showMainWindowAgain()
                 },
