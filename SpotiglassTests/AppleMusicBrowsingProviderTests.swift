@@ -679,6 +679,25 @@ final class AppleMusicBrowsingProviderTests: XCTestCase {
         XCTAssertNil(afterEdit)
     }
 
+    /// A clock that steps back (or stands still) must not reorder uses (#565): "a" is opened
+    /// last, at an earlier clock reading than "b" was stored, and still has to be the one kept.
+    func testKeptSongsStayInUseOrderWhenTheClockStepsBack() async throws {
+        let version = Date(timeIntervalSince1970: 1_000)
+        let clock = TrackCountTestClock()
+        let cache = AppleMusicPlaylistTrackCountCache(now: { clock.now }, maxTracks: 5)
+        _ = await cache.counts(forVersions: ["a": version, "b": version, "c": version])
+        await cache.storeTracks(try songs(0..<2), playlistID: "a", version: version, from: cache.startLookup(["a"]))
+        await cache.storeTracks(try songs(0..<2), playlistID: "b", version: version, from: cache.startLookup(["b"]))
+        clock.now = clock.now.addingTimeInterval(-60)
+        _ = await cache.tracks(playlistID: "a", version: version)
+        await cache.storeTracks(try songs(0..<2), playlistID: "c", version: version, from: cache.startLookup(["c"]))
+
+        let a = await cache.tracks(playlistID: "a", version: version)
+        let b = await cache.tracks(playlistID: "b", version: version)
+        XCTAssertNotNil(a, "opened most recently, kept")
+        XCTAssertNil(b, "over the bound, the least recently used goes")
+    }
+
     func testARunningReadOfAnEditedPlaylistIsNotKept() async throws {
         let version = Date(timeIntervalSince1970: 1_000)
         let cache = AppleMusicPlaylistTrackCountCache()

@@ -1053,7 +1053,9 @@ actor AppleMusicArtistAlbumsCache {
 actor AppleMusicPlaylistTrackCountCache {
     static let maxPlaylists = AppleMusicBrowsingProvider.maxLibraryPlaylists
     static let maxAge: TimeInterval = 10 * 60
-    /// Tracks kept over all playlists; the least recently read playlists go first.
+    /// Tracks kept over all playlists; the least recently read playlists go first. "Recently" is
+    /// the order of reads and stores, counted, never the clock: two uses on the same clock
+    /// reading, or a clock that steps back, would otherwise drop the playlist just opened (#565).
     static let maxTracks = 20_000
 
     private struct Entry {
@@ -1068,7 +1070,8 @@ actor AppleMusicPlaylistTrackCountCache {
         /// The playlist's `lastModifiedDate` when its tracks were read. MusicKit on macOS gives
         /// library playlists none (checked on a real library, 2026-11-09), so mostly `nil`.
         let version: Date?
-        var usedAt: Date
+        /// When this list was last stored or read, in uses since launch.
+        var lastUse: UInt64
         let storedAt: Date
     }
 
@@ -1080,6 +1083,8 @@ actor AppleMusicPlaylistTrackCountCache {
     private var edits: [String: Int] = [:]
     /// How often songs were removed from the library, for `store(_:from:)`.
     private var libraryRemovals = 0
+    /// Goes up by one on every store and read of a track list.
+    private var useCount: UInt64 = 0
     private let now: @Sendable () -> Date
     private let maxTracks: Int
 
@@ -1126,7 +1131,7 @@ actor AppleMusicPlaylistTrackCountCache {
             trackLists[id] = nil
             return nil
         }
-        list.usedAt = current
+        list.lastUse = nextUse()
         trackLists[id] = list
         return list.tracks
     }
@@ -1139,15 +1144,19 @@ actor AppleMusicPlaylistTrackCountCache {
     }
 
     private func keep(_ tracks: [Track], playlistID id: String, version: Date?) {
-        let current = now()
-        trackLists[id] = TrackList(tracks: tracks, version: version, usedAt: current, storedAt: current)
+        trackLists[id] = TrackList(tracks: tracks, version: version, lastUse: nextUse(), storedAt: now())
         var total = trackLists.values.reduce(0) { $0 + $1.tracks.count }
         while total > maxTracks, trackLists.count > 1,
-            let oldest = trackLists.filter({ $0.key != id }).min(by: { $0.value.usedAt < $1.value.usedAt })
+            let oldest = trackLists.filter({ $0.key != id }).min(by: { $0.value.lastUse < $1.value.lastUse })
         {
             total -= oldest.value.tracks.count
             trackLists[oldest.key] = nil
         }
+    }
+
+    private func nextUse() -> UInt64 {
+        useCount += 1
+        return useCount
     }
 
     /// What a lookup started from: each playlist's listed version and how often it was edited.
