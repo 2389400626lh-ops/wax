@@ -33,17 +33,22 @@ extension SpotifyLocalCache: MusicBrowsingCache {}
 /// Apple Music's library artwork and playable songs are only valid while MusicKit's session
 /// lives, so a disk copy would show blank covers and rows that don't play. Without any copy,
 /// though, reopening a playlist read it again every time (#442). Bounded to `maxTracks` over all
-/// playlists, least recently used first out; the playlist list is not kept.
+/// playlists, least recently used first out; the playlist list is not kept. "Recently" is the
+/// order of saves and loads, counted, never the clock: two uses on the same clock reading, or a
+/// clock that steps back, would otherwise drop the playlist just opened (#565).
 final class MemoryBrowsingCache: MusicBrowsingCache, @unchecked Sendable {
     static let maxTracks = 20_000
 
     private struct Entry {
         let tracks: CachedPlaylistTracks
-        var usedAt: Date
+        /// When this entry was last saved or loaded, in uses since launch.
+        var lastUse: UInt64
     }
 
     private let lock = NSLock()
     private var entries: [String: Entry] = [:]
+    /// Goes up by one on every save and load, under `lock`.
+    private var useCount: UInt64 = 0
     private let maxTracks: Int
 
     init(maxTracks: Int = MemoryBrowsingCache.maxTracks) {
@@ -60,7 +65,7 @@ final class MemoryBrowsingCache: MusicBrowsingCache, @unchecked Sendable {
             guard var entry = entries[playlistID],
                 entry.tracks.isValid(forPlaylist: playlistID, snapshotID: snapshotID, now: now, maxAge: maxAge)
             else { return nil }
-            entry.usedAt = Date()
+            entry.lastUse = nextUse()
             entries[playlistID] = entry
             return entry.tracks.tracks
         }
@@ -69,7 +74,7 @@ final class MemoryBrowsingCache: MusicBrowsingCache, @unchecked Sendable {
     func loadTracksIgnoringAge(playlistID: String, snapshotID: String) throws -> [MusicPlaylistTrackItem]? {
         lock.withLock {
             guard var entry = entries[playlistID], entry.tracks.snapshotID == snapshotID else { return nil }
-            entry.usedAt = Date()
+            entry.lastUse = nextUse()
             entries[playlistID] = entry
             return entry.tracks.tracks
         }
@@ -80,11 +85,11 @@ final class MemoryBrowsingCache: MusicBrowsingCache, @unchecked Sendable {
             entries[playlistID] = Entry(
                 tracks: CachedPlaylistTracks(
                     playlistID: playlistID, snapshotID: snapshotID, tracks: tracks, cachedAt: cachedAt),
-                usedAt: Date()
+                lastUse: nextUse()
             )
             var total = entries.values.reduce(0) { $0 + $1.tracks.tracks.count }
             while total > maxTracks, entries.count > 1,
-                let oldest = entries.filter({ $0.key != playlistID }).min(by: { $0.value.usedAt < $1.value.usedAt })
+                let oldest = entries.filter({ $0.key != playlistID }).min(by: { $0.value.lastUse < $1.value.lastUse })
             {
                 total -= oldest.value.tracks.tracks.count
                 entries[oldest.key] = nil
@@ -94,5 +99,11 @@ final class MemoryBrowsingCache: MusicBrowsingCache, @unchecked Sendable {
 
     func invalidateTracks(playlistID: String) throws {
         lock.withLock { entries[playlistID] = nil }
+    }
+
+    /// The next use number. Callers hold `lock`.
+    private func nextUse() -> UInt64 {
+        useCount += 1
+        return useCount
     }
 }
