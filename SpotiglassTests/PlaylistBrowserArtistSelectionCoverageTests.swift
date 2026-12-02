@@ -377,6 +377,78 @@ final class PlaylistBrowserArtistSelectionCoverageTests: XCTestCase {
         XCTAssertTrue(after.canLoadMoreAlbums)
     }
 
+    /// Each banner stays until its own read works (#690): releases that failed keep theirs
+    /// through a "Show more" that works, and a "Show more" that failed keeps its through
+    /// releases that are read.
+    func testEachBannerStaysUntilItsOwnReadWorks() async {
+        let nextURL = URL(string: "spotiglass-apple-music://artist-albums?offset=1")!
+        var releasesFail = true
+        let api = MockBrowsingAPI(
+            playlistResults: [.success([])],
+            trackResults: [:],
+            artistAlbumsPageHandler: { _, _, _, offset, _ in
+                let album = MusicArtistAlbum(
+                    id: "al\(offset)", name: "Album", imageURL: nil, releaseYear: "2024", totalTracks: 3,
+                    group: .album, uri: "applemusic:album:al\(offset)")
+                if offset == 0 { return MusicArtistAlbumsPage(items: [album], next: nextURL) }
+                if releasesFail { throw URLError(.timedOut) }
+                return MusicArtistAlbumsPage(items: [album], next: nil)
+            },
+            albumTracksHandler: { _, _, _ in [] }
+        )
+        let saved: (Int) -> MusicTrack = {
+            PlaylistBrowsingTestFixtures.fallbackTrack(id: "saved-\($0)", name: "Saved \($0)", artistId: "a1")
+        }
+        let top = PlaylistBrowsingTestFixtures.fallbackTrack(id: "top-1", name: "Top", artistId: "a1")
+        api.artistPageExtrasHandler = { _ in
+            MusicArtistPageExtras(
+                topTracks: [top], libraryTracks: [saved(1)],
+                libraryMore: MusicArtistLibraryContinuation(albumsRead: 20, hasMoreAlbums: true))
+        }
+        var libraryFails = false
+        var libraryReads = 0
+        api.moreArtistLibraryHandler = { _, _ in
+            libraryReads += 1
+            if libraryFails { throw URLError(.notConnectedToInternet) }
+            return MusicArtistPageExtras(
+                libraryTracks: [saved(libraryReads + 1)],
+                libraryMore: MusicArtistLibraryContinuation(albumsRead: 20 + libraryReads * 20, hasMoreAlbums: true))
+        }
+        let vm = PlaylistBrowserViewModel(api: api, cache: MockBrowsingCache(), initialArtistAlbumPageCount: 1)
+        await vm.selectArtist(id: "a1")
+
+        await vm.loadMoreArtistAlbums()
+        guard case .staleCache(_, let releasesBanner?) = vm.detailState else {
+            return XCTFail("the failed releases show their banner, got \(vm.detailState)")
+        }
+        await vm.showMoreArtistLibrary()
+        guard case .staleCache(.artist(let afterShowMore), let kept) = vm.detailState else {
+            return XCTFail("the releases' banner stays through a Show more that works, got \(vm.detailState)")
+        }
+        XCTAssertEqual(kept?.id, releasesBanner.id)
+        XCTAssertEqual(afterShowMore.libraryTracks.map(\.id), ["saved-1", "saved-2"])
+
+        libraryFails = true
+        await vm.showMoreArtistLibrary()
+        guard case .staleCache(_, let libraryBanner?) = vm.detailState, libraryBanner.id != releasesBanner.id else {
+            return XCTFail("the failed Show more shows its banner, got \(vm.detailState)")
+        }
+        releasesFail = false
+        await vm.loadMoreArtistAlbums()
+        guard case .staleCache(.artist(let afterReleases), let stillLibrary) = vm.detailState else {
+            return XCTFail("the Show more banner stays through releases that are read, got \(vm.detailState)")
+        }
+        XCTAssertEqual(stillLibrary?.id, libraryBanner.id)
+        XCTAssertFalse(afterReleases.canLoadMoreAlbums)
+
+        libraryFails = false
+        await vm.showMoreArtistLibrary()
+        guard case .loaded(.artist(let done)) = vm.detailState else {
+            return XCTFail("a Show more that works takes its banner down, got \(vm.detailState)")
+        }
+        XCTAssertEqual(done.libraryTracks.count, 3)
+    }
+
     /// "Load more releases" pressed while "Show more" reads (#690): the section keeps its
     /// spinner, a second press of Show more doesn't read the same part again, and releases that
     /// fail don't take back the songs the section added meanwhile.

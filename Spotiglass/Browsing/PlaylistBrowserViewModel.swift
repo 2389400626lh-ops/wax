@@ -236,6 +236,9 @@ final class PlaylistBrowserViewModel: ObservableObject {
     var artistDetailLoadTasks: [String: Task<ArtistDetailSnapshot, Error>] = [:]
     internal(set) var cachedArtistSnapshots: [String: CachedArtistSnapshot] = [:]
     var currentArtistAlbumsPaging: ArtistAlbumsPagingState?
+    /// The banner a failed "Show more" of an artist's library section put up, so only a read of
+    /// the section that works takes it down (#690).
+    var artistLibraryBannerID: UUID?
     var lastArtistSelectionAt: [String: Date] = [:]
     let artistSelectionDebounceWindow: TimeInterval = 0.4
     internal(set) var artistFetchMetrics = ArtistFetchMetrics()
