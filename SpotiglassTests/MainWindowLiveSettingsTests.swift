@@ -97,8 +97,9 @@ final class MainWindowLiveSettingsTests: XCTestCase {
         }
     }
 
-    /// System hands the content macOS's scheme itself, so it has to follow macOS turning dark or
-    /// light while the app runs. The app's own appearance stands in for macOS's here.
+    /// With System the app sets no appearance of its own, so its windows follow macOS turning dark
+    /// or light while it runs, without being rebuilt. A test can't turn macOS itself: it changes the
+    /// app's appearance, which reaches the windows the same way macOS's does.
     func testSystemFollowsMacOSTurningDarkOrLightLive() async throws {
         let settings = try ViewTestHost.makeSettingsStore()
         SpotiglassL10n.settingsStore = settings
@@ -202,7 +203,7 @@ final class MainWindowLiveSettingsTests: XCTestCase {
         .environmentObject(settings)
         .pinnedItemsStore(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
         .environmentObject(spotifyHost)
-        .spotiglassLiveSettings(settings)
+        .spotiglassLanguage(settings)
         return try showLikeTheMainWindow(root, settings: settings, rendered: rendered)
     }
 
@@ -253,7 +254,7 @@ final class MainWindowLiveSettingsTests: XCTestCase {
             .pinnedItemsStore(pins)
             .environmentObject(settings)
             .environmentObject(LyricsOverlayController())
-            .spotiglassLiveSettings(settings)
+            .spotiglassLanguage(settings)
         return (try showLikeTheMainWindow(content, settings: settings, rendered: rendered), services)
     }
 

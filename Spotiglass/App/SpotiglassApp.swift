@@ -217,7 +217,7 @@ struct SpotiglassApp: App {
             updater: sparkleUpdater.updater
         )
         .environmentObject(authViewModel)
-        .spotiglassLiveSettings(settingsStore)
+        .spotiglassLanguage(settingsStore)
     }
 
     private var openSettings: OpenWaxSettingsAction {
@@ -249,7 +249,7 @@ struct SpotiglassApp: App {
                 await Task.yield()
                 settingsWindow.prepare { settingsContent }
             }
-            .spotiglassLiveSettings(settingsStore)
+            .spotiglassLanguage(settingsStore)
             .modifier(QueuePanelWindowMinSize())
         }
         .windowResizability(.contentMinSize)
@@ -435,29 +435,6 @@ final class SpotiglassApplicationDelegate: NSObject, NSApplicationDelegate {
         guard let mainMenu, let (menu, index) = find(in: mainMenu) else { return false }
         menu.performActionForItem(at: index)
         return true
-    }
-}
-
-extension View {
-    /// The language from Settings, for a window's content; the colour scheme is the app's own
-    /// appearance (``AppColorScheme``). Both change live without rebuilding the content:
-    /// rebuilding the main window replaced its split view and every toolbar item, and the
-    /// window's title bar could then lay out as if it had no sidebar, with the sidebar under the
-    /// window buttons until the next rebuild (#557).
-    func spotiglassLiveSettings(_ settingsStore: SpotiglassSettingsStore) -> some View {
-        modifier(SpotiglassLiveSettings(settingsStore: settingsStore))
-    }
-}
-
-/// Observes the store itself, so the content follows a switch wherever it is hosted.
-private struct SpotiglassLiveSettings: ViewModifier {
-    @ObservedObject var settingsStore: SpotiglassSettingsStore
-
-    func body(content: Content) -> some View {
-        // Light or Dark is the app's own appearance (``AppColorScheme``), not a preference each
-        // window's content hands up: that went through a second update of every scene before the
-        // window turned, all in the click's frame (#796).
-        content.spotiglassLanguage(settingsStore)
     }
 }
 
