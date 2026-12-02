@@ -1805,7 +1805,8 @@ private struct GrowingBarPart: View {
 
     var body: some View {
         Color.clear.frame(width: probe.controlsWidth, height: 20)
-            .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).minX }) { probe.controlsMinX = $0 }
+            .onGeometryChange(
+                for: CGFloat.self, of: { $0.frame(in: .global).minX }, action: { probe.controlsMinX = $0 })
     }
 }
 
