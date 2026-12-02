@@ -2899,6 +2899,26 @@ final class AppleMusicLibraryArrivalTests: XCTestCase {
         XCTAssertEqual(source.calls.filter { $0.hasPrefix("librarySongs(") }.count, songReads)
     }
 
+    /// Coming back to Wax offline: the checks fail, which says nothing about Sync Library, so
+    /// both messages stay instead of turning into "No playlists" and "no liked songs".
+    @MainActor
+    func testComingBackOfflineKeepsTheSyncLibraryMessages() async {
+        let source = MockAppleMusicSource()
+        source.cloudLibraryParts = [.playlists, .songs]
+        source.syncsLibrary = false
+        let viewModel = browser(source, clock: ManualPlaybackClock())
+        await viewModel.refreshPlaylists()
+        await viewModel.selectSidebar(.likedSongs)
+        await waitUntil("Liked Songs says Sync Library is off", changes: viewModel.$detailState) {
+            viewModel.detailState == .empty(LocalizedText.syncLibraryOff)
+        }
+
+        source.cloudLibraryError = URLError(.notConnectedToInternet)
+        await viewModel.readAgainIfSyncLibraryWasOff()
+        XCTAssertEqual(viewModel.playlistState, .empty(LocalizedText.syncLibraryOff))
+        XCTAssertEqual(viewModel.detailState, .empty(LocalizedText.syncLibraryOff))
+    }
+
     /// Sync Library turned on while Wax stays in front (or read off for a moment right after a
     /// sign-in): the account's change reads the library again, without leaving Wax and coming back.
     @MainActor
@@ -3301,8 +3321,12 @@ private final class MockAppleMusicSource: AppleMusicContentSource, @unchecked Se
             heldCloudChecks.continuation.yield()
             for await _ in cloudAnswers.stream { break }
         }
+        if let cloudLibraryError { throw cloudLibraryError }
         return cloudLibraryParts.contains(part)
     }
+
+    /// The iCloud check fails with this, e.g. offline.
+    var cloudLibraryError: Error?
 
     func answerCloudCheck() { cloudAnswers.continuation.yield() }
 

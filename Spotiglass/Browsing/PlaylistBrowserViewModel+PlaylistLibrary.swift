@@ -152,15 +152,17 @@ extension PlaylistBrowserViewModel {
     /// it may be on now, so those parts are read again. Then the library is on its way, which
     /// shows as loading until it is here (#654).
     func readAgainIfSyncLibraryWasOff() async {
-        if playlistState == .empty(.syncLibraryOff) {
-            // Quiet: the message stays on screen while the playlists are read.
+        // Each part is read again only once it is on its way: not while the setting is still
+        // off (Liked Songs would flash a spinner on every switch back), and not when the check
+        // fails offline, which would put "No playlists" in place of the message.
+        if playlistState == .empty(.syncLibraryOff), await whyReadEmpty(.playlists) == .stillArriving,
+            playlistState == .empty(.syncLibraryOff)
+        {
             await refreshPlaylists(trigger: .automatic)
         }
         if showsLikedSongs, detailState == .empty(.syncLibraryOff) {
-            // Reading Liked Songs again shows a spinner, so only once the setting has changed:
-            // not a flash of loading on every switch back to Wax while it is still off.
             let session = detailSession
-            guard await whyReadEmpty(.songs) != .syncLibraryOff, session == detailSession,
+            guard await whyReadEmpty(.songs) == .stillArriving, session == detailSession,
                 showsLikedSongs, detailState == .empty(.syncLibraryOff)
             else { return }
             await refreshSelectedPlaylist()
