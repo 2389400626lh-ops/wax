@@ -572,6 +572,138 @@ final class DetailSurfaceRegressionTests: XCTestCase {
             try menuTitles(try row("t5")).contains(SpotiglassL10n.string("browser.track.play")), "the menu has no Play")
     }
 
+    /// A shift-click on an artist's name in a song row opens the artist, and one on the row's play
+    /// button plays the song, as a click on those buttons always did, and a click on them doesn't
+    /// move where the next shift-click starts (#719). The list catches shift-clicks before the
+    /// table sees them (#694) and looked only at the row.
+    func testAShiftClickOnAnArtistInASongRowOpensTheArtist() async throws {
+        let tracks = TrackRowViewModel.numberedTopTracks(
+            (0..<6).map {
+                PlaylistBrowsingTestFixtures.fallbackTrack(id: "t\($0)", name: "Track \($0)", artistId: "a\($0)")
+            })
+        final class Record {
+            var selection: Set<String> = []
+            var openedArtists: [String] = []
+            var played: [String] = []
+        }
+        let record = Record()
+        let view = TrackListSelectionHarness(record: { record.selection = $0 }) { selection in
+            TrackListView(
+                tracks: tracks,
+                selection: selection,
+                rowBuilder: { row in
+                    TrackListRow(
+                        trackNumber: row.listPosition, track: row, playURI: { record.played.append($0) },
+                        togglePlayPause: {}, isCurrent: false, isPlaying: false,
+                        openArtist: { record.openedArtists.append($0.id) },
+                        drawsRowHighlights: false, isKeyboardFocusable: false, handlesClicks: false,
+                        // As with the pointer on t2: hover follows the real pointer.
+                        showsPlayButton: row.id == "t2"
+                    )
+                },
+                rowActions: TrackListRowActions(
+                    invocation: { .play(uri: $0.id) }, playURI: { _ in }, togglePlayPause: {},
+                    menuItems: { _ in AnyView(EmptyView()) }
+                ),
+                rowContentKey: AnyHashable("list")
+            )
+        }
+        .pinnedItemsStore(pinnedStore())
+        let controller = ViewTestHost.host(view, size: CGSize(width: 700, height: 400), takesClicks: true)
+        let window = try XCTUnwrap(controller.view.window)
+        window.setContentSize(NSSize(width: 700, height: 400))
+        window.orderFrontRegardless()
+        var found: NSTableView?
+        XCTAssertTrue(
+            AppKitTestSupport.pumpRunLoop(until: {
+                found = Self.firstTableView(in: controller.view)
+                return found.map { $0.numberOfRows == tracks.count && $0.visibleRect.height > 0 } ?? false
+            }), "the table never showed the songs")
+        let table = try XCTUnwrap(found)
+        await AppKitTestSupport.settle()
+
+        func markers(in view: NSView) -> [NSView] {
+            (view is TrackRowButtonArea.Marker ? [view] : []) + view.subviews.flatMap { markers(in: $0) }
+        }
+        /// The middle of the button `which` buttons from the left in row `index`, in the window: the
+        /// artist's name, or the play button where it shows.
+        func buttonPoint(_ index: Int, _ which: Int = 0) throws -> NSPoint {
+            let rowView = try XCTUnwrap(
+                table.rowView(atRow: index, makeIfNecessary: false), "row \(index) isn't on screen")
+            let frames = markers(in: rowView).map { $0.convert($0.bounds, to: nil) }.sorted { $0.minX < $1.minX }
+            XCTAssertGreaterThan(frames.count, which, "row \(index) carries \(frames.count) button areas")
+            let frame = try XCTUnwrap(frames.dropFirst(which).first)
+            XCTAssertGreaterThan(frame.width, 0, "row \(index)'s button area is empty")
+            return NSPoint(x: frame.midX, y: frame.midY)
+        }
+        func artistPoint(_ index: Int) throws -> NSPoint { try buttonPoint(index) }
+        func titlePoint(_ index: Int) -> NSPoint {
+            let rect = table.rect(ofRow: index)
+            return table.convert(NSPoint(x: rect.minX + rect.width * 0.4, y: rect.minY + rect.height * 0.3), to: nil)
+        }
+        /// A click as a mouse makes it, posted and handed out by the app's event loop.
+        func click(at point: NSPoint, modifiers: NSEvent.ModifierFlags = []) {
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                guard
+                    let event = NSEvent.mouseEvent(
+                        with: type, location: point, modifierFlags: modifiers,
+                        timestamp: ProcessInfo.processInfo.systemUptime,
+                        windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+                        pressure: type == .leftMouseUp ? 0 : 1
+                    )
+                else { return XCTFail("no \(type) event") }
+                NSApp.postEvent(event, atStart: false)
+            }
+            while let next = NSApp.nextEvent(matching: .any, until: Date(), inMode: .default, dequeue: true) {
+                NSApp.sendEvent(next)
+            }
+            AppKitTestSupport.settle()
+        }
+        // Posted clicks reach the rows' own buttons only where they reach the window's views at all
+        // (not on GitHub's runners, see LongListScrollCostTests).
+        let postedClicksReachViews = ProcessInfo.processInfo.environment["WAX_POSTED_CLICKS_DONT_SELECT"] != "1"
+
+        // t1 selected: shift-clicks start there.
+        table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+        XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { record.selection == ["t1"] }))
+
+        // A shift-click on t4's artist opens the artist and selects no range.
+        click(at: try artistPoint(4), modifiers: .shift)
+        XCTAssertEqual(record.selection, ["t1"], "a shift-click on an artist's name selected a range")
+        if postedClicksReachViews {
+            XCTAssertEqual(record.openedArtists, ["a4"], "a shift-click on an artist's name didn't open the artist")
+        }
+
+        // A plain click on t3's artist doesn't move where the next shift-click starts.
+        click(at: try artistPoint(3))
+        XCTAssertEqual(record.selection, ["t1"], "a click on an artist's name changed the selection")
+        if postedClicksReachViews {
+            XCTAssertEqual(record.openedArtists, ["a4", "a3"], "a click on an artist's name didn't open the artist")
+        }
+
+        // t2's play button: a shift-click and a click play the song, as before #710, and neither
+        // selects a range nor moves where a shift-click starts.
+        let playPoint = try buttonPoint(2)
+        XCTAssertLessThan(playPoint.x, try buttonPoint(2, 1).x, "t2's play button isn't left of its artist")
+        let uri = try XCTUnwrap(tracks[2].playableURI)
+        click(at: playPoint, modifiers: .shift)
+        XCTAssertEqual(record.selection, ["t1"], "a shift-click on the play button selected a range")
+        if postedClicksReachViews {
+            XCTAssertEqual(record.played, [uri], "a shift-click on the play button didn't play the song")
+        }
+        click(at: playPoint)
+        XCTAssertEqual(record.selection, ["t1"], "a click on the play button changed the selection")
+        if postedClicksReachViews {
+            XCTAssertEqual(record.played, [uri, uri], "a click on the play button didn't play the song")
+        }
+
+        // A shift-click elsewhere on a row still selects the range, from t1.
+        click(at: titlePoint(5), modifiers: .shift)
+        XCTAssertEqual(
+            record.selection, ["t1", "t2", "t3", "t4", "t5"],
+            "a shift-click on a row after a click on an artist didn't select from the last clicked song")
+    }
+
     /// VoiceOver opens a song's menu with VO-Shift-M, which is the row's show-menu action. A song
     /// row in a playlist, on an artist page and in Home's top tracks offers it, the way its
     /// right-click menu is there for the mouse (#729).

@@ -654,6 +654,40 @@ struct DetailTrackSelectionReader<Content: View>: View {
     }
 }
 
+/// Marks a button inside a track row (an artist's name, the play button) for
+/// ``TrackListSelectionShortcuts``, which catches shift-clicks on the table before the table and
+/// its rows see them. A SwiftUI button in a row is no view AppKit can find at the click, so the
+/// button carries this one behind it, which takes no clicks itself (#719).
+struct TrackRowButtonArea: NSViewRepresentable {
+    final class Marker: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
+    func makeNSView(context: Context) -> NSView { Marker() }
+
+    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    /// Whether `point` (in the window) is on a marked button of the table's `row`.
+    static func contains(_ point: NSPoint, inRow row: Int, of table: NSTableView) -> Bool {
+        guard row >= 0, let rowView = table.rowView(atRow: row, makeIfNecessary: false) else { return false }
+        return contains(point, in: rowView)
+    }
+
+    private static func contains(_ point: NSPoint, in view: NSView) -> Bool {
+        if view is Marker, !view.isHiddenOrHasHiddenAncestor {
+            return view.convert(view.bounds, to: nil).contains(point)
+        }
+        return view.subviews.contains { contains(point, in: $0) }
+    }
+}
+
+extension View {
+    /// See ``TrackRowButtonArea``.
+    func trackRowButtonArea() -> some View {
+        background(TrackRowButtonArea())
+    }
+}
+
 /// ⌘A and shift-click on the track table, done in code instead of by the table (#694).
 ///
 /// SwiftUI builds the row of every song a selection made by the table adds, on screen or not:
@@ -781,8 +815,13 @@ struct TrackListSelectionShortcuts: NSViewRepresentable {
                 swallowsMouseUpIn = nil
                 // A control-click opens the row's menu: the table leaves the selection and the
                 // song a shift-click starts from as they are.
-                guard !modifiers.contains(.control), let table = table(at: event.locationInWindow, in: window),
-                    let id = trackID(atRow: table.row(at: table.convert(event.locationInWindow, from: nil)), of: table)
+                guard !modifiers.contains(.control), let table = table(at: event.locationInWindow, in: window)
+                else { return event }
+                let row = table.row(at: table.convert(event.locationInWindow, from: nil))
+                // A button inside the row (an artist's name, the play button) gets its click, shift
+                // or not, and leaves the selection and where a shift-click starts as they are (#719).
+                guard let id = trackID(atRow: row, of: table),
+                    !TrackRowButtonArea.contains(event.locationInWindow, inRow: row, of: table)
                 else { return event }
                 guard modifiers.subtracting([.capsLock, .numericPad, .function]) == .shift, event.clickCount == 1 else {
                     // A plain click, a ⌘-click, a ⌘-shift-click or a double-click: the table's,
