@@ -111,7 +111,7 @@ Here ⌘A and the shift-click are still over 50 ms. Going from a range back to o
 click, took 52-71 ms and shift-↓ up to 58 ms: each row the selection left or reached was built
 again, and its track number, a string literal, was looked up as a key in the app's language, which
 makes macOS parse the whole strings file again each time. The localization audit now refuses such
-literals (scripts/audit-localization.sh). Since #843 the three are at 33-42 ms median, but their
+literals (scripts/audit-localization.sh). Since #843 the three are at 33-46 ms median, but their
 checked times still reached 46-50 ms in six runs on a busy Mac, so they stay listed with #837 at
 those times until they're under 40 in every run. The probe's range is at most 8 songs.
 Over a range of 30, measured with a temporary probe change on 2026-12-02 (six runs, load around
