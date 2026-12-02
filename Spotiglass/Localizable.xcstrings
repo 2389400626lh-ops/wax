@@ -17943,6 +17943,30 @@
         }
       }
     },
+    "browser.pinned.partlyNotSaved": {
+      "comment": "Sidebar notice while pins are not saved because part of their file could not be read and no copy of it could be made.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einige angeheftete Einträge konnten nicht gelesen werden, und es konnte keine Kopie erstellt werden. Änderungen an Ihren angehefteten Einträgen werden daher nicht gespeichert."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some pins couldn’t be read and no copy could be made, so changes to your pins aren’t saved."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudieron leer algunos elementos anclados ni hacer una copia, así que los cambios en tus elementos anclados no se guardan."
+          }
+        }
+      }
+    },
     "browser.pinned.saveFailed": {
       "comment": "Sidebar notice while saving the pins file fails (a full disk, a folder that can’t be written).",
       "extractionState": "manual",
@@ -18052,7 +18076,7 @@
       }
     },
     "settings.file.dismiss": {
-      "comment": "Button that hides the settings copy notice.",
+      "comment": "Button that hides the notice about a copy kept of the settings or pins file (Settings, sidebar).",
       "extractionState": "manual",
       "localizations": {
         "de": {
@@ -18076,7 +18100,7 @@
       }
     },
     "settings.file.reveal": {
-      "comment": "Button next to the settings copy notice that shows the copy in Finder.",
+      "comment": "Button next to the notice about a copy kept of the settings or pins file (Settings, sidebar) that shows the copy in Finder.",
       "extractionState": "manual",
       "localizations": {
         "de": {

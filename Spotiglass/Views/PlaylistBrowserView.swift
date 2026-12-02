@@ -185,6 +185,8 @@ struct PlaylistBrowserView: View {
                     Task { await bindPinnedStoreToCurrentUser() }
                 },
                 pinnedFileNotice: pinnedStore.fileNotice,
+                pinnedKeptCopy: pinnedStore.copyNamedInFileNotice,
+                dismissPinnedKeptCopy: { pinnedStore.dismissKeptCopyNotice() },
                 likedSongsStubRow: likedSongsStubRow,
                 playlistSummaryFromRow: playlistSummaryFromRow,
                 onLibraryAppear: { syncLibraryRowOrder() },

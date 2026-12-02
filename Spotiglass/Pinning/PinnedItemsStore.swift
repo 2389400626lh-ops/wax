@@ -44,6 +44,13 @@ final class PinnedItemsStore: ObservableObject {
     private var isShowingSaveFailure = false
     /// The line naming the copy kept at bind, shown again once a failed save works.
     private var keptCopyNotice: DisplayError?
+    /// The copy kept at bind, for Reveal in Finder.
+    private var keptCopyURL: URL?
+    /// The copy ``fileNotice`` names; `nil` while the line says something else.
+    var copyNamedInFileNotice: URL? {
+        guard let fileNotice, fileNotice == keptCopyNotice else { return nil }
+        return keptCopyURL
+    }
 
     private let cache: PinnedItemsCache?
     private let resolver: PinnedItemAliasResolving?
@@ -101,6 +108,7 @@ final class PinnedItemsStore: ObservableObject {
         isSavingHeld = false
         isShowingSaveFailure = false
         keptCopyNotice = nil
+        keptCopyURL = nil
         aliasLookup?.cancel()
         pendingPinLookups = []
         guard let userID, let cache else {
@@ -112,7 +120,8 @@ final class PinnedItemsStore: ObservableObject {
             let load = try cache.loadPinnedItemsRowByRow(userID: userID)
             loaded = load.items
             if !load.unreadableRows.isEmpty {
-                keepCopyOfPinsFile(userID: userID, file: load.fileURL, problems: load.unreadableRows)
+                keepCopyOfPinsFile(
+                    userID: userID, file: load.fileURL, problems: load.unreadableRows, partlyRead: !load.items.isEmpty)
             }
         } catch {
             // Nothing in it could be read. The list starts empty, and the next pin is only
@@ -121,7 +130,8 @@ final class PinnedItemsStore: ObservableObject {
             keepCopyOfPinsFile(
                 userID: userID,
                 file: cache.pinnedItemsFileURL(userID: userID),
-                problems: [UnreadableFileBackup.describe(error)]
+                problems: [UnreadableFileBackup.describe(error)],
+                partlyRead: false
             )
         }
         let migrated = mergingSameItems(PinnedItem.migrateLegacyTrackPins(loaded))
@@ -135,38 +145,63 @@ final class PinnedItemsStore: ObservableObject {
 
     /// Keeps the pins file as it is before anything is saved over it, and says so in the
     /// sidebar. When the copy can't be made, pins aren't saved for this account.
-    private func keepCopyOfPinsFile(userID: String, file: URL?, problems: [String]) {
+    ///
+    /// The rows that couldn't be read stay in the file until the next pin change saves over it
+    /// (a newer build may still read them), so every launch finds them again. Their copy is
+    /// only made, logged and shown once: a launch that finds the same bytes already kept says
+    /// nothing new (#619).
+    private func keepCopyOfPinsFile(userID: String, file: URL?, problems: [String], partlyRead: Bool) {
         let location = file?.path ?? "the pins file"
+        let problemList = problems.joined(separator: "; ")
         do {
             guard let copy = try cache?.preservePinnedItemsFile(userID: userID) else {
                 SpotiglassLog.error(
                     SpotiglassLog.pinning,
-                    "Pins in \(SpotiglassLog.personal(location)) could not be fully read. \(SpotiglassLog.personal(problems.joined(separator: "; ")))"
+                    "Pins in \(SpotiglassLog.personal(location)) could not be fully read. \(SpotiglassLog.personal(problemList))"
                 )
                 return
             }
-            let name = copy.lastPathComponent
+            guard copy.isNew else {
+                SpotiglassLog.info(
+                    SpotiglassLog.pinning,
+                    "Pins in \(SpotiglassLog.personal(location)) still have \(problems.count) unreadable row(s), already kept as \(SpotiglassLog.personal(copy.url.lastPathComponent))."
+                )
+                return
+            }
             fileNotice = ErrorReporting.report(
                 nil,
                 while: "reading the pins file (kept a copy, saving over the original)",
                 in: .pinning,
                 context: [
-                    .private("file", location), .private("problems", problems.joined(separator: "; ")),
-                    .private("copy", copy.path),
+                    .private("file", location), .private("problems", problemList),
+                    .private("copy", copy.url.path),
                 ],
-                showing: ErrorMessage(message: SpotiglassL10n.format("browser.pinned.copyKept", name))
+                showing: ErrorMessage(
+                    message: SpotiglassL10n.format("browser.pinned.copyKept", copy.url.lastPathComponent))
             )
             keptCopyNotice = fileNotice
+            keptCopyURL = copy.url
         } catch {
             isSavingHeld = true
             fileNotice = ErrorReporting.report(
                 error,
                 while: "reading or copying the pins file (not saving pins for this account)",
                 in: .pinning,
-                context: [.private("file", location), .private("problems", problems.joined(separator: "; "))],
-                showing: ErrorMessage(message: SpotiglassL10n.string("browser.pinned.notSaved"))
+                context: [.private("file", location), .private("problems", problemList)],
+                showing: ErrorMessage(
+                    message: SpotiglassL10n.string(
+                        partlyRead ? "browser.pinned.partlyNotSaved" : "browser.pinned.notSaved"))
             )
         }
+    }
+
+    /// Hides the line naming the copy kept of the pins file. Lines about saving stay: they
+    /// say pin changes are being lost.
+    func dismissKeptCopyNotice() {
+        guard keptCopyNotice != nil else { return }
+        if !isShowingSaveFailure { fileNotice = nil }
+        keptCopyNotice = nil
+        keptCopyURL = nil
     }
 
     /// Records that the account could not be resolved, after the caller has
@@ -501,6 +536,7 @@ final class PinnedItemsStore: ObservableObject {
         isSavingHeld = false
         isShowingSaveFailure = false
         keptCopyNotice = nil
+        keptCopyURL = nil
     }
 
     private func persist() {

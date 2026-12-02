@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 struct PlaylistBrowserSidebar: View {
@@ -14,6 +15,10 @@ struct PlaylistBrowserSidebar: View {
     var retryPinnedBinding: (() -> Void)? = nil
     /// Says the pins file could not be fully read and names the copy kept of it (#597).
     var pinnedFileNotice: DisplayError? = nil
+    /// The copy the notice names, for Reveal in Finder; `nil` when it names none.
+    var pinnedKeptCopy: URL? = nil
+    /// Hides the line naming the kept copy, as in Settings (#619).
+    var dismissPinnedKeptCopy: (() -> Void)? = nil
 
     let likedSongsStubRow: PlaylistRowViewModel
     let playlistSummaryFromRow: (PlaylistRowViewModel) -> MusicPlaylistSummary
@@ -62,7 +67,19 @@ struct PlaylistBrowserSidebar: View {
                         }
                     }
                     if let pinnedFileNotice {
-                        ErrorBanner(error: pinnedFileNotice)
+                        if let pinnedKeptCopy {
+                            BannerLine(pinnedFileNotice.message) {
+                                Button(SpotiglassL10n.string("settings.file.reveal")) {
+                                    NSWorkspace.shared.activateFileViewerSelecting([pinnedKeptCopy])
+                                }
+                                if let dismissPinnedKeptCopy {
+                                    Button(
+                                        SpotiglassL10n.string("settings.file.dismiss"), action: dismissPinnedKeptCopy)
+                                }
+                            }
+                        } else {
+                            ErrorBanner(error: pinnedFileNotice)
+                        }
                     }
                 } header: {
                     Text(SpotiglassL10n.string("browser.library"))

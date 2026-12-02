@@ -1,4 +1,5 @@
 import AppKit
+import ViewInspector
 import XCTest
 
 @testable import Spotiglass
@@ -356,6 +357,10 @@ final class CommandPaletteKeymapStoreTests: XCTestCase {
             try CommandShortcut(keystroke: "shift-cmd-8"))
         XCTAssertEqual(store.unusableRows, [fromNewerBuild])
         XCTAssertNotNil(store.unusableRowsNotice)
+        // Settings › Keyboard names which one is off, not only how many (#619).
+        let pane = CommandPaletteSettingsView(keymapStore: store, presentation: .settingsTabs)
+        ViewTestHost.host(pane, size: CGSize(width: 760, height: 560))
+        XCTAssertNoThrow(try pane.inspect().find(text: "custom.command  cmd-unknown"))
         // One row reads as one, not "1 saved shortcuts".
         for (language, one, other) in [
             ("en", "One saved shortcut", "2 saved shortcuts"),

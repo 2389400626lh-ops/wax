@@ -124,22 +124,26 @@ final class SpotiglassSettingsStore: ObservableObject {
     }
 
     func reloadFromDisk() {
+        let loaded: DecodedSettings
         do {
             let content = try Data(contentsOf: fileURL)
             if let lastOwnWriteData, lastOwnWriteData != content {
                 self.lastOwnWriteData = nil
             }
             rememberObservedFileData(content)
-            let loaded = try decodeSettings(content)
-            try applyLoadedSettings(
-                loaded.settings,
-                didRepair: loaded.didRepair,
-                preserveLocalChanges: true
-            )
-            lastError = nil
+            loaded = try decodeSettings(content)
         } catch {
             lastError = reportFileError(error, while: "reloading the settings file, keeping the settings in use")
+            return
         }
+        // The file was read: it can't be "unreadable" now, even when saving its repair fails.
+        lastError = nil
+        // try?: a failed save of the repair has been logged and set `saveFailure`, which Settings shows (#619).
+        try? applyLoadedSettings(
+            loaded.settings,
+            didRepair: loaded.didRepair,
+            preserveLocalChanges: true
+        )
     }
 
     /// Drops legacy `playlists.refreshTracks` rows (formerly default ⌘T) so refresh is only `playlists.refresh` / ⌘R,
@@ -494,7 +498,7 @@ final class SpotiglassSettingsStore: ObservableObject {
                 .public("file", fileURL.path), .public("copy", copy.path),
                 .private("problems", snapshot.problems.joined(separator: "; ")),
             ],
-            showing: ErrorMessage(message: String(format: SpotiglassL10n.string("settings.file.backedUp"), name))
+            showing: ErrorMessage(message: SpotiglassL10n.format("settings.file.backedUp", name))
         )
     }
 
@@ -564,8 +568,10 @@ final class SpotiglassSettingsStore: ObservableObject {
             try preserveBeforeOverwriting(currentSnapshot)
         }
         // A symlinked settings file (dotfiles) stays a link: the new document goes to the
-        // file it points at, because an atomic write replaces whatever is at the path.
-        try data.write(to: fileURL.resolvingSymlinksInPath(), options: .atomic)
+        // file it points at, because an atomic write replaces whatever is at the path. That
+        // holds for a link whose file isn't there yet too, which `resolvingSymlinksInPath`
+        // leaves unresolved (#619).
+        try data.write(to: symlinkTarget ?? fileURL.resolvingSymlinksInPath(), options: .atomic)
 
         // The watcher may receive an event for the old inode after this method
         // returns. Remember the exact replacement so only this write is ignored;
@@ -600,6 +606,15 @@ final class SpotiglassSettingsStore: ObservableObject {
 
     private func loadOrBootstrap() {
         guard fileManager.fileExists(atPath: fileURL.path) else {
+            if let target = symlinkTarget, !fileManager.fileExists(atPath: target.deletingLastPathComponent().path) {
+                // A link into a folder that isn't there yet (dotfiles not cloned): run on the
+                // defaults and leave the link alone. A change made now fails to save and says so.
+                SpotiglassLog.info(
+                    SpotiglassLog.settings,
+                    "Settings file \(fileURL.path) links to \(target.path), whose folder doesn't exist; using defaults without saving."
+                )
+                return
+            }
             // `persist` logs a failure and sets `saveFailure`.
             try? persist(Self.bootstrapDefaults())
             return
@@ -642,6 +657,21 @@ final class SpotiglassSettingsStore: ObservableObject {
             // The loaded settings are in use; only saving their migration failed, and
             // `persist` has logged that and set `saveFailure`.
         }
+    }
+
+    /// Where the settings file's link points, followed to the end, when the path is a link.
+    /// Resolved by hand so a link whose file doesn't exist yet still resolves.
+    private var symlinkTarget: URL? {
+        var url = fileURL
+        var followed = false
+        // A bound against a link loop.
+        for _ in 0..<16 {
+            // try?: an error here means the path is not a link (or no longer one), which ends the walk.
+            guard let destination = try? fileManager.destinationOfSymbolicLink(atPath: url.path) else { break }
+            url = URL(fileURLWithPath: destination, relativeTo: url.deletingLastPathComponent()).standardizedFileURL
+            followed = true
+        }
+        return followed ? url : nil
     }
 
     private func ensureDirectory() throws {
