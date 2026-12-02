@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import ViewInspector
 import XCTest
 
 @testable import Spotiglass
@@ -343,9 +344,13 @@ final class MainWindowLanguageSwitchTests: XCTestCase {
         }
         let shown = TrackRowViewModel.numberedPlaylistRows(items)
         let reloaded = TrackRowViewModel.numberedPlaylistRows(items)
-        SpotiglassL10n.lookups.withLock { $0 = 0 }
-        XCTAssertEqual(shown, reloaded)
-        XCTAssertEqual(SpotiglassL10n.lookups.withLock { $0 }, 0, "Comparing an unchanged list looked strings up")
+        // Counted for this compare only: a task another test left running that looks a string up
+        // meanwhile doesn't count (#577).
+        let counter = LookupCounter()
+        SpotiglassL10n.$lookupCounter.withValue(counter) {
+            XCTAssertEqual(shown, reloaded)
+        }
+        XCTAssertEqual(counter.count.withLock { $0 }, 0, "Comparing an unchanged list looked strings up")
     }
 
     /// Palette search results are built by the service search in the language of the moment.
@@ -604,6 +609,210 @@ final class MainWindowLanguageSwitchTests: XCTestCase {
         controller.view.layoutSubtreeIfNeeded()
         AppKitTestSupport.settle()
         XCTAssertGreaterThan(WindowStateProbe.storeTextRenders, rendersBefore)
+    }
+
+    // MARK: - Views read the current language (#577)
+
+    // Each test below renders the view itself and fails when it shows the value it was handed
+    // instead of the one in the current language: the model-level tests above stay green if a
+    // view goes back to reading `ownerName`, `subtitle` or `name`.
+
+    /// Search's playlist cards name an Apple Music library playlist's owner in the language of
+    /// the moment, not the "You" the result was loaded with.
+    func testSearchPlaylistCardsShowTheOwnerInTheNewLanguage() async throws {
+        let store = try ViewTestHost.makeSettingsStore()
+        SpotiglassL10n.settingsStore = store
+        try store.mutate { $0.appearance.language = .english }
+        let english = SpotiglassL10n.string("appleMusic.library.owner")
+        let playlist = MusicPlaylistSummary(
+            id: "p", name: "Mine", ownerID: AppleMusicBrowsingProvider.libraryUserID,
+            ownerName: english, imageURL: nil, trackCount: 3, snapshotID: "s"
+        )
+        let browser = PlaylistBrowserViewModel(
+            api: MockBrowsingAPI(playlistResults: [], trackResults: [:]), cache: MockBrowsingCache())
+        let search = browser.catalogSearch
+        search.searchProvider = { _, offset, _ in
+            MusicSearchResults(tracks: [], artists: [], albums: [], playlists: offset == 0 ? [playlist] : [])
+        }
+        search.query = "mine"
+        search.queryDidChange()
+        await search.waitForSearchCompletion()
+        let playback = PlaybackSessionViewModel(
+            provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI(), webCommander: MockWebPlaybackCommander()),
+            defaults: makeEphemeralDefaults()
+        )
+        let view = CatalogSearchView(
+            viewModel: browser,
+            searchViewModel: search,
+            playbackViewModel: playback,
+            queueViewModel: QueueViewModel(
+                provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI()), playbackSession: playback),
+            hasPlaybackDevice: false
+        )
+        .environmentObject(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
+        ViewTestHost.host(view, size: CGSize(width: 900, height: 600))
+        ViewTestHost.assertFindText(english, in: view)
+
+        try store.mutate { $0.appearance.language = .german }
+        let german = SpotiglassL10n.string("appleMusic.library.owner", locale: Locale(identifier: "de"))
+        XCTAssertNotEqual(german, english)
+        XCTAssertTrue(try texts(in: view).contains(german), "The card kept the owner in the old language")
+        XCTAssertFalse(try texts(in: view).contains(english))
+    }
+
+    /// A queue row shows a nameless artist, as a link and as plain text, in the language of the
+    /// moment, and says so to VoiceOver.
+    func testQueueRowsShowANamelessArtistInTheNewLanguage() throws {
+        let (store, linked, plain) = try queuedNamelessArtists()
+        try store.mutate { $0.appearance.language = .german }
+        let german = UnnamedMusicItem.artist.placeholder(locale: Locale(identifier: "de"))
+
+        for item in [linked, plain] {
+            let row = QueueRowView(
+                item: item, isCurrent: false, isPlaying: false, onSelect: {}, openArtist: { _ in },
+                trackOpsMenuItems: nil)
+            XCTAssertTrue(try texts(in: row).contains(german), "The queue row kept the old language: \(item.id)")
+            let label = try row.inspect().find(ViewType.HStack.self).accessibilityLabel().string()
+            XCTAssertTrue(label.hasSuffix(german), "VoiceOver read the old language: \(label)")
+        }
+        let link = try QueueRowView(
+            item: linked, isCurrent: false, isPlaying: false, onSelect: {}, openArtist: { _ in },
+            trackOpsMenuItems: nil
+        ).inspect().find(ViewType.Button.self) { button in
+            (try? button.accessibilityLabel().string()) == SpotiglassL10n.format("queue.openArtist", german)
+        }
+        XCTAssertNotNil(link)
+    }
+
+    /// The lyrics view's "next in queue" list shows a nameless artist in the language of the moment.
+    func testLyricsNextInQueueShowsANamelessArtistInTheNewLanguage() throws {
+        let (store, linked, plain) = try queuedNamelessArtists()
+        try store.mutate { $0.appearance.language = .german }
+        let german = UnnamedMusicItem.artist.placeholder(locale: Locale(identifier: "de"))
+
+        for item in [linked, plain] {
+            let row = ImmersiveLyricsQueueUpcomingSubtitleView(
+                item: item, navigateToArtist: { _ in }, navigateToAlbum: { _, _, _ in })
+            XCTAssertTrue(
+                try texts(in: row).contains(german), "The next-in-queue row kept the old language: \(item.id)")
+        }
+        let link = try ImmersiveLyricsQueueUpcomingSubtitleView(
+            item: linked, navigateToArtist: { _ in }, navigateToAlbum: { _, _, _ in }
+        ).inspect().find(ViewType.Button.self)
+        XCTAssertEqual(try link.accessibilityLabel().string(), SpotiglassL10n.format("lyrics.openArtist", german))
+    }
+
+    /// Home's artist line under a card shows a nameless artist, linked or not, in the language of
+    /// the moment: the card was built with the old language's stand-in.
+    func testHomeCardCreditsShowANamelessArtistInTheNewLanguage() throws {
+        let store = try ViewTestHost.makeSettingsStore()
+        SpotiglassL10n.settingsStore = store
+        try store.mutate { $0.appearance.language = .english }
+        let english = UnnamedMusicItem.artist.placeholder
+        let credits = HomeArtistCredit.credits(
+            names: [english, english], refs: [MusicArtistRef(id: "a", name: "")])
+        guard case .link = credits.first, case .name = credits.last else {
+            return XCTFail("Expected a linked and a plain nameless artist: \(credits)")
+        }
+
+        try store.mutate { $0.appearance.language = .german }
+        let german = UnnamedMusicItem.artist.placeholder(locale: Locale(identifier: "de"))
+        let line = HomeCardArtistCredits(subtitle: english, credits: credits, openArtist: { _ in })
+        let shown = try texts(in: line)
+        XCTAssertEqual(shown.filter { $0 == german }.count, 2, "A nameless artist kept the old language: \(shown)")
+        XCTAssertFalse(shown.contains(english))
+        XCTAssertFalse(shown.contains(""), "A nameless artist showed blank: \(shown)")
+    }
+
+    /// The back button names a nameless album or artist in the language of the moment, in its
+    /// title (what VoiceOver reads) and its tooltip.
+    func testTheBackButtonNamesANamelessPageInTheNewLanguage() async throws {
+        let store = try ViewTestHost.makeSettingsStore()
+        SpotiglassL10n.settingsStore = store
+        try store.mutate { $0.appearance.language = .english }
+        let browser = PlaylistBrowserViewModel(
+            api: MockBrowsingAPI(playlistResults: [], trackResults: [:]), cache: MockBrowsingCache())
+        browser.backNavigationArtistNames["a"] = UnnamedMusicItem.artist.placeholder
+        let album = BrowserNavigationTarget.album(
+            id: "al", title: UnnamedMusicItem.album.placeholder, subtitle: "", artworkURL: nil)
+
+        try store.mutate { $0.appearance.language = .spanish }
+        let spanish = Locale(identifier: AppLanguage.spanish.rawValue)
+        for (target, kind) in [(album, UnnamedMusicItem.album), (.artist("a"), .artist)] {
+            browser.backNavigationStack = [target]
+            let expected = SpotiglassL10n.format(
+                "tooltip.breadcrumb.jump", locale: spanish, kind.placeholder(locale: spanish))
+            let button = NavigationToolbarChrome(viewModel: browser).environment(\.spotiglassLocale, spanish)
+            XCTAssertTrue(try texts(in: button).contains(expected), "The back button named the old language: \(kind)")
+            XCTAssertEqual(try button.inspect().find(ViewType.Button.self).help().string(), expected)
+        }
+    }
+
+    /// A failed request's answer that wasn't usable ("That didn't work") keeps its own title
+    /// after a switch instead of turning into "Network unavailable", and its sentence, the one
+    /// Home, the palette and playback show, follows the switch.
+    func testANetworkErrorsTitleAndSentenceFollowALanguageSwitch() throws {
+        let store = try ViewTestHost.makeSettingsStore()
+        SpotiglassL10n.settingsStore = store
+        try store.mutate { $0.appearance.language = .english }
+        let error = SpotifyAPIError.network(SpotiglassL10n.string("error.generic.tryAgain"))
+        XCTAssertEqual(
+            PlaylistBrowserViewModel.displayError(for: error).title,
+            SpotiglassL10n.string("error.browsing.generic.title"))
+
+        try store.mutate { $0.appearance.language = .german }
+        let german = Locale(identifier: "de")
+        let shown = PlaylistBrowserViewModel.displayError(for: error)
+        XCTAssertEqual(
+            shown.title, SpotiglassL10n.string("error.browsing.generic.title", locale: german),
+            "After the switch the unusable answer read as a lost network")
+        XCTAssertEqual(shown.message, SpotiglassL10n.string("error.generic.tryAgain", locale: german))
+        XCTAssertEqual(error.userMessage, SpotiglassL10n.string("error.generic.tryAgain", locale: german))
+        XCTAssertEqual(SpotifyAPIError.userMessage(for: error), error.userMessage)
+    }
+
+    /// The lookup count a test reads holds only the lookups made inside its own scope: one made
+    /// meanwhile by a task another test left running doesn't reach it (#577).
+    func testTheLookupCountIgnoresOtherTasks() async {
+        let counter = LookupCounter()
+        let english = Locale(identifier: "en")
+        await SpotiglassL10n.$lookupCounter.withValue(counter) {
+            _ = SpotiglassL10n.string("browser.home", locale: english)
+            await Task.detached { _ = SpotiglassL10n.string("browser.home", locale: english) }.value
+            await withCheckedContinuation { done in
+                Thread {
+                    _ = SpotiglassL10n.string("browser.home", locale: english)
+                    done.resume()
+                }.start()
+            }
+        }
+        XCTAssertEqual(counter.count.withLock { $0 }, 1)
+    }
+
+    /// A store in English and two queued songs by an artist without a name: one whose artist the
+    /// service named by ID (a link), one it didn't (plain text), both queued in English.
+    private func queuedNamelessArtists() throws -> (SpotiglassSettingsStore, QueueItem, QueueItem) {
+        let store = try ViewTestHost.makeSettingsStore()
+        SpotiglassL10n.settingsStore = store
+        try store.mutate { $0.appearance.language = .english }
+        let linked = QueueItem.from(
+            track: MusicTrack(
+                id: "l", name: "Song", artists: [""], artistRefs: [MusicArtistRef(id: "a", name: "")],
+                albumArtworkURL: nil, durationMilliseconds: 60_000, isExplicit: false, isPlayable: true,
+                linkedFromID: nil, uri: "spotify:track:l"
+            ))
+        let plain = QueueItem(
+            id: "p", name: "Song", subtitle: UnnamedMusicItem.artist.placeholder, albumArtURL: nil,
+            durationMilliseconds: 60_000, uri: "spotify:track:p"
+        )
+        XCTAssertFalse(linked.artistTapTargets.isEmpty)
+        XCTAssertTrue(plain.artistTapTargets.isEmpty)
+        return (store, linked, plain)
+    }
+
+    /// Every text `view` shows.
+    private func texts<V: View>(in view: V) throws -> [String] {
+        try view.inspect().findAll(ViewType.Text.self).map { try $0.string() }
     }
 }
 

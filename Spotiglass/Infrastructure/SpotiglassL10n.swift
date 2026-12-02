@@ -168,8 +168,10 @@ enum SpotiglassL10n {
     /// spent most of its layout time here (#442).
     private static let localizationBundles = OSAllocatedUnfairLock<[String: [Bundle]]>(initialState: [:])
     #if DEBUG
-        /// How many strings were looked up, for tests.
-        static let lookups = OSAllocatedUnfairLock<Int>(initialState: 0)
+        /// Counts the strings looked up while a test has it set (`$lookupCounter.withValue`). It is
+        /// task-local, so a lookup made by a task another test left running lands nowhere near it,
+        /// where a process-wide count could fail the test under load (#577).
+        @TaskLocal static var lookupCounter: LookupCounter?
         /// How often the bundles were looked for, for tests.
         static let localizationBundleSearches = OSAllocatedUnfairLock<Int>(initialState: 0)
     #endif
@@ -205,7 +207,7 @@ enum SpotiglassL10n {
     /// and service code can continue to use the current-store overload above.
     static func string(_ key: String, locale: Locale) -> String {
         #if DEBUG
-            lookups.withLock { $0 += 1 }
+            lookupCounter?.increment()
         #endif
         let localizationBundle = bundle(for: locale, key: key)
         let value = localizationBundle.localizedString(forKey: key, value: key, table: nil)
@@ -341,3 +343,14 @@ enum SpotiglassL10n {
         return cachedKeys.contains(key)
     }
 }
+
+#if DEBUG
+    /// How many strings ``SpotiglassL10n`` looked up while bound to ``SpotiglassL10n/lookupCounter``.
+    final class LookupCounter: Sendable {
+        let count = OSAllocatedUnfairLock<Int>(initialState: 0)
+
+        func increment() {
+            count.withLock { $0 += 1 }
+        }
+    }
+#endif
