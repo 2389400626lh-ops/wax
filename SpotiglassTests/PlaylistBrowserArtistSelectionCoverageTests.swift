@@ -309,15 +309,72 @@ final class PlaylistBrowserArtistSelectionCoverageTests: XCTestCase {
         releasesAnswer.open()
         await loadingReleases.value
 
-        let shown: ArtistDetailViewModel
-        switch vm.detailState {
-        case .loaded(.artist(let detail)), .staleCache(.artist(let detail), _): shown = detail
-        default: return XCTFail("the artist page stays, got \(vm.detailState)")
+        guard case .staleCache(.artist(let shown), let banner) = vm.detailState, banner != nil else {
+            return XCTFail("the failed Show more keeps its banner after the releases land, got \(vm.detailState)")
         }
         XCTAssertFalse(shown.isLoadingMoreAlbums, "the releases' button stops spinning")
         XCTAssertEqual(shown.albums.map(\.id), ["al1", "al2"])
         XCTAssertEqual(shown.libraryTracks.map(\.id), ["saved-1"])
         XCTAssertTrue(shown.canShowMoreLibrary)
+    }
+
+    /// "Load more releases" that fails while "Show more" reads (#690): the songs Show more read
+    /// still land, and the releases' banner stays, since they still failed.
+    func testLoadMoreReleasesThatFailsDuringShowMoreKeepsItsBanner() async {
+        let libraryStarted = LibraryEditsGate()
+        let libraryAnswer = LibraryEditsGate()
+        let nextURL = URL(string: "spotiglass-apple-music://artist-albums?offset=1")!
+        let api = MockBrowsingAPI(
+            playlistResults: [.success([])],
+            trackResults: [:],
+            artistAlbumsPageHandler: { _, _, _, offset, _ in
+                if offset == 0 {
+                    return MusicArtistAlbumsPage(
+                        items: [
+                            MusicArtistAlbum(
+                                id: "al1", name: "Album", imageURL: nil, releaseYear: "2024", totalTracks: 3,
+                                group: .album, uri: "applemusic:album:al1")
+                        ],
+                        next: nextURL
+                    )
+                }
+                throw URLError(.timedOut)
+            },
+            albumTracksHandler: { _, _, _ in [] }
+        )
+        let saved: (Int) -> MusicTrack = {
+            PlaylistBrowsingTestFixtures.fallbackTrack(id: "saved-\($0)", name: "Saved \($0)", artistId: "a1")
+        }
+        let top = PlaylistBrowsingTestFixtures.fallbackTrack(id: "top-1", name: "Top", artistId: "a1")
+        api.artistPageExtrasHandler = { _ in
+            MusicArtistPageExtras(
+                topTracks: [top], libraryTracks: [saved(1)],
+                libraryMore: MusicArtistLibraryContinuation(albumsRead: 20, hasMoreAlbums: true))
+        }
+        api.moreArtistLibraryHandler = { _, _ in
+            libraryStarted.open()
+            await libraryAnswer.wait()
+            return MusicArtistPageExtras(libraryTracks: [saved(2)])
+        }
+        let vm = PlaylistBrowserViewModel(api: api, cache: MockBrowsingCache(), initialArtistAlbumPageCount: 1)
+        await vm.selectArtist(id: "a1")
+
+        let showingMore = Task { await vm.showMoreArtistLibrary() }
+        await libraryStarted.wait()
+        await vm.loadMoreArtistAlbums()
+        guard case .staleCache(_, let releasesBanner) = vm.detailState, releasesBanner != nil else {
+            return XCTFail("the failed releases show their banner, got \(vm.detailState)")
+        }
+        libraryAnswer.open()
+        await showingMore.value
+
+        guard case .staleCache(.artist(let after), let banner) = vm.detailState else {
+            return XCTFail("the releases' banner stays, got \(vm.detailState)")
+        }
+        XCTAssertEqual(banner?.id, releasesBanner?.id)
+        XCTAssertEqual(after.libraryTracks.map(\.id), ["saved-1", "saved-2"])
+        XCTAssertFalse(after.isLoadingMoreLibrary)
+        XCTAssertTrue(after.canLoadMoreAlbums)
     }
 
     /// "Load more releases" pressed while "Show more" reads (#690): the section keeps its
