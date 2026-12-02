@@ -975,6 +975,29 @@
         }
       }
     },
+    "auth.callback.accessDenied": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sie haben Wax den Zugriff auf Ihr Spotify-Konto nicht erlaubt. Versuchen Sie es erneut mit Verbinden, wenn Sie bereit sind."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You didn’t allow Wax to use your Spotify account. Try Connect again when you’re ready."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No permitiste que Wax use tu cuenta de Spotify. Vuelve a pulsar Conectar cuando quieras."
+          }
+        }
+      }
+    },
     "auth.callback.oauthError": {
       "extractionState": "manual",
       "localizations": {
@@ -994,6 +1017,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Spotify rechazó el inicio de sesión (%@). Vuelve a pulsar Conectar."
+          }
+        }
+      }
+    },
+    "auth.callback.oauthErrorUnknown": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spotify hat die Anmeldung abgelehnt. Versuchen Sie es erneut mit Verbinden."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spotify refused the sign-in. Try Connect again."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spotify rechazó el inicio de sesión. Vuelve a pulsar Conectar."
           }
         }
       }

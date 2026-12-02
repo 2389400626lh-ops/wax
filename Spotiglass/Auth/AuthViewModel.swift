@@ -53,6 +53,8 @@ final class AuthViewModel: ObservableObject {
     private var settings: SpotifyAuthSettings
     private let authorizationFlow: any SpotifyAuthorizationFlowing
     private var signInTask: Task<Void, Never>?
+    /// A sign-in Cancel ended that may still be closing its loopback listener.
+    private var cancelledSignInTask: Task<Void, Never>?
     private var signInOwnerGeneration: Int?
     private var signInRetryCooldownUntil: Date?
     private let tokenClient: SpotifyTokenClient
@@ -149,6 +151,14 @@ final class AuthViewModel: ObservableObject {
 
     func signIn() async {
         guard signInTask == nil, !isSignInRetryCoolingDown else { return }
+        if let cancelled = cancelledSignInTask {
+            // A Connect click right after Cancel: the cancelled attempt closes its listener as it
+            // ends, so the two never hold the port at once. Another click may have started a
+            // sign-in meanwhile; then this one is a duplicate like any other.
+            await cancelled.value
+            if cancelledSignInTask == cancelled { cancelledSignInTask = nil }
+            guard signInTask == nil, !isSignInRetryCoolingDown else { return }
+        }
         // The sign-in from before stays saved and usable until the new grant is: a reconnect
         // that is cancelled, denied or fails leaves it working (#593).
         let stateBeforeSignIn = state
@@ -187,6 +197,11 @@ final class AuthViewModel: ObservableObject {
         let restorePoint = signInRestorePoint
         _ = invalidateAuthOperations()
         signInRestorePoint = restorePoint
+        // Connect works again right away (#594): the next signIn() waits for this attempt to let
+        // go of the loopback port instead of returning without doing anything.
+        cancelledSignInTask = signInTask
+        signInTask = nil
+        signInOwnerGeneration = nil
         if case .signingIn = state {
             restoreStateBeforeSignIn()
         }
