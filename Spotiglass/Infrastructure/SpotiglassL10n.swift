@@ -136,25 +136,12 @@ final class SpotiglassLanguageSignal: ObservableObject {
     func update(_ newLocale: Locale?) {
         guard newLocale?.identifier != locale?.identifier else { return }
         locale = newLocale
-        Self.afterNextFrame { [weak self] in
+        MainRunLoop.afterThisFrameIsCommitted { [weak self] in
             guard let self, locale?.identifier == newLocale?.identifier else { return }
             objectWillChange.send()
+            // The menu bar is rebuilt on the run loop's next turn, which nothing else may start soon.
+            CFRunLoopWakeUp(CFRunLoopGetMain())
         }
-    }
-
-    /// Runs `body` once the main run loop has committed the frame being built, just before it
-    /// would sleep. A block queued on the main queue can still run before that frame goes out.
-    private static func afterNextFrame(_ body: @escaping @MainActor () -> Void) {
-        let runLoop = CFRunLoopGetMain()
-        // Core Animation commits at order 2_000_000; this runs right after it.
-        let observer = CFRunLoopObserverCreateWithHandler(
-            kCFAllocatorDefault, CFRunLoopActivity.beforeWaiting.rawValue, false, 2_000_001
-        ) { _, _ in
-            MainActor.assumeIsolated { body() }
-            // What `body` changed is drawn on the next turn, which nothing else may start soon.
-            CFRunLoopWakeUp(runLoop)
-        }
-        CFRunLoopAddObserver(runLoop, observer, .commonModes)
     }
 }
 
