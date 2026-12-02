@@ -11,6 +11,7 @@ SCHEME        := Spotiglass
 DESTINATION   := platform=macOS
 DERIVED_DATA  := build/DerivedData
 SPEED_DERIVED_DATA := build/DerivedData-speed
+PERIPHERY_DERIVED_DATA := build/DerivedData-periphery
 DEBUG_APP     := $(DERIVED_DATA)/Build/Products/Debug/Wax.app
 RELEASE_APP   := $(DERIVED_DATA)/Build/Products/Release/Wax.app
 
@@ -246,11 +247,9 @@ format:
 lint:
 	@./scripts/swift-format.sh lint
 
+# Same per-checkout build as CI's dead-code check (#899), every finding listed.
 scan:
-	periphery scan \
-		--project $(PROJECT) \
-		--schemes $(SCHEME) \
-		--targets $(SCHEME); \
+	PERIPHERY_DERIVED_DATA="$(PERIPHERY_DERIVED_DATA)" ./scripts/check-periphery.sh --all; \
 		periphery_exit=$$?; \
 		tokei .; \
 		tokei_exit=$$?; \
@@ -259,7 +258,7 @@ scan:
 # Build output only. The stored Spotify login is not build output, so
 # cleaning must never sign anyone out (#383); that is `make sign-out`.
 clean:
-	rm -rf "$(DERIVED_DATA)" "$(SPEED_DERIVED_DATA)"
+	rm -rf "$(DERIVED_DATA)" "$(SPEED_DERIVED_DATA)" "$(PERIPHERY_DERIVED_DATA)"
 
 # Deletes every stored Spotify refresh token, so the next launch starts signed out.
 # Stops at errSecItemNotFound (44); any other error fails loudly instead of
@@ -276,9 +275,11 @@ sign-out:
 		exit $$status; \
 	fi
 
-# Checks that `make clean` leaves the Keychain alone and `make sign-out` clears it.
+# Checks that `make clean` leaves the Keychain alone and `make sign-out` clears it,
+# and that two checkouts can run the dead-code scan at once (#899).
 test-make-targets:
 	./scripts/test-make-clean.sh
+	./scripts/test-check-periphery.sh
 
 help:
 	@echo "Targets:"

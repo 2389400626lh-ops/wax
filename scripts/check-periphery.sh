@@ -10,35 +10,74 @@
 #
 # Regenerate the baseline after deliberately removing findings:
 #   ./scripts/check-periphery.sh --update-baseline
+# Print every finding in periphery's own format, baseline or not (`make scan`):
+#   ./scripts/check-periphery.sh --all
+#
+# The build goes into this checkout's own folder (#899). Left to itself,
+# periphery builds into ~/Library/Caches/com.github.peripheryapp/DerivedData-<hash>,
+# and the hash comes from the project name, so every checkout of Wax on one Mac
+# shares that folder: two scans at once fail with "database is locked", and a
+# scan can read the index of another branch's code. The xcodebuild call below
+# is the one periphery 2.21.2 runs itself (`periphery scan --verbose` prints
+# it), only with a per-checkout -derivedDataPath, so the findings stay the same.
 set -euo pipefail
+
+cd "$(dirname "$0")/.."
 
 PROJECT="Spotiglass.xcodeproj"
 SCHEME="Spotiglass"
 BASELINE="scripts/periphery-baseline.json"
+DERIVED_DATA="${PERIPHERY_DERIVED_DATA:-build/DerivedData-periphery}"
 UPDATE=0
-[[ "${1:-}" == "--update-baseline" ]] && UPDATE=1
+ALL=0
+case "${1:-}" in
+  --update-baseline) UPDATE=1 ;;
+  --all) ALL=1 ;;
+  "") ;;
+  *)
+    echo "usage: $0 [--update-baseline | --all]" >&2
+    exit 2
+    ;;
+esac
 
 if ! command -v periphery >/dev/null 2>&1; then
   echo "error: periphery is not installed (CI uses 2.21.2 from https://github.com/peripheryapp/periphery/releases/tag/2.21.2)" >&2
   exit 2
 fi
 
+xcodebuild -project "$PROJECT" -scheme "$SCHEME" -parallelizeTargets \
+  -derivedDataPath "$DERIVED_DATA" -quiet build \
+  CODE_SIGNING_ALLOWED=NO ENABLE_BITCODE=NO DEBUG_INFORMATION_FORMAT=dwarf \
+  COMPILER_INDEX_STORE_ENABLE=YES INDEX_ENABLE_DATA_STORE=YES >&2
+
+# With --index-store-path (and --skip-build, which it implies; periphery warns
+# unless it is spelled out) periphery reads this checkout's index and never
+# touches its shared cache folder.
+scan=(periphery scan --project "$PROJECT" --schemes "$SCHEME" --targets "$SCHEME"
+  --skip-build --index-store-path "$DERIVED_DATA/Index.noindex/DataStore")
+
+if ((ALL)); then
+  exec "${scan[@]}"
+fi
+
 raw="$(mktemp)"
 trap 'rm -f "$raw"' EXIT
-periphery scan --project "$PROJECT" --schemes "$SCHEME" --targets "$SCHEME" --format json > "$raw"
+"${scan[@]}" --format json >"$raw"
 
 python3 - "$raw" "$BASELINE" "$UPDATE" <<'PY'
 import json, os, sys
 
 raw_path, baseline_path, update = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
-root = os.getcwd() + "/"
+# Resolved on both sides: periphery may print a checkout under /tmp while the
+# shell says /private/tmp, and then no finding would match the baseline.
+root = os.path.realpath(os.getcwd()) + "/"
 
 def identity(finding):
     """File, kind and name. Line numbers move with every unrelated edit, so
     including them would make the baseline expire on contact."""
-    location = finding.get("location", "")
+    path = finding.get("location", "").split(":")[0]
     return {
-        "file": location.split(":")[0].replace(root, ""),
+        "file": os.path.realpath(path).replace(root, "") if path else "",
         "kind": finding.get("kind", ""),
         "name": finding.get("name", ""),
         "hints": sorted(finding.get("hints", [])),

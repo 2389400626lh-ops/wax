@@ -5,7 +5,9 @@
 # Runs the real Makefile targets with a fake `security` first on PATH. The fake
 # pretends two refresh tokens are stored and logs every call, so the test sees
 # exactly what each target would have done to the Keychain without touching it.
-# DERIVED_DATA points at a temp folder so the real build output is left alone.
+# Every build folder `make clean` removes (DERIVED_DATA, SPEED_DERIVED_DATA,
+# PERIPHERY_DERIVED_DATA) points at a temp folder, so the real build output is
+# left alone: `make test` runs this, and the dead-code scan's build must survive it.
 #
 # Needs only bash and make, so it runs on Linux too.
 set -euo pipefail
@@ -41,8 +43,10 @@ fail=0
 reset() {
   : >"$FAKE_SECURITY_LOG"
   echo 2 >"$FAKE_SECURITY_ITEMS"
-  mkdir -p "$work/DerivedData/Build"
-  touch "$work/DerivedData/Build/stale.o"
+  for folder in DerivedData DerivedData-speed DerivedData-periphery; do
+    mkdir -p "$work/$folder/Build"
+    touch "$work/$folder/Build/stale.o"
+  done
 }
 run_make() {
   # Run the nested make in an empty environment. Under `make test` the parent's
@@ -53,16 +57,20 @@ run_make() {
   env -i PATH="$PATH" HOME="$HOME" \
     FAKE_SECURITY_LOG="$FAKE_SECURITY_LOG" FAKE_SECURITY_ITEMS="$FAKE_SECURITY_ITEMS" \
     FAKE_SECURITY_FAIL="${FAKE_SECURITY_FAIL:-}" \
-    make -s -C "$repo" "$1" DERIVED_DATA="$work/DerivedData" >/dev/null
+    make -s -C "$repo" "$1" DERIVED_DATA="$work/DerivedData" \
+    SPEED_DERIVED_DATA="$work/DerivedData-speed" \
+    PERIPHERY_DERIVED_DATA="$work/DerivedData-periphery" >/dev/null
 }
 
 # make clean: build output gone, login untouched.
 reset
 run_make clean
-if [[ -e "$work/DerivedData" ]]; then
-  echo "FAIL: make clean left DerivedData behind" >&2
-  fail=1
-fi
+for folder in DerivedData DerivedData-speed DerivedData-periphery; do
+  if [[ -e "$work/$folder" ]]; then
+    echo "FAIL: make clean left $folder behind" >&2
+    fail=1
+  fi
+done
 if grep -q '^delete-generic-password' "$FAKE_SECURITY_LOG"; then
   echo "FAIL: make clean deleted Keychain items (signs you out of Spotify):" >&2
   grep '^delete-generic-password' "$FAKE_SECURITY_LOG" >&2
