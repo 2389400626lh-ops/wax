@@ -692,6 +692,73 @@ final class LyricsPopOutTests: XCTestCase {
             counts["LyricsPopOutChrome:\(songID)"], "letting go built the window's header and controls again")
     }
 
+    /// #879: holding the lyrics in the full pop-out, each line step moved the timing highlight from
+    /// one line to the next, and the highlight wrapped the held line in an `if`. That made both
+    /// lines new views on every step, built again with their button, hover region and text, which
+    /// kept the step over 40 ms. They keep their views now and only gain or lose the box.
+    func testALineStepInTheFullPopOutKeepsTheLinesTheHighlightMovesBetween() throws {
+        let (_, keymap) = makeManager()
+        let (playback, _, _, _) = playingWithLyrics()
+        let lines = LrcLineParser.parseSyncedLines(
+            """
+            [00:00.00]First line
+            [00:10.00]Second line
+            [00:20.00]Third line
+            [00:30.00]Fourth line
+            [00:40.00]Fifth line
+            [00:50.00]Sixth line
+            """)
+        let lyrics = ImmersiveLyricsViewModel(fetchLyrics: { _ in .synced(lines) })
+        let songID = try XCTUnwrap(playback.connectionState.currentTrack?.uri)
+        let store = LyricsTimingStore.shared
+        defer {
+            store.reset(for: songID)
+            ViewBodyTally.counts = nil
+            ViewTestHost.tearDownAll()
+        }
+        let window = try hostPopOut(
+            LyricsPopOutView(player: playback, keymapStore: keymap, makeLyricsModel: { lyrics }),
+            size: LyricsPopOutWindow.defaultSize
+        )
+        XCTAssertNotEqual(LyricsPopOutLayout.layout(for: LyricsPopOutWindow.defaultSize), .strip)
+        waitUntilReady(lyrics)
+        // Paused at 5 s, so nothing moves but the hold.
+        let track = try XCTUnwrap(playback.connectionState.currentTrack)
+        playback.setConnectionState(.paused(track))
+        AppKitTestSupport.settle()
+        let surface = try XCTUnwrap(
+            window.contentView?.firstDescendant(of: LyricsTimingHoldView.self),
+            "the full pop-out takes no timing hold"
+        )
+        let pitch = try XCTUnwrap(surface.input.context()?.linePitch)
+        let center = surface.convert(NSPoint(x: surface.bounds.midX, y: surface.bounds.midY), to: nil)
+        func mouse(_ type: NSEvent.EventType, at point: NSPoint) -> NSEvent {
+            NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: [], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+            )!
+        }
+        func heldLineID() -> Int? {
+            surface.input.hold.session.map { $0.lines[$0.heldIndex].id }
+        }
+
+        // Held on the second line, then one line further, as a drag goes on.
+        XCTAssertNil(surface.route(mouse(.rightMouseDown, at: center)))
+        XCTAssertNil(surface.route(mouse(.rightMouseDragged, at: NSPoint(x: center.x, y: center.y + pitch + 1))))
+        AppKitTestSupport.settle()
+        let before = try XCTUnwrap(heldLineID(), "the drag didn't start a hold")
+        ViewBodyTally.counts = [:]
+        XCTAssertNil(surface.route(mouse(.rightMouseDragged, at: NSPoint(x: center.x, y: center.y + 2 * pitch + 1))))
+        AppKitTestSupport.settle()
+        let counts = ViewBodyTally.counts ?? [:]
+        let after = try XCTUnwrap(heldLineID())
+        XCTAssertEqual(after, before + 1, "the drag didn't move the hold one line")
+
+        XCTAssertNil(counts["LyricsLine.appeared:\(before)"], "the line the highlight left was built again")
+        XCTAssertNil(counts["LyricsLine.appeared:\(after)"], "the line the highlight reached was built again")
+        XCTAssertNil(surface.route(mouse(.rightMouseUp, at: NSPoint(x: center.x, y: center.y + 2 * pitch + 1))))
+    }
+
     /// While held, the strip shows the held line and what letting go would save, like the full
     /// window's highlight.
     func testTheHeldStripShowsTheHeldLineAndTheShift() {

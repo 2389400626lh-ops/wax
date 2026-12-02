@@ -223,9 +223,11 @@ final class LyricsTimingHoldTests: XCTestCase {
         await ViewTestHost.renderPendingUpdates()
 
         // Line 4 starts at 26 s and the song is at 19 s.
-        let held = Text(verbatim: "Line 4").modifier(LyricsTimingHighlight(shiftMs: 7_000))
+        let held = Text(verbatim: "Line 4").modifier(
+            LyricsTimingHighlight(shiftMs: 7_000, labelWidth: 0, measuredLabelWidth: { _ in }))
         XCTAssertNoThrow(try held.inspect().find(text: "Lyrics 7.0 s sooner"))
-        let notHeld = Text(verbatim: "Line 3").modifier(LyricsTimingHighlight(shiftMs: nil))
+        let notHeld = Text(verbatim: "Line 3").modifier(
+            LyricsTimingHighlight(shiftMs: nil, labelWidth: 0, measuredLabelWidth: { _ in }))
         XCTAssertThrowsError(try notHeld.inspect().find(text: "Lyrics 7.0 s sooner"))
     }
 
