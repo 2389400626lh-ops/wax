@@ -400,6 +400,35 @@ final class SkipPreviewTests: XCTestCase {
             fixture.session.currentNowPlaying?.positionMilliseconds, 42_000, "B played on until my pause, not after")
     }
 
+    // I pause 1 s into the preview and Spotify answers neither the pause nor the skip. At 4 s the
+    // pause goes back to what Spotify last reported (B playing), while the preview still waits.
+    // At 5 s B comes back moved on by the 2 s the bar showed playing, not by B's whole position.
+    func testAnUnansweredPauseDuringThePreviewDoesNotMoveTheSongOnByItsPosition() async {
+        let fixture = makeSession()
+        await fixture.session.next()
+        let wait = fixture.session.skipPreviewTimeoutTask
+        fixture.clock.advance(by: .seconds(1))
+        await fixture.session.requestTogglePlayPause()?.value
+        XCTAssertFalse(
+            PlaylistBrowserPlaybackHelpers.isCurrentlyPlaying(connectionState: fixture.session.connectionState))
+
+        let rollback = fixture.session.pushedPlayStateExpectationTask
+        XCTAssertNotNil(rollback)
+        fixture.clock.advance(by: fixture.session.pushedPlayStateExpectationTimeout)
+        await rollback?.value
+        XCTAssertTrue(
+            PlaylistBrowserPlaybackHelpers.isCurrentlyPlaying(connectionState: fixture.session.connectionState),
+            "the unanswered pause went back")
+
+        fixture.clock.advance(by: PlaybackSessionViewModel.skipPreviewTimeout - .seconds(4))
+        await wait?.value
+        XCTAssertNil(fixture.session.skipPreview)
+        XCTAssertEqual(shownURI(fixture.session), "spotify:track:b")
+        XCTAssertEqual(fixture.session.currentNowPlaying?.positionMilliseconds, 42_000)
+        XCTAssertTrue(
+            PlaylistBrowserPlaybackHelpers.isCurrentlyPlaying(connectionState: fixture.session.connectionState))
+    }
+
     // Two nexts 2 s apart that Spotify never reports: B played on through both previews.
     func testWithoutAnAnswerToTwoSkipsTheSongMovesOnByBothWaits() async {
         let fixture = makeSession()

@@ -27,9 +27,12 @@ extension PlaybackSessionViewModel {
         /// What Spotify showed before the first skip, at its position then: the bar goes back to
         /// it when a skip fails and nothing came from Spotify since.
         let stateBefore: PlaybackConnectionState
-        /// How long the bar played the songs earlier skips of this preview showed: with the song
-        /// shown now, how far Spotify's own song has moved on meanwhile (#709).
-        let playedBefore: Duration
+        /// How long the bar has shown playing since the first skip, up to ``playingSince``: how
+        /// far Spotify's own song has moved on meanwhile (#709). Timed by the clock, not read off
+        /// the bar's position, which a seek or a press going back to another song changes.
+        var played: Duration
+        /// Since when the bar shows playing, nil while it shows paused.
+        var playingSince: ContinuousClock.Instant?
         /// The last play / pause press when the first skip was pressed: a later one was made while
         /// the preview showed, and going back keeps it (#709).
         let playPauseSerial: UInt64
@@ -41,6 +44,11 @@ extension PlaybackSessionViewModel {
         /// A previous a few seconds into a song shows that song again from its start, as
         /// Spotify's own app does: its reports still at the old position are held back.
         let restartsSong: Bool
+
+        /// How long the bar has shown playing since the first skip, at `now`.
+        func played(until now: ContinuousClock.Instant) -> Duration {
+            played + (playingSince.map { now - $0 } ?? .zero)
+        }
     }
 
     /// How long the bar shows a skipped-to song Spotify hasn't reported. After that, Spotify's
@@ -97,7 +105,8 @@ extension PlaybackSessionViewModel {
             songsAhead: (preview?.songsAhead ?? 0) + step,
             reportedURI: preview?.reportedURI ?? shownURI,
             stateBefore: preview?.stateBefore ?? stateAtCurrentPosition,
-            playedBefore: preview.map(playedDuringSkipPreview) ?? .zero,
+            played: preview?.played ?? .zero,
+            playingSince: preview.map(\.playingSince) ?? (Self.isPlaying(connectionState) ? clock.now : nil),
             playPauseSerial: preview?.playPauseSerial ?? playPauseRequestSerial,
             heldReport: preview?.heldReport,
             heldPlayed: preview?.heldPlayed,
@@ -139,7 +148,7 @@ extension PlaybackSessionViewModel {
         }
         preview.reportedURI = uri
         preview.heldReport = MusicPlaybackEventEnvelope(event: event, hostGeneration: playbackHostGeneration)
-        preview.heldPlayed = playedDuringSkipPreview(preview)
+        preview.heldPlayed = preview.played(until: clock.now)
         skipPreview = preview
         SpotiglassLog.info(
             .playback, "Holding SDK state_changed uri=\(uri) while a skip to \(preview.shownURI) is on its way")
@@ -157,7 +166,7 @@ extension PlaybackSessionViewModel {
             playPauseRequestSerial == preview.playPauseSerial ? nil : Self.isPaused(connectionState)
         // Spotify's song played on as long as the bar played the preview: up to a pause pressed
         // meanwhile, from a play pressed meanwhile.
-        let played = playedDuringSkipPreview(preview)
+        let played = preview.played(until: clock.now)
         endSkipPreview()
         // A player whose state is only read (another device took over) decides the bar itself.
         guard ownsPlaybackHostGeneration(preview.hostGeneration), !isPlayerStateRead else { return }
@@ -184,16 +193,27 @@ extension PlaybackSessionViewModel {
         if let pausedMeanwhile, pausedMeanwhile != isPaused, let movedOn {
             sdkNextTracks = nextTracks
             sdkPreviousTracks = previousTracks
+            // What the page reported, moved on: a refused press later goes back to it.
+            pageReportedPlayState = isPaused ? .paused(movedOn) : .playing(movedOn)
             setConnectionState(pausedMeanwhile ? .paused(movedOn) : .playing(movedOn))
         } else {
             handle(report)
         }
     }
 
-    /// How long the bar has played while the preview showed: the shown song's position moves
-    /// only while the bar shows it playing, and starts at 0 with every skip.
-    private func playedDuringSkipPreview(_ preview: SkipPreview) -> Duration {
-        preview.playedBefore + .milliseconds(currentPositionMilliseconds ?? 0)
+    /// Starts or stops the preview's play time when the bar changes between playing and paused.
+    func noteSkipPreviewPlayState() {
+        guard var preview = skipPreview else { return }
+        let playing = Self.isPlaying(connectionState)
+        guard playing != (preview.playingSince != nil) else { return }
+        let now = clock.now
+        if let since = preview.playingSince {
+            preview.played += now - since
+            preview.playingSince = nil
+        } else {
+            preview.playingSince = now
+        }
+        skipPreview = preview
     }
 
     /// What the bar shows now, with a playing song at the position it has reached.
@@ -206,6 +226,10 @@ extension PlaybackSessionViewModel {
 
     private static func isPaused(_ state: PlaybackConnectionState) -> Bool {
         if case .paused = state { true } else { false }
+    }
+
+    private static func isPlaying(_ state: PlaybackConnectionState) -> Bool {
+        if case .playing = state { true } else { false }
     }
 
     /// A playing or paused state `waited` later (its song moved on by that time), playing or

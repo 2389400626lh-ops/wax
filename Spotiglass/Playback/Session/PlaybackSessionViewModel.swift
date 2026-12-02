@@ -1247,6 +1247,7 @@ final class PlaybackSessionViewModel: ObservableObject {
         let wasPolling = shouldRunTransportPolling(for: previousState)
         connectionState = state
         syncProgressAnchorWithConnectionState()
+        noteSkipPreviewPlayState()
         if shouldRunTransportPolling(for: nil) != wasPolling {
             restartTransportPollingIfNeeded()
         }
