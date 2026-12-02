@@ -2,6 +2,14 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.136] - 2026-12-02
+
+### Improved
+
+- Any change in Settings, such as Light or Dark, a toggle or the lyrics size, made the whole app redraw. Switching Light or Dark or the language took about 160 to 180 ms to show on screen. A settings change or a language change now redraws only what it touches, so the change appears sooner. ([#796](https://github.com/isaaclins/wax/issues/796), [#838](https://github.com/isaaclins/wax/pull/838))
+- Light, Dark and System were applied window by window, so Settings and the menu bar could lag behind the main window after a change. Light, Dark and System apply to every window, Settings and the menus in one pass. ([#796](https://github.com/isaaclins/wax/issues/796), [#838](https://github.com/isaaclins/wax/pull/838))
+- The pop-out lyrics window always followed macOS's Light or Dark setting and ignored the one in Wax. The pop-out lyrics window follows Wax's Light or Dark setting, and its lyrics keep their dark background. ([#796](https://github.com/isaaclins/wax/issues/796), [#838](https://github.com/isaaclins/wax/pull/838))
+
 ## [0.8.135] - 2026-12-02
 
 ### Fixed
