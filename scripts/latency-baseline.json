@@ -67,11 +67,11 @@
     },
     "settings.colorScheme": {
       "issue": 796,
-      "measuredMs": 142
+      "measuredMs": 123
     },
     "settings.language": {
       "issue": 796,
-      "measuredMs": 135
+      "measuredMs": 119
     },
     "settings.open": {
       "issue": 676,

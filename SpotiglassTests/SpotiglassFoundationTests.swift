@@ -225,6 +225,29 @@ final class SpotiglassFoundationTests: XCTestCase {
         XCTAssertTrue(SpotiglassSettingsSection.account.matches(searchQuery: "install automatically"))
     }
 
+    /// The app menu's Check for Updates… takes the menu bar's language rather than reading it the
+    /// way views do: that read made SwiftUI rebuild the item in the click's frame on a new
+    /// language, ahead of the rest of the menu bar (#796).
+    @MainActor
+    func testCheckForUpdatesMenuItemDoesNotReadTheLanguageAsViewsDo() throws {
+        let throwaway = try ThrowawayUpdaterBundle()
+        defer { throwaway.remove() }
+        let store = try ViewTestHost.makeSettingsStore()
+        try store.mutate { $0.appearance.language = .english }
+        SpotiglassL10n.settingsStore = store
+        defer { SpotiglassL10n.settingsStore = nil }
+        let item = CheckForUpdatesView(updater: throwaway.makeUpdater(), locale: store.appLocale)
+        var readTheLanguage = false
+        withObservationTracking {
+            _ = item.body
+        } onChange: {
+            readTheLanguage = true
+        }
+
+        try store.mutate { $0.appearance.language = .german }
+        XCTAssertFalse(readTheLanguage, "Check for Updates… is rebuilt in the click's own frame")
+    }
+
 }
 
 /// A copy of the shipped Info.plist under a throwaway bundle id, so Sparkle reads the plist's
