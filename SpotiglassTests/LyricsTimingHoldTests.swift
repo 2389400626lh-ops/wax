@@ -660,7 +660,7 @@ final class LyricsTimingHoldTests: XCTestCase {
 }
 
 extension NSView {
-    fileprivate func firstDescendant<T: NSView>(of type: T.Type) -> T? {
+    func firstDescendant<T: NSView>(of type: T.Type) -> T? {
         if let match = self as? T { return match }
         for subview in subviews {
             if let match = subview.firstDescendant(of: type) { return match }

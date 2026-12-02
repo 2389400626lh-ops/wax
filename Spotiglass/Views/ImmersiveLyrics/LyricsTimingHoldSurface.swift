@@ -9,6 +9,7 @@ extension View {
         songID: String?,
         lyrics: FetchedLyrics?,
         textSize: LyricsTextMetrics,
+        linePitch: CGFloat? = nil,
         store: LyricsTimingStore = .shared,
         haptics: any LyricsHaptics = TrackpadLyricsHaptics.shared,
         clock: any PlaybackClock = ContinuousClock()
@@ -19,6 +20,7 @@ extension View {
                 songID: songID,
                 lyrics: lyrics,
                 textSize: textSize,
+                linePitch: linePitch,
                 store: store,
                 haptics: haptics,
                 clock: clock
@@ -31,6 +33,9 @@ private struct LyricsTimingHoldModifier: ViewModifier {
     let songID: String?
     let lyrics: FetchedLyrics?
     let textSize: LyricsTextMetrics
+    /// Drag that moves the hold by one line, where the lyrics aren't a list of lines at
+    /// `textSize`: the pop-out's one-line strip (#643).
+    let linePitch: CGFloat?
     let store: LyricsTimingStore
     let haptics: any LyricsHaptics
     let clock: any PlaybackClock
@@ -74,7 +79,7 @@ private struct LyricsTimingHoldModifier: ViewModifier {
     private func updateContext() {
         let songID = songID
         let lines: [SyncedLyricLine]? = if case .synced(let lines)? = lyrics, !lines.isEmpty { lines } else { nil }
-        let pitch = textSize.inactiveFontSize * 1.25 + textSize.timedLineSpacing
+        let pitch = linePitch ?? textSize.inactiveFontSize * 1.25 + textSize.timedLineSpacing
         let store = store
         let playbackViewModel = playbackViewModel
         input?.context = {

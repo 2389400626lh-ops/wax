@@ -594,6 +594,70 @@ final class LyricsPopOutTests: XCTestCase {
         }
     }
 
+    /// #643: shrunk to the one-line strip, the pop-out took no right click at all, so a song's
+    /// timing could only be fixed after making the window taller. The real strip, right-clicked,
+    /// held and dragged up two lines, saves the shift; a short right-click then offers Reset timing.
+    func testTheStripHoldsTheLyricsToFixTheirTimingAndOffersReset() throws {
+        let (_, keymap) = makeManager()
+        let (playback, _, _, lyrics) = playingWithLyrics()
+        let songID = try XCTUnwrap(playback.connectionState.currentTrack?.uri)
+        let store = LyricsTimingStore.shared
+        defer {
+            store.reset(for: songID)
+            ViewTestHost.tearDownAll()
+        }
+        let window = try hostPopOut(
+            LyricsPopOutView(player: playback, keymapStore: keymap, makeLyricsModel: { lyrics }),
+            size: LyricsPopOutWindow.minimumSize
+        )
+        XCTAssertEqual(LyricsPopOutLayout.layout(for: LyricsPopOutWindow.minimumSize), .strip)
+        waitUntilReady(lyrics)
+        AppKitTestSupport.settle()
+        let surface = try XCTUnwrap(
+            window.contentView?.firstDescendant(of: LyricsTimingHoldView.self),
+            "the strip takes no timing hold"
+        )
+        let center = surface.convert(NSPoint(x: surface.bounds.midX, y: surface.bounds.midY), to: nil)
+        func mouse(_ type: NSEvent.EventType, at point: NSPoint) -> NSEvent {
+            NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: [], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+            )!
+        }
+
+        // Up by two strip lines: the second line ("Second line", at 30 s) into the highlight.
+        let up = NSPoint(x: center.x, y: center.y + 2 * LyricsPopOutStripLine.holdLinePitch + 1)
+        XCTAssertNil(surface.route(mouse(.rightMouseDown, at: center)), "the strip's right click starts a hold")
+        XCTAssertNil(surface.route(mouse(.rightMouseDragged, at: up)))
+        XCTAssertNil(surface.route(mouse(.rightMouseUp, at: up)))
+        // The song is at about 5 s, so the second line now starts about 25 s sooner.
+        let saved = store.offsetMs(for: songID)
+        XCTAssertTrue((20_000...25_000).contains(saved), "saved \(saved) ms")
+
+        XCTAssertNil(surface.route(mouse(.rightMouseDown, at: center)))
+        XCTAssertNil(surface.route(mouse(.rightMouseUp, at: center)))
+        let item = try XCTUnwrap(surface.resetMenu?.items.first, "no Reset timing in the strip")
+        XCTAssertEqual(item.title, "Reset timing")
+        try XCTUnwrap(item.target as? LyricsTimingResetTarget).reset()
+        XCTAssertFalse(store.hasShift(for: songID))
+    }
+
+    /// While held, the strip shows the held line and what letting go would save, like the full
+    /// window's highlight.
+    func testTheHeldStripShowsTheHeldLineAndTheShift() {
+        let lines = LrcLineParser.parseSyncedLines(lyricsLRC)
+        let hold = LyricsTimingHold()
+        hold.begin(songID: "song:a", lines: lines, savedOffsetMs: 0, rawPositionMs: { 5_000 })
+        var held = LyricsPopOutStripText.held(session: hold.session!, rawPositionMs: 5_000)
+        XCTAssertEqual(held.line, "First line")
+        XCTAssertEqual(held.label, "Lyrics 5.0 s later")
+
+        _ = hold.drag(contentUpBy: LyricsPopOutStripLine.holdLinePitch, linePitch: LyricsPopOutStripLine.holdLinePitch)
+        held = LyricsPopOutStripText.held(session: hold.session!, rawPositionMs: 5_000)
+        XCTAssertEqual(held.line, "Second line")
+        XCTAssertEqual(held.label, "Lyrics 25.0 s sooner")
+    }
+
     /// A real Space key press in the hosted pop-out reaches its player through the window's own
     /// key monitor, with no main window or palette in the app.
     func testSpacePressedInTheHostedPopOutPausesItsPlayer() async throws {
