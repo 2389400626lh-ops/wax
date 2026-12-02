@@ -27,6 +27,10 @@ The writer returns one or more changes per pull request:
    "now": "what is different now",
    "in_app": "one plain sentence for the update window"}
 Links come from the facts, never from the writer, so they are always right.
+
+An answer that fails a check gets one more try (render --ask) with the exact
+problems named. What still fails falls back to its pull request's title, one
+pull request at a time: every other pull request keeps its written sentence.
 """
 
 from __future__ import annotations
@@ -221,59 +225,163 @@ def _sentence(text: str) -> str:
     return text
 
 
-def parse_writer(raw: str, facts: dict) -> dict[int, list[dict]]:
-    """The writer's answer, checked. Raises WriterError when anything is off."""
-    raw = raw.strip()
+def _check_entry(n: int, c: dict, pr: dict) -> tuple[dict | None, str | None]:
+    """One change for pull request `n`: the entry, or what is wrong with it."""
+    kind = c.get("kind")
+    if kind not in KINDS:
+        return None, f"pull request {n} has an unknown kind {kind!r}"
+    if not pr["touches_app"]:
+        kind = "internal"
+    entry = {
+        "kind": kind,
+        "was": _clean(c.get("was")),
+        "now": _clean(c.get("now")),
+        "in_app": _clean(c.get("in_app")) if kind != "internal" else "",
+    }
+    if not entry["now"]:
+        return None, f"pull request {n} has no 'now'"
+    for field in ("was", "now"):
+        if PROSE_FORBIDDEN.search(entry[field]):
+            return None, f"pull request {n}: {field!r} contains {entry[field]!r}"
+    if kind != "internal":
+        if not entry["in_app"]:
+            return None, f"pull request {n} has no sentence for the update window"
+        if PLAIN_FORBIDDEN.search(entry["in_app"]):
+            return None, f"pull request {n}: the update window text is not plain: {entry['in_app']!r}"
+    return entry, None
+
+
+def _pr_number(value) -> int | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str):
+        m = re.fullmatch(r"\s*#?\s*(\d+)\s*", value)
+        if m:
+            return int(m.group(1))
+    return None
+
+
+def check_writer(raw: str, facts: dict) -> tuple[dict[int, list[dict]], list[str]]:
+    """The writer's answer, checked one pull request at a time.
+
+    Returns the entries of every pull request whose changes all pass, and one
+    line per problem. A pull request with a bad change is left out of the
+    entries (it falls back to its title), the others keep their sentences:
+    0.8.118 and 0.8.120 lost every written sentence over one bad line.
+    """
+    raw = (raw or "").strip()
     # Tolerate a fenced code block around the JSON.
     fenced = re.search(r"\{.*\}", raw, re.DOTALL)
     if not fenced:
-        raise WriterError("no JSON object in the writer's answer")
+        return {}, ["no JSON object in the writer's answer"]
     try:
         data = json.loads(fenced.group(0))
     except json.JSONDecodeError as exc:
-        raise WriterError(f"the writer's JSON does not parse: {exc}") from exc
+        return {}, [f"the writer's JSON does not parse: {exc}"]
     changes = data.get("changes") if isinstance(data, dict) else None
     if not isinstance(changes, list):
-        raise WriterError('the writer\'s JSON has no "changes" list')
+        return {}, ['the writer\'s JSON has no "changes" list']
+
     wanted = {pr["number"]: pr for pr in facts["prs"]}
-    out: dict[int, list[dict]] = {}
+    problems: list[str] = []
+    numbered: list[tuple[int, dict]] = []
+    orphans: list[dict] = []
     for c in changes:
         if not isinstance(c, dict):
-            raise WriterError("a change is not an object")
-        try:
-            n = int(c.get("pr"))
-        except (TypeError, ValueError) as exc:
-            raise WriterError(f"a change has no pull request number: {c!r}") from exc
-        if n not in wanted:
-            raise WriterError(f"the writer described pull request {n}, which is not in this release")
-        kind = c.get("kind")
-        if kind not in KINDS:
-            raise WriterError(f"pull request {n} has an unknown kind {kind!r}")
-        if not wanted[n]["touches_app"]:
-            kind = "internal"
-        entry = {
-            "kind": kind,
-            "was": _clean(c.get("was")),
-            "now": _clean(c.get("now")),
-            "in_app": _clean(c.get("in_app")) if kind != "internal" else "",
-        }
-        if not entry["now"]:
-            raise WriterError(f"pull request {n} has no 'now'")
-        for field in ("was", "now"):
-            if PROSE_FORBIDDEN.search(entry[field]):
-                raise WriterError(f"pull request {n}: {field!r} contains {entry[field]!r}")
-        if kind != "internal":
-            if not entry["in_app"]:
-                raise WriterError(f"pull request {n} has no sentence for the update window")
-            if PLAIN_FORBIDDEN.search(entry["in_app"]):
-                raise WriterError(
-                    f"pull request {n}: the update window text is not plain: {entry['in_app']!r}"
+            problems.append(f"a change is not an object: {c!r}")
+            continue
+        n = _pr_number(c.get("pr"))
+        if n is None:
+            orphans.append(c)
+        elif n not in wanted:
+            problems.append(f"the writer described pull request {n}, which is not in this release")
+        else:
+            numbered.append((n, c))
+
+    # A change without its number (0.8.120) belongs to the one pull request
+    # nothing else describes, when there is exactly one such pull request.
+    if orphans:
+        left = [n for n in wanted if n not in {k for k, _ in numbered}]
+        if len(left) == 1:
+            numbered += [(left[0], c) for c in orphans]
+        else:
+            for c in orphans:
+                problems.append(
+                    f"a change has no pull request number (it could be any of {left}): {c!r}"
                 )
-        out.setdefault(n, []).append(entry)
-    missing = sorted(set(wanted) - set(out))
+
+    out: dict[int, list[dict]] = {}
+    bad: set[int] = set()
+    for n, c in numbered:
+        entry, problem = _check_entry(n, c, wanted[n])
+        if problem:
+            problems.append(problem)
+            bad.add(n)
+        else:
+            out.setdefault(n, []).append(entry)
+    for n in bad:
+        out.pop(n, None)
+    missing = sorted(set(wanted) - {n for n, _ in numbered})
     if missing:
-        raise WriterError(f"the writer left out pull requests {missing}")
-    return out
+        problems.append(f"the writer left out pull requests {missing}")
+    return out, problems
+
+
+def parse_writer(raw: str, facts: dict) -> dict[int, list[dict]]:
+    """The writer's answer, checked. Raises WriterError when anything is off."""
+    entries, problems = check_writer(raw, facts)
+    if problems:
+        raise WriterError("; ".join(problems))
+    return entries
+
+
+def retry_prompt(facts: dict, previous: str, problems: list[str]) -> str:
+    """The same request again, with the last answer and exactly what was wrong."""
+    listed = "\n".join(f"- {p}" for p in problems)
+    return (
+        prompt(facts)
+        + "\nYour previous answer was:\n"
+        + (previous or "").strip()
+        + "\n\nIt could not be used as it is, because:\n"
+        + listed
+        + "\n\nFix exactly these problems and keep everything else as it was. Every change needs its"
+        + ' "pr" number. Output ONLY the whole corrected JSON object, with every pull request again.\n'
+    )
+
+
+def ask_writer(cmd: str, text: str, timeout: int = 300) -> str:
+    """Run the writer command with `text` on stdin; its stdout is the answer."""
+    try:
+        done = subprocess.run(
+            cmd, shell=True, input=text, capture_output=True, text=True, timeout=timeout
+        )
+    except subprocess.TimeoutExpired:
+        return ""
+    return done.stdout if done.returncode == 0 else ""
+
+
+def written_notes(facts: dict, raw: str | None, ask: str | None, log=None) -> dict[int, list[dict]]:
+    """The entries for every pull request: the writer's where they pass, one more
+    try for the rest with the problems named, and the title for what still fails."""
+    log = log or (lambda line: print(line, file=sys.stderr))
+    if raw is None:
+        log("WRITER-FALLBACK: no answer from the writer")
+        return fallback(facts)
+    entries, problems = check_writer(raw, facts)
+    if problems and ask:
+        for p in problems:
+            log(f"WRITER-RETRY: {p}")
+        again, problems = check_writer(ask_writer(ask, retry_prompt(facts, raw, problems)), facts)
+        entries = {**entries, **again}
+    for p in problems:
+        log(f"WRITER-FALLBACK: {p}")
+    titles = fallback(facts)
+    lost = [pr["number"] for pr in facts["prs"] if not entries.get(pr["number"])]
+    if lost:
+        log(f"WRITER-FALLBACK: titles for pull requests {lost}")
+    return {pr["number"]: entries.get(pr["number"]) or titles[pr["number"]] for pr in facts["prs"]}
 
 
 def fallback(facts: dict) -> dict[int, list[dict]]:
@@ -394,6 +502,11 @@ def main(argv: list[str]) -> int:
     r = sub.add_parser("render")
     r.add_argument("--facts", required=True)
     r.add_argument("--writer", help="the writer's answer; missing or broken -> notes from the titles")
+    r.add_argument(
+        "--ask",
+        help="shell command that takes a prompt on stdin and prints the writer's answer; "
+        "used for one more try when the answer fails a check",
+    )
     r.add_argument("--version", required=True)
     r.add_argument("--date", required=True)
     r.add_argument("--notes-dir", default="docs/release-notes")
@@ -424,16 +537,10 @@ def main(argv: list[str]) -> int:
         return sync_github(args.repo, Path(args.notes_dir), since)
 
     facts = json.loads(Path(args.facts).read_text(encoding="utf-8"))
-    entries = None
+    raw = None
     if args.writer and Path(args.writer).exists():
-        try:
-            entries = parse_writer(Path(args.writer).read_text(encoding="utf-8"), facts)
-        except WriterError as exc:
-            print(f"WRITER-FALLBACK: {exc}", file=sys.stderr)
-    else:
-        print("WRITER-FALLBACK: no answer from the writer", file=sys.stderr)
-    if entries is None:
-        entries = fallback(facts)
+        raw = Path(args.writer).read_text(encoding="utf-8")
+    entries = written_notes(facts, raw, args.ask)
 
     if not args.history and not user_visible(facts, entries):
         print("nothing in this release can be noticed in the app: no update to offer")
