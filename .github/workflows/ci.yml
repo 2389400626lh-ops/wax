@@ -89,6 +89,11 @@ jobs:
         # `make clean` once deleted the Spotify refresh token too (#383).
         run: ./scripts/test-make-clean.sh
 
+      - name: Dead-code scan runs per checkout
+        # Two checkouts scanning at once used to share periphery's cache
+        # folder and fail with "database is locked" (#899).
+        run: ./scripts/test-check-periphery.sh
+
       - name: Project-file script tests
         # The audit and the register scripts parse and edit project.pbxproj.
         # These tests replay the ways that file has gone wrong: a test file

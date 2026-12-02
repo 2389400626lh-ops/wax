@@ -246,11 +246,9 @@ format:
 lint:
 	@./scripts/swift-format.sh lint
 
+# Same per-checkout build as CI's dead-code check (#899), every finding listed.
 scan:
-	periphery scan \
-		--project $(PROJECT) \
-		--schemes $(SCHEME) \
-		--targets $(SCHEME); \
+	./scripts/check-periphery.sh --all; \
 		periphery_exit=$$?; \
 		tokei .; \
 		tokei_exit=$$?; \
@@ -276,9 +274,11 @@ sign-out:
 		exit $$status; \
 	fi
 
-# Checks that `make clean` leaves the Keychain alone and `make sign-out` clears it.
+# Checks that `make clean` leaves the Keychain alone and `make sign-out` clears it,
+# and that two checkouts can run the dead-code scan at once (#899).
 test-make-targets:
 	./scripts/test-make-clean.sh
+	./scripts/test-check-periphery.sh
 
 help:
 	@echo "Targets:"
