@@ -153,7 +153,7 @@ final class PlaylistBrowserShellViewsTests: XCTestCase {
                 viewModel: browserVM, playbackViewModel: playbackVM, queueViewModel: queueVM,
                 hasPlaybackDevice: false, signInPaused: signInPaused
             )
-            .environmentObject(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
+            .pinnedItemsStore(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
         }
 
         let paused = home(signInPaused: true)
