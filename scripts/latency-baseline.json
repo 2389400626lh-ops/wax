@@ -45,6 +45,18 @@
       "issue": 799,
       "measuredMs": 60
     },
+    "popOut.holdLine": {
+      "issue": 867,
+      "measuredMs": 52
+    },
+    "popOut.holdRelease": {
+      "issue": 867,
+      "measuredMs": 50
+    },
+    "popOut.strip.holdRelease": {
+      "issue": 867,
+      "measuredMs": 62
+    },
     "playback.previous": {
       "issue": 704,
       "measuredMs": 53
@@ -118,6 +130,12 @@
     "list.selectAll": 210,
     "list.shiftDown": 146,
     "list.down": 159,
-    "list.clickAfterRange": 60
+    "list.clickAfterRange": 60,
+    "lyrics.holdLine": null,
+    "lyrics.holdRelease": null,
+    "popOut.holdLine": null,
+    "popOut.holdRelease": null,
+    "popOut.strip.holdLine": null,
+    "popOut.strip.holdRelease": null
   }
 }

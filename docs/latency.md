@@ -174,6 +174,27 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `settings.colorScheme` | Click Light or Dark in Settings (the main window has turned) | 158-164 → 109-122 | 168-178 → 123 | #796¶ |
 | `settings.language` | Click another language in Settings (the app speaks it) | 157-169 → 109-112 | 162-177 → 119 | #796¶ |
 | `settings.shortcut` | Press a new shortcut in Settings' Keyboard page (the field shows it) | 94-96 → 21-29 | 102 → 36 | fixed in #815 |
+| `lyrics.holdLine` | Holding the lyrics, drag one line further (the next line is held) | 42-44 | 45-47 | |
+| `lyrics.holdRelease` | Let go of the held lyrics (the hold ends, the timing is saved) | 41-43 | 42-45 | |
+| `popOut.holdLine` | The same drag in the pop-out | 40-43 | 44-52 | #867 |
+| `popOut.holdRelease` | Letting go in the pop-out | 38-45 | 43-50 | #867 |
+| `popOut.strip.holdLine` | The same drag in the pop-out's one-line strip | 22-34 | 25-36 | |
+| `popOut.strip.holdRelease` | Letting go in the strip | 39-49 | 52-62 | #867 |
+
+The six timing hold rows (#640, #858) are from five Release runs of 0.8.130 on 2026-12-02 with
+only those steps, on the Mac mini under load 9-70 (the first run's strip times left out: a setup
+bug the final probe doesn't have). Holding the lyrics to fix their timing starts 400 ms after a
+right press on purpose, so a short right-click still opens its menu; that wait isn't timed. Before
+each try the probe presses the right button on the lyrics and moves the pointer sideways past the
+drag slop, which starts the hold at once without moving the lyrics. Then it times one drag of a
+line's height (up, or back down when the last line is held), from the drag event to the first
+frame that shows the next line held, or the release, to the first frame after the hold ended with
+the song's new timing saved. After each try it forgets that timing, so nothing stays shifted. The
+lyrics come from LRCLIB as in any screenshot-mode run, so these steps need the network. The
+pop-out is opened from the menu command and sized by the probe: its usual 340 by 460 points, then
+340 by 100 for the strip, and put back as it was afterwards. In the lyrics view both stayed
+under 50 ms in every run. In the pop-out they went over it in some runs, the strip's release in
+every one (#867).
 
 § Play/pause had crept up to 45-49 ms (#726), close to the line and over it in some runs with
 the long playlist open. Nothing after 0.8.68 made it slower. The table's 36-38 ms came from one
@@ -430,13 +451,6 @@ instead.
   the song (SwiftUI's double-click on a row seems to need the real mouse). The double-click runs
   the same action as Play Now in the row's menu, so `queue.playNow` times it, without the moment
   macOS takes to tell a double-click from a single one.
-- **Holding the lyrics to fix their timing** (#640), in the lyrics view and the pop-out. The probe
-  has no step for it yet (#858). The pop-out's one-line strip (#643) was timed by hand in
-  `scripts/screenshots.sh start --release`, song paused so the shift label stays still: real
-  right-button events at the strip's line, with the strip's row of pixels read back until it
-  changed. Over 16 tries the hold starting (a drag past 4 pt starts it without the 400 ms press
-  delay), each line up or back, and letting go each showed within 27 ms, the read-back's own time
-  (8.9 ms per read in that run) included.
 
 Changing a shortcut in Settings is timed (`settings.shortcut`): the probe clicks Refresh's field on
 the Keyboard page (untimed), presses ⌃⌥⇧J, waits for the field to show it, and puts ⌘R back after

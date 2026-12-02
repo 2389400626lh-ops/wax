@@ -560,6 +560,44 @@ final class LyricsTimingHoldTests: XCTestCase {
         }
     }
 
+    /// The latency probe's hold (#858) goes through the same surface as a real right-drag: its
+    /// start holds the line on screen without moving it, each of its line steps moves exactly one
+    /// line (back from the last), and its release saves.
+    func testTheLatencyProbesHoldEventsMoveOneLineAtATimeAndSave() throws {
+        let (surface, window, store) = try makeHostedSurface(lyrics: .synced(lines))
+        let hold = surface.input.hold
+        let pitch = try XCTUnwrap(surface.input.context()?.linePitch)
+        var pointer = CGPoint(x: 200, y: 150)
+
+        for event in InteractionLatencyProbe.lyricsHoldStartEvents(at: pointer, in: window) {
+            XCTAssertNil(surface.route(event), "the hold takes the probe's press and sideways move")
+            pointer = event.locationInWindow
+        }
+        let started = try XCTUnwrap(hold.session, "the sideways move starts the hold without the press delay")
+        XCTAssertEqual(started.heldIndex, 0)
+        XCTAssertEqual(started.leftoverPoints, 0, "the start moved nothing up or down")
+
+        var expected = [Int]()
+        var seen = [Int]()
+        for _ in 0..<(lines.count + 1) {
+            let session = try XCTUnwrap(hold.session)
+            let step = InteractionLatencyProbe.lyricsHoldLineStep(from: pointer, session: session, linePitch: pitch)
+            let drag = try XCTUnwrap(
+                InteractionLatencyProbe.lyricsHoldEvent(.rightMouseDragged, at: step.point, in: window))
+            XCTAssertNil(surface.route(drag))
+            pointer = step.point
+            expected.append(step.heldIndex)
+            seen.append(try XCTUnwrap(hold.session).heldIndex)
+        }
+        XCTAssertEqual(seen, expected)
+        XCTAssertEqual(seen, [1, 2, 3, 4, 5, 6, 7, 6, 7], "up one line per step, back from the last")
+
+        let up = try XCTUnwrap(InteractionLatencyProbe.lyricsHoldEvent(.rightMouseUp, at: pointer, in: window))
+        XCTAssertNil(surface.route(up))
+        XCTAssertNil(hold.session)
+        XCTAssertTrue(store.hasShift(for: "song:a"), "letting go saved the held line as now")
+    }
+
     func testRightClickOutsideTheSurfaceIsLeftAlone() throws {
         let (surface, window, _) = try makeHostedSurface(lyrics: .synced(lines))
         let down = mouse(.rightMouseDown, at: CGPoint(x: 900, y: 900), in: window)
