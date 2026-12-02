@@ -55,7 +55,7 @@ extension PlaybackSessionViewModel {
             upcoming.removeFirst()
             previous.append(shown)
         case .previous:
-            let position = progressAnchor?.interpolatedPositionMs(at: Date()) ?? shown.positionMilliseconds
+            let position = currentPositionMilliseconds ?? shown.positionMilliseconds
             if position > Self.previousRestartsAfterMilliseconds {
                 target = shown
                 restartsSong = true

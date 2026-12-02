@@ -65,6 +65,9 @@ final class PlaybackSessionViewModel: ObservableObject {
         get { progress.anchor }
         set { progress.anchor = newValue }
     }
+    /// When ``progressAnchor`` was set, on ``clock``: the session's own reads of the position
+    /// time it with its clock, not the wall clock (#707).
+    var progressAnchoredAt: ContinuousClock.Instant?
     /// The device ID owned by the embedded Web Playback SDK.
     @PublishedWhenChanged var deviceID: String?
     /// Another service's library is on screen (#373). What is already playing keeps playing and can

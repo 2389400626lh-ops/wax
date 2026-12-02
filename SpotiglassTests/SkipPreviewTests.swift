@@ -119,6 +119,39 @@ final class SkipPreviewTests: XCTestCase {
         await skip.value
     }
 
+    // The real failure (#707): on a busy machine more than a second of wall time passed between
+    // the report 2 s in and the press, and previous started B again instead of going back to A.
+    // Here the report's anchor is pushed 5 s into the past, as if the main thread had stalled
+    // that long, while the session's clock hasn't moved: previous still goes back a song.
+    func testPreviousGoesBackASongHoweverLateTheMainThreadGetsToIt() async throws {
+        let fixture = makeSession()
+        Self.twoSecondsIn(fixture.session)
+        let anchor = try XCTUnwrap(fixture.session.progressAnchor)
+        fixture.session.progressAnchor = PlaybackProgressAnchor(
+            positionMilliseconds: anchor.positionMilliseconds,
+            anchorDate: anchor.anchorDate.addingTimeInterval(-5),
+            durationMilliseconds: anchor.durationMilliseconds,
+            isAdvancing: anchor.isAdvancing
+        )
+
+        await fixture.session.previous()
+        XCTAssertEqual(shownURI(fixture.session), "spotify:track:a")
+        XCTAssertEqual(fixture.api.actions.filter { $0.hasPrefix("previous:") }, ["previous:device-1"])
+    }
+
+    // The time that counts is the session's clock: 2 s in plus 1.5 s on it is past the 3 s line,
+    // so previous starts B again.
+    func testPreviousStartsTheSongAgainOnceTheClockPassesTheLine() async {
+        let fixture = makeSession()
+        Self.twoSecondsIn(fixture.session)
+        fixture.clock.advance(by: .milliseconds(1_500))
+
+        await fixture.session.previous()
+        XCTAssertEqual(shownURI(fixture.session), "spotify:track:b")
+        XCTAssertEqual(fixture.session.currentNowPlaying?.positionMilliseconds, 0)
+        XCTAssertEqual(fixture.session.skipPreview?.restartsSong, true)
+    }
+
     // A previous 40 s into a song starts it again, as Spotify's own app does: the bar shows B
     // from its start at once. Before, it showed the song before until Spotify answered with B.
     func testAPreviousMidSongShowsTheSongFromItsStart() async {
