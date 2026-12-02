@@ -2,6 +2,22 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.139] - 2026-12-02
+
+### Fixed
+
+- In Apple Music mode, a song you added to a playlist kept showing at the end of it after someone removed it on another device. It stayed there until a 12-hour timer ran out. Once a playlist update shows the song is gone, it disappears right away. ([#686](https://github.com/isaaclins/wax/issues/686), [#875](https://github.com/isaaclins/wax/pull/875))
+- At launch, a player check during the first sign-in retry could say "This Spotify session is missing permissions" before the calm waiting message appeared. The permission check reads the saved grant, so that message no longer shows at launch while Spotify is being reached. ([#623](https://github.com/isaaclins/wax/issues/623), [#846](https://github.com/isaaclins/wax/issues/846), [#845](https://github.com/isaaclins/wax/pull/845))
+
+### Improved
+
+- While Spotify was busy or you were offline, the player bar showed an orange warning triangle as if something had broken, even though it reconnects by itself. It shows a grey clock with "Waiting for Spotify" instead, and Reconnect stays available. ([#623](https://github.com/isaaclins/wax/issues/623), [#846](https://github.com/isaaclins/wax/issues/846), [#845](https://github.com/isaaclins/wax/pull/845))
+- While Spotify was busy or you were offline, pinned items showed "Could not load your pinned items" with Retry, and Home rows showed warning triangles with Retry, although both fill in by themselves. Pins show what they have or nothing, and Home says once, calmly, that its rows fill in when Spotify is back. The warnings no longer flash back while the rows reload. ([#623](https://github.com/isaaclins/wax/issues/623), [#846](https://github.com/isaaclins/wax/issues/846), [#845](https://github.com/isaaclins/wax/pull/845))
+
+### Behind the scenes
+
+- The latency probe did not time the lyrics timing hold, so changes to it could not be measured before and after. The probe now times dragging lyrics to adjust their timing and letting go, in the lyrics view, the full pop-out and the one-line pop-out strip, and the docs list the results. ([#858](https://github.com/isaaclins/wax/issues/858), [#869](https://github.com/isaaclins/wax/pull/869))
+
 ## [0.8.138] - 2026-12-02
 
 ### Fixed
