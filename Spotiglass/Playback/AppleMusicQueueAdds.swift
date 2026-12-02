@@ -56,12 +56,28 @@ struct AppleMusicQueueChanges {
 /// MusicKit's queue changes, followed onto the new queue object each start hands the player.
 @MainActor
 final class MusicKitQueueWatch {
-    private let player: ApplicationMusicPlayer
+    private let entryIDs: @MainActor () -> [String]
+    /// The changes the queue the player holds now announces.
+    private let currentQueue: @MainActor () -> AnyPublisher<Void, Never>
+    private let clock: any PlaybackClock
     private var queueNumber = 0
     private let replaced = PassthroughSubject<Void, Never>()
 
-    init(player: ApplicationMusicPlayer) {
-        self.player = player
+    init(
+        entryIDs: @escaping @MainActor () -> [String],
+        currentQueue: @escaping @MainActor () -> AnyPublisher<Void, Never>,
+        clock: any PlaybackClock = ContinuousClock()
+    ) {
+        self.entryIDs = entryIDs
+        self.currentQueue = currentQueue
+        self.clock = clock
+    }
+
+    convenience init(player: ApplicationMusicPlayer) {
+        self.init(
+            entryIDs: { player.queue.entries.map(\.id) },
+            currentQueue: { player.queue.objectWillChange.map { _ in () }.eraseToAnyPublisher() }
+        )
     }
 
     /// Called right after the player was handed a new queue: waits on the old one would
@@ -73,9 +89,10 @@ final class MusicKitQueueWatch {
 
     var changes: AppleMusicQueueChanges {
         AppleMusicQueueChanges(
-            entryIDs: { [player] in player.queue.entries.map(\.id) },
+            entryIDs: entryIDs,
             queueNumber: { [weak self] in self?.queueNumber ?? 0 },
-            observe: { [weak self] changed in self?.observe(changed) ?? AnyCancellable {} }
+            observe: { [weak self] changed in self?.observe(changed) ?? AnyCancellable {} },
+            clock: clock
         )
     }
 
@@ -85,10 +102,10 @@ final class MusicKitQueueWatch {
 
     private func observe(_ changed: @escaping @MainActor () -> Void) -> AnyCancellable {
         let subscription = Subscription()
-        let watchQueue = { [player] in
+        let watchQueue = { [currentQueue] in
             // MusicKit announces a change before it makes it: look on the next turn of the
             // main queue, once it has landed.
-            subscription.queue = player.queue.objectWillChange.sink { _ in
+            subscription.queue = currentQueue().sink { _ in
                 DispatchQueue.main.async { MainActor.assumeIsolated { changed() } }
             }
         }

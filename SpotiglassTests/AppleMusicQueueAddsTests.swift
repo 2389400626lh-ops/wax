@@ -226,6 +226,66 @@ final class AppleMusicQueueAddsTests: XCTestCase {
         XCTAssertEqual(queueWhenNextWentIn, [current, "i.autoplay"])
     }
 
+    /// Lets the main queue run what was put on it so far: the watch looks at each change on the
+    /// main queue's next turn.
+    private func mainQueueTurn() async {
+        await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
+    }
+
+    /// Each start hands MusicKit's player a new queue object. A wait that began on the old one
+    /// follows it to the new one, and looks at a change only once it has landed: MusicKit
+    /// announces a change before it makes it.
+    func testTheWatchFollowsTheNewQueueAStartHandsThePlayer() async {
+        let first = PassthroughSubject<Void, Never>()
+        let second = PassthroughSubject<Void, Never>()
+        var current = first
+        var filledIn = false
+        let clock = ManualPlaybackClock()
+        let watch = MusicKitQueueWatch(
+            entryIDs: { [] }, currentQueue: { current.eraseToAnyPublisher() }, clock: clock)
+        let waiting = await started {
+            _ = await watch.changes.wait(until: { filledIn }, limit: .seconds(2))
+        }
+
+        current = second
+        watch.queueReplaced()
+        // The replacement itself is looked at too; nothing has filled in yet.
+        await mainQueueTurn()
+        // Announced first, made after: like MusicKit's objectWillChange.
+        second.send()
+        filledIn = true
+
+        let giveUp = { clock.advance(by: .seconds(2)) }
+        let ended = await finishes("never heard from the queue the start handed the player", elseRelease: giveUp) {
+            _ = try? await waiting.value
+        }
+        XCTAssertTrue(ended)
+    }
+
+    /// An Autoplay add on the player's queue: a start replacing that queue ends its wait.
+    func testAStartEndsTheWaitOfAnAddOnTheQueueItReplaced() async throws {
+        var ids = [current]
+        let clock = ManualPlaybackClock()
+        let queue = PassthroughSubject<Void, Never>()
+        let watch = MusicKitQueueWatch(
+            entryIDs: { ids }, currentQueue: { queue.eraseToAnyPublisher() }, clock: clock)
+        let adds = AppleMusicQueueAdds(changes: watch.changes)
+        let autoplay = await started {
+            try await adds.add(waitingForIt: true) { ids.append(UUID().uuidString) }
+        }
+        let armed = await clock.waitForSleepers(1)
+        XCTAssertTrue(armed)
+
+        ids = [UUID().uuidString]
+        watch.queueReplaced()
+
+        let giveUp = { clock.advance(by: AppleMusicQueueAdds.limit) }
+        let ended = await finishes("kept waiting on the queue the start replaced", elseRelease: giveUp) {
+            _ = try? await autoplay.value
+        }
+        XCTAssertTrue(ended)
+    }
+
     /// A failed insert doesn't hold up the add after it.
     func testAFailedAddDoesNotHoldUpTheNext() async throws {
         let queue = Queue([current])
