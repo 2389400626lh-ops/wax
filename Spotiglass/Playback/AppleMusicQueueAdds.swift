@@ -141,7 +141,9 @@ final class AppleMusicQueueAdds {
             takenIn.finish()
             throw error
         }
-        let wait = Task { [changes] in
+        // Ends with the wait, or once a waiting caller is cancelled.
+        let (returned, returnNow) = AsyncStream<Void>.makeStream()
+        Task { [changes] in
             let start = changes.clock.now
             let done = await changes.wait(
                 until: {
@@ -153,12 +155,15 @@ final class AppleMusicQueueAdds {
             PlaybackTrace.shared.command(
                 "queue add taken in", "after \(start.duration(to: changes.clock.now))\(done ? "" : " (limit reached)")")
             takenIn.finish()
+            returnNow.finish()
         }
         if waitingForIt {
+            // A cancelled caller stops waiting, but its song is in the queue all the same: the
+            // wait goes on, so the add after it still waits until MusicKit took this one in.
             await withTaskCancellationHandler {
-                await wait.value
+                for await _ in returned {}
             } onCancel: {
-                wait.cancel()
+                returnNow.finish()
             }
         }
     }

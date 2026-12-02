@@ -58,6 +58,19 @@ final class AppleMusicQueueAddsTests: XCTestCase {
 
     private let current = "i.current"
 
+    /// Starts `body` and returns once it has run up to where it waits. The test runs on the main
+    /// actor like the adds, so it only goes on once the task has stopped running: an add that
+    /// isn't held up has gone in by then.
+    private func started(_ body: @escaping @MainActor () async throws -> Void) async -> Task<Void, Error> {
+        let running = AsyncSignal()
+        let task = Task { @MainActor in
+            running.signal()
+            try await body()
+        }
+        await running.wait()
+        return task
+    }
+
     /// Autoplay's add returns once MusicKit announced it took the song in, without any time
     /// passing: it waited on the change, not on a timer.
     func testAutoplayAddReturnsOnMusicKitsQueueChange() async throws {
@@ -99,17 +112,18 @@ final class AppleMusicQueueAddsTests: XCTestCase {
 
         var queueWhenAutoplayWentIn: [String]?
         var autoplayStandIn: String?
-        let autoplay = Task {
+        let wentIn = AsyncSignal()
+        let autoplay = await started {
             try await adds.add(waitingForIt: true) {
                 queueWhenAutoplayWentIn = queue.ids
                 autoplayStandIn = queue.insertStandIn()
+                wentIn.signal()
             }
         }
-        for _ in 0..<50 { await Task.yield() }
         XCTAssertNil(queueWhenAutoplayWentIn, "went in while the hand add was still being taken in")
 
         queue.takeIn(handEntry, as: "i.hand")
-        for _ in 0..<1_000 where autoplayStandIn == nil { await Task.yield() }
+        await wentIn.wait()
         XCTAssertEqual(queueWhenAutoplayWentIn, [current, "i.hand"])
 
         queue.takeIn(try XCTUnwrap(autoplayStandIn), as: "i.autoplay")
@@ -126,9 +140,8 @@ final class AppleMusicQueueAddsTests: XCTestCase {
         var first: String?
         try await adds.add(waitingForIt: false) { first = queue.insertStandIn() }
         var queueWhenSecondWentIn: [String]?
-        let second = Task { try await adds.add(waitingForIt: false) { queueWhenSecondWentIn = queue.ids } }
-        for _ in 0..<50 { await Task.yield() }
-        XCTAssertNil(queueWhenSecondWentIn)
+        let second = await started { try await adds.add(waitingForIt: false) { queueWhenSecondWentIn = queue.ids } }
+        XCTAssertNil(queueWhenSecondWentIn, "went in while the first was still being taken in")
 
         queue.takeIn(try XCTUnwrap(first), as: "i.first")
         try await second.value
@@ -174,26 +187,43 @@ final class AppleMusicQueueAddsTests: XCTestCase {
         let queue = Queue([current])
         let clock = ManualPlaybackClock()
         let adds = AppleMusicQueueAdds(changes: queue.changes(clock: clock))
-        var returned = false
-        let autoplay = Task {
-            try await adds.add(waitingForIt: true) { _ = queue.insertStandIn() }
-            returned = true
-        }
+        let autoplay = await started { try await adds.add(waitingForIt: true) { _ = queue.insertStandIn() } }
         let armed = await clock.waitForSleepers(1)
         XCTAssertTrue(armed)
 
         // The new queue's own entries still carry stand-in ids: they aren't the add's to wait for.
-        let started = UUID().uuidString
-        queue.replace(with: [started])
-        for _ in 0..<1_000 where !returned { await Task.yield() }
-        XCTAssertTrue(returned, "kept waiting on the queue the start replaced")
-        // Ends the wait either way, so a failure doesn't hang the run.
-        clock.advance(by: AppleMusicQueueAdds.limit)
-        try await autoplay.value
+        let newQueue = UUID().uuidString
+        queue.replace(with: [newQueue])
+        // The clock never moves, so only the replaced queue can end the wait; the limit is the
+        // way out only for a build that keeps waiting, which then fails here.
+        let giveUp = { clock.advance(by: AppleMusicQueueAdds.limit) }
+        let ended = await finishes("kept waiting on the queue the start replaced", elseRelease: giveUp) {
+            _ = try? await autoplay.value
+        }
+        XCTAssertTrue(ended)
 
         var queueWhenNextWentIn: [String]?
         try await adds.add(waitingForIt: false) { queueWhenNextWentIn = queue.ids }
-        XCTAssertEqual(queueWhenNextWentIn, [started])
+        XCTAssertEqual(queueWhenNextWentIn, [newQueue])
+    }
+
+    /// An Autoplay add whose caller is cancelled while it waits returns at once, but its song is in
+    /// the queue all the same: the add after it still waits until MusicKit took that song in.
+    func testACancelledAutoplayAddStillHoldsUpTheNextUntilItsSongIsTakenIn() async throws {
+        let queue = Queue([current])
+        let adds = AppleMusicQueueAdds(changes: queue.changes(clock: ManualPlaybackClock()))
+        var standIn: String?
+        let autoplay = await started { try await adds.add(waitingForIt: true) { standIn = queue.insertStandIn() } }
+        autoplay.cancel()
+        try await autoplay.value
+
+        var queueWhenNextWentIn: [String]?
+        let next = await started { try await adds.add(waitingForIt: false) { queueWhenNextWentIn = queue.ids } }
+        XCTAssertNil(queueWhenNextWentIn, "went in while the cancelled add's song still had its stand-in id")
+
+        queue.takeIn(try XCTUnwrap(standIn), as: "i.autoplay")
+        try await next.value
+        XCTAssertEqual(queueWhenNextWentIn, [current, "i.autoplay"])
     }
 
     /// A failed insert doesn't hold up the add after it.
