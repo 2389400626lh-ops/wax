@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.143] - 2026-12-02
+
+### Fixed
+
+- The "In your library" section on an Apple Music artist page listed saved songs by other artists whenever a saved compilation or collab album was filed under that artist. Saving one compilation song could fill the page with unrelated saved songs. The section lists only the saved songs that credit this artist, including songs where the artist is a featured guest in the title. ([#692](https://github.com/isaaclins/wax/issues/692), [#883](https://github.com/isaaclins/wax/pull/883))
+
 ## [0.8.142] - 2026-12-02
 
 ### Fixed
