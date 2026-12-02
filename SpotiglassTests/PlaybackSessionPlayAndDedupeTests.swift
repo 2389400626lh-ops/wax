@@ -680,4 +680,28 @@ final class PlaybackSessionPlayAndDedupeTests: XCTestCase {
         XCTAssertFalse(lines.first?.contains("script text that stays out") ?? true)
         XCTAssertEqual(viewModel.playbackVolume, 0.37, accuracy: 0.000_001)
     }
+
+    /// #632: when the player is replaced while the restore is still running, the old page's script
+    /// fails with a page error (not a cancellation). That player is gone, so nothing is logged.
+    func testSavedVolumeRestoreFailingAfterThePlayerWasReplacedStaysQuiet() async throws {
+        let defaults = makeEphemeralDefaults()
+        defaults.set(0.37, forKey: "spotiglass.playbackVolume")
+        let domain = "WaxVolumeRestoreReplacedTest-\(UUID().uuidString)"
+        let commander = MockWebPlaybackCommander()
+        commander.failingCommands[.setVolume] = NSError(domain: domain, code: 632)
+        let viewModel = PlaybackSessionViewModel(
+            provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI(), webCommander: commander),
+            defaults: defaults
+        )
+        commander.onSend = { command in
+            guard command == .setVolume else { return }
+            await MainActor.run { _ = viewModel.invalidatePlaybackHostLifecycle() }
+        }
+
+        viewModel.handle(.ready(deviceID: "device-1"))
+        await viewModel.playbackHostAutoResumeTask?.value
+
+        XCTAssertTrue(commander.commands.contains { $0.command == .setVolume })
+        XCTAssertEqual(try SpotiglassLogReader.lines(containing: domain), [])
+    }
 }
