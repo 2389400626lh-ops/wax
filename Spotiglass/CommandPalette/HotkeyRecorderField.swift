@@ -352,7 +352,9 @@ final class RecorderKeyContainerView: NSView, FocusedKeyEventOwner {
         isRecording = false
         syncFromStore()
         MainRunLoop.afterThisFrameIsCommitted { [weak self] in
-            if let self {
+            // Space or Return queued behind the chord can arm the field again before this runs:
+            // then that new recording keeps its monitors and focus.
+            if let self, !isRecording {
                 coordinator?.recordingEnded()
                 if window?.firstResponder === self {
                     window?.makeFirstResponder(nil)

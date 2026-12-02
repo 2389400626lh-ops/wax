@@ -222,6 +222,31 @@ final class ZHotkeyRecorderFieldTests: XCTestCase {
         XCTAssertNil(keymap.lastError)
     }
 
+    /// Space pressed right behind the chord, before the run loop turned, arms the field again. The
+    /// end of the first recording, which runs after that frame, must not end the new one.
+    func testSpaceRightBehindAChordKeepsTheNewRecording() throws {
+        var recording: [Bool] = []
+        let (_, keymap, view, _, attached) = try makeHarness(
+            onRecordingChange: { recording.append($0) },
+            attachWindow: true
+        )
+        let window = try XCTUnwrap(attached)
+        XCTAssertTrue(window.makeFirstResponder(view))
+        let new = try CommandShortcut(keystroke: "ctrl-alt-shift-j")
+
+        view.testing_beginKeyCapture()
+        view.keyDown(with: keyEvent(virtualKey: 38, modifierFlags: [.control, .option, .shift]))
+        view.keyDown(with: keyEvent(virtualKey: 49))
+        XCTAssertTrue(view.isRecording)
+
+        waitForTheSave(of: view)
+
+        XCTAssertEqual(keymap.primaryShortcut(for: CommandPaletteCommandID.openSettings), new)
+        XCTAssertTrue(view.isRecording, "the new recording goes on")
+        XCTAssertTrue(window.firstResponder === view)
+        XCTAssertEqual(recording, [true, true], "the page isn't told the new recording ended")
+    }
+
     /// A chord the field showed but that couldn't be saved (here the settings folder became a
     /// file) goes back to the saved shortcut, with the reason on its row.
     func testAChordThatCannotBeSavedGoesBackAndSaysWhy() throws {
