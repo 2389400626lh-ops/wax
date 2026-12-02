@@ -121,6 +121,17 @@ final class DetailSurfaceRegressionTests: XCTestCase {
         XCTAssertEqual(
             try libraryMenu.inspect().find(TrackOpsMenuItems.self).actualView().targets.map(\.id),
             [detail.libraryTracks[0].id])
+
+        // The library songs are rows of the list, so the arrow keys select them: Return plays the
+        // selected one (#887), and a selected top song still comes first.
+        let playSelection = try XCTUnwrap(table.playSelection, "the artist page's list has no Return")
+        played = []
+        playSelection([detail.libraryTracks[0].id])
+        XCTAssertEqual(
+            played, [detail.libraryTracks[0].playableURI].compactMap { $0 }, "Return didn't play the saved song")
+        played = []
+        playSelection([detail.libraryTracks[0].id, topRow.id])
+        XCTAssertEqual(played, [topRow.playableURI].compactMap { $0 })
     }
 
     func testNativeTrackListWritesSelectionBinding() throws {

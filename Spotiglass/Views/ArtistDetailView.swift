@@ -62,6 +62,9 @@ struct ArtistDetailContent: View {
     @EnvironmentObject private var pinnedStore: PinnedItemsStore
     @Environment(\.colorScheme) private var colorScheme
     @StateObject private var albumTapRouter = AlbumCardTapRouter()
+    /// The playing marks of the "In your library" songs, kept while they stay the same: the rows
+    /// the list keeps hold on to the marks they were built with (#683, #887).
+    @State private var libraryMarksCache = TrackListPlaybackMarksCache()
 
     private var artistID: String { detail.artist.id }
     private var tracksSurfaceID: String { "ar:\(artistID)" }
@@ -125,9 +128,7 @@ struct ArtistDetailContent: View {
                 selection: selection,
                 rowBuilder: { track in trackRow(for: track, marks: marks) },
                 playSelection: { selectedIDs in
-                    guard let track = detail.tracks.first(where: { selectedIDs.contains($0.id) }),
-                        let uri = track.playableURI
-                    else { return }
+                    guard let uri = Self.trackToPlay(of: selectedIDs, in: detail)?.playableURI else { return }
                     playTrack(uri)
                 },
                 rowActions: TrackListRowActions(
@@ -138,7 +139,8 @@ struct ArtistDetailContent: View {
                     prepareMenus: { browserViewModel.prepareTrackMenus(for: $0) }
                 ),
                 headerContent: AnyView(listHeader),
-                footerContent: AnyView(listFooter)
+                footerContent: hasFooterContent ? AnyView(listFooter) : nil,
+                trailingSection: librarySection
             )
         }
     }
@@ -155,6 +157,22 @@ struct ArtistDetailContent: View {
         .padding(.vertical, SpotiglassDesign.spacingM)
     }
 
+    /// The song Return plays: the first selected top song, else the first selected saved song.
+    /// The saved songs are rows of the list too, so the arrow keys reach them (#887).
+    static func trackToPlay(of selectedIDs: Set<String>, in detail: ArtistDetailViewModel) -> TrackRowViewModel? {
+        detail.tracks.first { selectedIDs.contains($0.id) }
+            ?? detail.libraryTracks.first { selectedIDs.contains($0.id) }
+    }
+
+    /// Whether any release shelf or the Load more button shows.
+    private var hasReleaseContent: Bool {
+        !detail.albums.isEmpty || !detail.singles.isEmpty || !detail.compilations.isEmpty
+            || !detail.appearsOn.isEmpty || detail.canLoadMoreAlbums || detail.isLoadingMoreAlbums
+    }
+
+    /// An empty footer would still be a row of the list, as tall as a song.
+    private var hasFooterContent: Bool { hasReleaseContent || hasNothingToShow }
+
     private var listFooter: some View {
         VStack(alignment: .leading, spacing: SpotiglassDesign.Layout.sectionSpacing) {
             albumStrip(title: SpotiglassL10n.string("browser.albums"), albums: detail.albums, group: .album)
@@ -165,9 +183,6 @@ struct ArtistDetailContent: View {
             if detail.canLoadMoreAlbums || detail.isLoadingMoreAlbums {
                 loadMoreButton
                     .padding(.horizontal, SpotiglassDesign.Layout.insetListContentInset)
-            }
-            if detail.hasLibrarySection {
-                librarySection
             }
             if hasNothingToShow {
                 // Every section above is guarded and albumStrip returns
@@ -181,34 +196,56 @@ struct ArtistDetailContent: View {
                 )
             }
         }
-        .padding(.vertical, SpotiglassDesign.spacingM)
+        .padding(.top, SpotiglassDesign.spacingM)
+        // The library section goes on under it, a section's spacing away.
+        .padding(.bottom, detail.hasLibrarySection ? 0 : SpotiglassDesign.spacingM)
     }
 
     /// What the listener saved from the artist, under the catalog's sections and never in place
-    /// of them (#658).
-    private var librarySection: some View {
+    /// of them (#658). Its songs are rows of the list, so only the ones on screen are built, and a
+    /// long section isn't laid out or drawn again as one block (#887).
+    private var librarySection: TrackListTrailingSection<PlaybackValueReader<TrackRowPlaybackMark, TrackListRow>>? {
+        guard detail.hasLibrarySection else { return nil }
+        let marks = libraryMarksCache.marks(in: detail.libraryTracks, from: playback)
+        return TrackListTrailingSection(
+            header: AnyView(
+                Text(SpotiglassL10n.string("browser.inYourLibrary"))
+                    .font(.title3.weight(.semibold))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, SpotiglassDesign.Layout.insetListContentInset)
+                    .padding(
+                        .top, hasFooterContent ? SpotiglassDesign.Layout.sectionSpacing : SpotiglassDesign.spacingM
+                    )
+                    .padding(.bottom, SpotiglassDesign.Layout.sectionTitleSpacing)
+            ),
+            tracks: detail.libraryTracks,
+            rowBuilder: { track in
+                marks.row(for: track) { mark in libraryTrackRow(for: track, mark: mark) }
+            },
+            rowContentKey: libraryRowContentKey,
+            footer: detail.libraryAlbums.isEmpty && !detail.canShowMoreLibrary ? nil : AnyView(libraryFooter)
+        )
+    }
+
+    /// The saved albums and the Show more button, a row of the list under the saved songs.
+    private var libraryFooter: some View {
         VStack(alignment: .leading, spacing: SpotiglassDesign.Layout.sectionTitleSpacing) {
-            Text(SpotiglassL10n.string("browser.inYourLibrary"))
-                .font(.title3.weight(.semibold))
-                .padding(.horizontal, SpotiglassDesign.Layout.insetListContentInset)
-            if !detail.libraryTracks.isEmpty {
-                let marks = playback.marks(in: detail.libraryTracks)
-                let selectedRows = browserViewModel.selectedRowsForMenus
-                VStack(spacing: 0) {
-                    ForEach(detail.libraryTracks) { track in
-                        marks.row(for: track) { mark in
-                            libraryTrackRow(for: track, mark: mark, selectedRows: selectedRows)
-                        }
-                    }
-                }
-                .padding(.horizontal, SpotiglassDesign.Layout.insetListContentInset)
-            }
             albumStrip(title: nil, albums: detail.libraryAlbums, group: .album)
             if detail.canShowMoreLibrary {
                 showMoreLibraryButton
                     .padding(.horizontal, SpotiglassDesign.Layout.insetListContentInset)
             }
         }
+        .padding(.top, SpotiglassDesign.Layout.sectionTitleSpacing)
+        .padding(.bottom, SpotiglassDesign.spacingM)
+    }
+
+    /// What a library song's row reads besides its own song (#887): the page's artist, whether
+    /// there is a device to queue on (its menu), and the top songs, which playing a song checks
+    /// it against. A row's text is looked up while its body runs, and the selection the menu
+    /// acts on is read when the menu opens.
+    private var libraryRowContentKey: AnyHashable {
+        AnyHashable([artistID, hasPlaybackDevice ? "device" : "no-device"] + detail.tracks.map(\.id))
     }
 
     /// Lists the rest of what was saved from the artist, a part at a time (#690).
@@ -313,12 +350,12 @@ struct ArtistDetailContent: View {
         )
     }
 
-    /// A song of the "In your library" section. It sits under the track table, not in it, so it
-    /// keeps its own double-click and menu (#658, #689).
+    /// A song of the "In your library" section. A row of the list, selected like the top songs,
+    /// but not one of the table's songs, so it keeps its own double-click and menu (#658, #689).
+    /// It shows whether it is selected from the list's selection (#887).
     private func libraryTrackRow(
         for track: TrackRowViewModel,
-        mark: TrackRowPlaybackMark,
-        selectedRows: [TrackRowViewModel]
+        mark: TrackRowPlaybackMark
     ) -> TrackListRow {
         TrackListRow(
             trackNumber: track.listPosition,
@@ -329,11 +366,13 @@ struct ArtistDetailContent: View {
             isPlaying: mark.isPlaying,
             openArtist: openArtist,
             tracksSurfaceID: tracksSurfaceID,
-            isSelected: browserViewModel.selectedDetailTrackIDs.contains(track.id),
             drawsRowHighlights: false,
             isKeyboardFocusable: false,
             trackOpsMenuItems: {
-                trackMenu(for: browserViewModel.effectiveTrackTargets(for: track, selectedRows: selectedRows))
+                // Read when the menu opens: the row isn't built again when the selection changes.
+                trackMenu(
+                    for: browserViewModel.effectiveTrackTargets(
+                        for: track, selectedRows: browserViewModel.selectedRowsForMenus))
             }
         )
     }
