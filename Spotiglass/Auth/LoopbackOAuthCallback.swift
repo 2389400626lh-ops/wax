@@ -39,8 +39,10 @@ enum LoopbackOAuthCallbackError: Error, Equatable, LocalizedError {
         // in diagnosticDetails instead (#186, #187).
         case .invalidRequest:
             SpotiglassL10n.string("auth.callback.invalidRequest")
-        case .oauthError(let code, let description):
-            description ?? SpotiglassL10n.format("auth.callback.oauthError", code)
+        case .oauthError(let code, _):
+            // Our own sentence, never the callback's error_description: anything on this Mac
+            // can send one, and Spotify's own text is for the log (#594).
+            Self.oauthErrorMessage(for: code)
         case .missingState:
             SpotiglassL10n.string("auth.callback.missingState")
         case .stateMismatch:
@@ -59,12 +61,40 @@ enum LoopbackOAuthCallbackError: Error, Equatable, LocalizedError {
     var diagnosticDetails: String? {
         switch self {
         case .oauthError(let code, let description):
-            return description.map { "oauth error: \(code) (\($0))" } ?? "oauth error: \(code)"
+            let code = Self.capped(code)
+            return description.map { "oauth error: \(code) (\(Self.capped($0)))" } ?? "oauth error: \(code)"
         case .socketSetupFailed(let step):
             return "loopback listener failed at step: \(step)"
         case .invalidRequest, .missingState, .stateMismatch, .missingCode, .timedOut:
             return nil
         }
+    }
+
+    /// The longest piece of callback text that goes into the log. The log escapes newlines
+    /// itself; this keeps one line from growing without bound (#594).
+    static let maxLoggedCallbackTextLength = 200
+
+    private static func capped(_ text: String) -> String {
+        let oneLine = FileLogSink.oneLine(text)
+        guard oneLine.count > maxLoggedCallbackTextLength else { return oneLine }
+        return String(oneLine.prefix(maxLoggedCallbackTextLength)) + "…"
+    }
+
+    /// Codes from RFC 6749 4.1.2.1 that Spotify sends. Any other code is shown as the generic
+    /// refusal without the code, so a made-up one can't put its own words on the screen.
+    private static let knownOAuthErrorCodes: Set<String> = [
+        "invalid_request", "unauthorized_client", "unsupported_response_type", "invalid_scope",
+        "server_error", "temporarily_unavailable",
+    ]
+
+    private static func oauthErrorMessage(for code: String) -> String {
+        if code == "access_denied" {
+            return SpotiglassL10n.string("auth.callback.accessDenied")
+        }
+        if knownOAuthErrorCodes.contains(code) {
+            return SpotiglassL10n.format("auth.callback.oauthError", code)
+        }
+        return SpotiglassL10n.string("auth.callback.oauthErrorUnknown")
     }
 }
 
@@ -73,16 +103,18 @@ enum LoopbackOAuthCallbackValidator {
         let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
         let items = components?.queryItems ?? []
 
-        if let error = items.first(where: { $0.name == "error" })?.value {
-            let description = items.first(where: { $0.name == "error_description" })?.value
-            throw LoopbackOAuthCallbackError.oauthError(error, description)
-        }
-
+        // State first: Spotify sends it back on errors too, so an `error=` without it came from
+        // something else on this Mac and must not end the sign-in (#594).
         guard let state = items.first(where: { $0.name == "state" })?.value else {
             throw LoopbackOAuthCallbackError.missingState
         }
         guard state == expectedState else {
             throw LoopbackOAuthCallbackError.stateMismatch
+        }
+
+        if let error = items.first(where: { $0.name == "error" })?.value {
+            let description = items.first(where: { $0.name == "error_description" })?.value
+            throw LoopbackOAuthCallbackError.oauthError(error, description)
         }
         guard let code = items.first(where: { $0.name == "code" })?.value, !code.isEmpty else {
             throw LoopbackOAuthCallbackError.missingCode
@@ -188,7 +220,7 @@ final class ActiveLoopbackOAuthListener {
                     let requestLine = request.components(separatedBy: "\r\n").first
                 else {
                     self.writeResponse(to: client, status: "400 Bad Request", body: responseCopy.invalidRequest)
-                    throw LoopbackOAuthCallbackError.invalidRequest
+                    continue
                 }
 
                 let parts = requestLine.split(separator: " ")
@@ -197,7 +229,7 @@ final class ActiveLoopbackOAuthListener {
                     let callbackURL = URL(string: "http://127.0.0.1\(parts[1])")
                 else {
                     self.writeResponse(to: client, status: "400 Bad Request", body: responseCopy.invalidRequest)
-                    throw LoopbackOAuthCallbackError.invalidRequest
+                    continue
                 }
 
                 do {
@@ -205,6 +237,16 @@ final class ActiveLoopbackOAuthListener {
                         url: callbackURL, expectedState: self.expectedState)
                     self.writeResponse(to: client, status: "200 OK", body: responseCopy.success)
                     return callback
+                } catch let error as LoopbackOAuthCallbackError where error == .missingState || error == .stateMismatch
+                {
+                    // Not the browser coming back from this sign-in: only Spotify's redirect has
+                    // our state. Turn it away and keep waiting for the real one until the
+                    // deadline, so a stray request can't end the sign-in (#594).
+                    SpotiglassLog.info(
+                        .auth,
+                        "Turned away a request on the sign-in port (\(error)); still waiting for Spotify's redirect")
+                    self.writeResponse(to: client, status: "400 Bad Request", body: responseCopy.invalidRequest)
+                    continue
                 } catch {
                     self.writeResponse(to: client, status: "400 Bad Request", body: responseCopy.failure)
                     throw error

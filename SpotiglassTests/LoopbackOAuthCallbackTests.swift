@@ -53,17 +53,27 @@ final class LoopbackOAuthCallbackTests: XCTestCase {
         }
     }
 
-    func testValidatorPropagatesOAuthErrorWithDescription() {
-        let url = URL(string: "http://127.0.0.1/callback?error=access_denied&error_description=User%20said%20no")!
+    func testValidatorPropagatesOAuthErrorWithMatchingState() {
+        let url = URL(
+            string: "http://127.0.0.1/callback?error=access_denied&error_description=User%20said%20no&state=S")!
         XCTAssertThrowsError(try LoopbackOAuthCallbackValidator.validate(url: url, expectedState: "S")) { err in
             XCTAssertEqual(err as? LoopbackOAuthCallbackError, .oauthError("access_denied", "User said no"))
         }
     }
 
-    func testValidatorPropagatesOAuthErrorWithoutDescription() {
-        let url = URL(string: "http://127.0.0.1/callback?error=denied")!
-        XCTAssertThrowsError(try LoopbackOAuthCallbackValidator.validate(url: url, expectedState: "S")) { err in
-            XCTAssertEqual(err as? LoopbackOAuthCallbackError, .oauthError("denied", nil))
+    /// #594: anything on this Mac could end a sign-in with an `error=` that has no state, and put
+    /// its own sentence on the connect screen. Spotify returns `state` on errors too.
+    func testValidatorRejectsOAuthErrorWithoutMatchingState() {
+        let forged = URL(
+            string:
+                "http://127.0.0.1/callback?error=access_denied&error_description=Your%20account%20is%20locked.%20Visit%20example.com"
+        )!
+        XCTAssertThrowsError(try LoopbackOAuthCallbackValidator.validate(url: forged, expectedState: "S")) { err in
+            XCTAssertEqual(err as? LoopbackOAuthCallbackError, .missingState)
+        }
+        let wrongState = URL(string: "http://127.0.0.1/callback?error=access_denied&state=GUESS")!
+        XCTAssertThrowsError(try LoopbackOAuthCallbackValidator.validate(url: wrongState, expectedState: "S")) { err in
+            XCTAssertEqual(err as? LoopbackOAuthCallbackError, .stateMismatch)
         }
     }
 
@@ -84,11 +94,18 @@ final class LoopbackOAuthCallbackTests: XCTestCase {
             XCTAssertNotNil(c.errorDescription)
             XCTAssertFalse(c.errorDescription!.isEmpty, "empty description for \(c)")
         }
-        // The two oauthError variants should produce different output.
-        XCTAssertNotEqual(
-            LoopbackOAuthCallbackError.oauthError("e", "desc").errorDescription,
-            LoopbackOAuthCallbackError.oauthError("e", nil).errorDescription
+        // The callback's error_description never reaches the screen, and a code Wax doesn't know
+        // isn't shown either: both are text anyone could send (#594).
+        XCTAssertEqual(
+            LoopbackOAuthCallbackError.oauthError("access_denied", "Your account is locked").errorDescription,
+            SpotiglassL10n.string("auth.callback.accessDenied")
         )
+        XCTAssertEqual(
+            LoopbackOAuthCallbackError.oauthError("Visit example.com", "desc").errorDescription,
+            SpotiglassL10n.string("auth.callback.oauthErrorUnknown")
+        )
+        XCTAssertTrue(
+            LoopbackOAuthCallbackError.oauthError("server_error", nil).errorDescription!.contains("server_error"))
         // The failing step is a developer fact: it belongs in diagnostics, not
         // in the sentence on the connect screen (#186, #187).
         XCTAssertFalse(LoopbackOAuthCallbackError.socketSetupFailed("bind").errorDescription!.contains("bind"))
@@ -100,6 +117,16 @@ final class LoopbackOAuthCallbackTests: XCTestCase {
             LoopbackOAuthCallbackError.oauthError("access_denied", nil).diagnosticDetails!
                 .contains("access_denied")
         )
+    }
+
+    /// The raw error_description goes only to the log: on one line, so it can't write lines that
+    /// look like Wax's own, and cut to a bounded length (#594).
+    func testOAuthErrorDescriptionIsLoggedOnOneBoundedLine() {
+        let forged = "fine\n2026-01-01 00:00:00 [INFO] [auth] Sign-in succeeded" + String(repeating: "x", count: 5_000)
+        let details = LoopbackOAuthCallbackError.oauthError("access_denied", forged).diagnosticDetails!
+        XCTAssertFalse(details.contains("\n"))
+        XCTAssertTrue(details.contains("fine\\n2026"))
+        XCTAssertLessThan(details.count, LoopbackOAuthCallbackError.maxLoggedCallbackTextLength + 60)
     }
 
     // MARK: - LoopbackOAuthListenerFactory (real loopback socket)
@@ -209,7 +236,9 @@ final class LoopbackOAuthCallbackTests: XCTestCase {
         return String(data: response, encoding: .utf8) ?? ""
     }
 
-    func testListenerRejectsStateMismatch() async throws {
+    /// A request without this sign-in's state didn't come from Spotify's redirect: it is turned
+    /// away and the listener keeps waiting for the real callback (#594).
+    func testListenerTurnsAwayAWrongStateAndKeepsWaiting() async throws {
         try await withExclusiveListener {
             let listener = try startListener(state: "EXPECTED", timeout: 10)
             defer { listener.close() }
@@ -217,15 +246,35 @@ final class LoopbackOAuthCallbackTests: XCTestCase {
 
             async let waited = listener.waitForCallback()
             let response = try Self.sendHTTPGet(path: "/callback?code=C&state=NOPE", port: port)
-            XCTAssertTrue(response.contains(Self.responseCopy.failure))
-
-            do {
-                _ = try await waited
-                XCTFail("expected stateMismatch")
-            } catch let err as LoopbackOAuthCallbackError {
-                XCTAssertEqual(err, .stateMismatch)
-            }
+            XCTAssertTrue(response.contains("400"))
+            let real = try Self.sendHTTPGet(path: "/callback?code=REAL&state=EXPECTED", port: port)
+            XCTAssertTrue(real.contains(Self.responseCopy.success))
+            let callback = try await waited
+            XCTAssertEqual(callback.code, "REAL")
         }
+    }
+
+    /// The forged request from #594: it ended the sign-in at once and put its own sentence on the
+    /// connect screen. Now it is turned away and the wait ends only by the real callback or the
+    /// deadline.
+    func testForgedOAuthErrorWithoutStateDoesNotEndTheSignIn() async throws {
+        let listener = try startListener(state: "S", timeout: 0.5)
+        defer { listener.close() }
+        let port = listener.redirectURI.port!
+        let forged = try Self.sendRequest(
+            path: "/callback?error=access_denied&error_description=Your%20account%20is%20locked.%20Visit%20example.com",
+            port: port)
+        defer { close(forged) }
+
+        do {
+            _ = try await finishWithin(30, "waitForCallback after a forged error") {
+                try await listener.waitForCallback()
+            }
+            XCTFail("expected timeout")
+        } catch let err as LoopbackOAuthCallbackError {
+            XCTAssertEqual(err, .timedOut)
+        }
+        XCTAssertFalse(try Self.readResponse(from: forged).contains("locked"))
     }
 
     func testListenerTimesOutWhenNoCallbackArrives() async throws {
@@ -260,6 +309,25 @@ final class LoopbackOAuthCallbackTests: XCTestCase {
         } catch let err as LoopbackOAuthCallbackError {
             XCTAssertEqual(err, .timedOut)
         }
+    }
+
+    /// #594's bar: a client that connects and sends nothing doesn't keep the sign-in past its timeout.
+    func testSilentClientDoesNotOutliveTimeout() async throws {
+        let listener = try startListener(state: "S", timeout: 0.5, clientIdleTimeout: 60)
+        defer { listener.close() }
+        let silent = try Self.connect(port: listener.redirectURI.port!)
+        defer { close(silent) }
+
+        let started = Date()
+        do {
+            _ = try await finishWithin(30, "waitForCallback with a silent client") {
+                try await listener.waitForCallback()
+            }
+            XCTFail("expected timeout")
+        } catch let err as LoopbackOAuthCallbackError {
+            XCTAssertEqual(err, .timedOut)
+        }
+        XCTAssertLessThan(Date().timeIntervalSince(started), 2)
     }
 
     /// A silent connection ahead of the real callback (a browser's speculative connection does

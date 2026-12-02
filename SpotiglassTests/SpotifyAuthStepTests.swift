@@ -1,3 +1,4 @@
+import Darwin
 import Security
 import XCTest
 
@@ -86,7 +87,8 @@ final class SpotifyAuthStepTests: XCTestCase {
     }
 
     func testCallbackValidatorSurfacesOAuthError() {
-        let url = URL(string: "http://127.0.0.1:49152/callback?error=access_denied&error_description=Denied")!
+        let url = URL(
+            string: "http://127.0.0.1:49152/callback?error=access_denied&error_description=Denied&state=expected")!
 
         XCTAssertThrowsError(try LoopbackOAuthCallbackValidator.validate(url: url, expectedState: "expected")) {
             error in
@@ -465,10 +467,11 @@ final class SpotifyAuthStepTests: XCTestCase {
     func testLoopbackOAuthCallbackErrorLocalizedDescriptions() {
         XCTAssertTrue(
             ((LoopbackOAuthCallbackError.timedOut as LocalizedError).errorDescription ?? "").contains("timed out"))
+        // Wax's own sentence, never the callback's error_description (#594).
         XCTAssertEqual(
             (LoopbackOAuthCallbackError.oauthError("access_denied", "User declined") as LocalizedError)
                 .errorDescription,
-            "User declined"
+            SpotiglassL10n.string("auth.callback.accessDenied")
         )
     }
 
@@ -540,6 +543,60 @@ final class SpotifyAuthStepTests: XCTestCase {
         XCTAssertEqual(session.accessToken, "access-token")
     }
 
+    /// #594: something on the Mac connected to the sign-in port and sent nothing. Cancel put the
+    /// connect screen back, but the sign-in task stayed set, so every later Connect returned at
+    /// once and did nothing until Wax was quit. Runs the real loopback listener.
+    @MainActor
+    func testConnectWorksRightAfterCancellingASignInHeldByASilentConnection() async throws {
+        let presenter = RecordingAuthorizationPresenter()
+        let flow = SpotifyAuthorizationFlow(presenter: presenter, loopbackPort: 0)
+        let now = Date(timeIntervalSince1970: 1_000)
+        let httpClient = MockHTTPClient(
+            data: """
+                {
+                  "access_token": "access-token",
+                  "token_type": "Bearer",
+                  "expires_in": 3600,
+                  "refresh_token": "refresh-token",
+                  "scope": "playlist-read-private playlist-read-collaborative user-library-read streaming"
+                }
+                """.data(using: .utf8)!,
+            statusCode: 200
+        )
+        let viewModel = AuthViewModel(
+            settings: makeSettings(clientID: "client-id"),
+            authorizationFlow: flow,
+            tokenClient: SpotifyTokenClient(httpClient: httpClient, now: { now }),
+            refreshTokenStore: InMemoryRefreshTokenStore(),
+            signOutDataCleaner: {},
+            artworkCacheClearer: {}
+        )
+
+        let first = await startSignIn(viewModel, untilLaunched: presenter.opened(1))
+        guard first.launched else { return XCTFail("signIn() returned without opening the browser") }
+        let silent = try LoopbackTestSocket.connect(port: presenter.redirectPort(1))
+        defer { close(silent) }
+
+        viewModel.cancelSignIn()
+        XCTAssertEqual(viewModel.state, .signedOut)
+
+        // Connect, straight after Cancel.
+        let second = await startSignIn(viewModel, untilLaunched: presenter.opened(2))
+        guard second.launched else {
+            await first.finished.value
+            return XCTFail("Connect right after Cancel did nothing, state \(viewModel.state)")
+        }
+        try LoopbackTestSocket.get(
+            path: "/callback?code=auth-code&state=\(presenter.state(2))", port: presenter.redirectPort(2))
+        try await finishWithin(30, "the second sign-in") { await second.finished.value }
+        await first.finished.value
+
+        guard case .signedIn(let session) = viewModel.state else {
+            return XCTFail("Expected signed in after the second Connect, got \(viewModel.state)")
+        }
+        XCTAssertEqual(session.accessToken, "access-token")
+    }
+
     @MainActor
     func testSignInSingleFlightSuppressesConcurrentAttempts() async {
         let flow = CountingHangAuthorizationFlow(hangingLaunches: 1)
@@ -568,17 +625,19 @@ final class SpotifyAuthStepTests: XCTestCase {
 
         viewModel.cancelSignIn()
         guard flow.launch(1).wasCancelled else { return XCTFail("cancelSignIn() didn't cancel the browser launch") }
-        // A click right after Cancel, while the cancelled launch is still unwinding, is ignored too:
-        // the first sign-in can't resume and clear its task until this test suspends.
+        // A click right after Cancel, while the cancelled launch is still unwinding, starts a new
+        // sign-in, but only once the cancelled one has ended, so their listeners never overlap (#594).
         await viewModel.signIn()
         XCTAssertEqual(
-            flow.recordedRequestCount(), 1,
-            "A click right after Cancel shouldn't start a second launch while the first unwinds.")
+            flow.recordedRequestCount(), 2,
+            "A click right after Cancel should start a sign-in, not be dropped (#594).")
+        XCTAssertTrue(
+            flow.launch(1).hasEnded, "The new launch started while the cancelled one was still unwinding.")
         await first.finished.value
         await second.value
         await third.value
 
-        XCTAssertEqual(flow.recordedRequestCount(), 1)
+        XCTAssertEqual(flow.recordedRequestCount(), 2)
         XCTAssertEqual(viewModel.state, .signedOut)
     }
 
@@ -705,6 +764,7 @@ private final class HangingLaunch: @unchecked Sendable {
     let started = AsyncSignal()
     private let lock = NSLock()
     private var cancelled = false
+    private var ended = false
 
     var wasCancelled: Bool {
         lock.lock()
@@ -712,7 +772,18 @@ private final class HangingLaunch: @unchecked Sendable {
         return cancelled
     }
 
+    var hasEnded: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return ended
+    }
+
     func run() async throws -> Never {
+        defer {
+            lock.lock()
+            ended = true
+            lock.unlock()
+        }
         let cancellationSignal = AsyncSignal()
         try await withTaskCancellationHandler(
             operation: {
@@ -1842,5 +1913,75 @@ private final class ScriptedTokenHTTPClient: HTTPClient, @unchecked Sendable {
                 HTTPURLResponse(url: request.url!, statusCode: statusCode, httpVersion: nil, headerFields: headers)!
             )
         }
+    }
+}
+
+/// Records each authorization URL instead of opening a browser.
+private final class RecordingAuthorizationPresenter: AuthorizationURLPresenter, @unchecked Sendable {
+    private let lock = NSLock()
+    private var urls: [URL] = []
+    private var signals: [AsyncSignal] = []
+
+    /// Fires once the `count`-th URL was opened.
+    func opened(_ count: Int) -> AsyncSignal {
+        lock.lock()
+        defer { lock.unlock() }
+        while signals.count < count { signals.append(AsyncSignal()) }
+        return signals[count - 1]
+    }
+
+    func open(_ url: URL) async throws {
+        lock.lock()
+        urls.append(url)
+        let count = urls.count
+        lock.unlock()
+        opened(count).signal()
+    }
+
+    private func query(_ name: String, of count: Int) -> String {
+        lock.lock()
+        let url = urls[count - 1]
+        lock.unlock()
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        return items.first(where: { $0.name == name })?.value ?? ""
+    }
+
+    func state(_ count: Int) -> String { query("state", of: count) }
+
+    func redirectPort(_ count: Int) -> Int { URL(string: query("redirect_uri", of: count))?.port ?? 0 }
+}
+
+/// Raw loopback sockets, to reach the sign-in listener the way a browser or a port scanner does.
+private enum LoopbackTestSocket {
+    static func connect(port: Int) throws -> Int32 {
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        guard fd >= 0 else { throw NSError(domain: "LoopbackTestSocket", code: 1) }
+        var limit = timeval(tv_sec: 10, tv_usec: 0)
+        _ = setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &limit, socklen_t(MemoryLayout<timeval>.size))
+        var addr = sockaddr_in()
+        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_port = in_port_t(UInt16(port).bigEndian)
+        addr.sin_addr.s_addr = inet_addr("127.0.0.1")
+        let connected = withUnsafePointer(to: &addr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        guard connected == 0 else {
+            close(fd)
+            throw NSError(domain: "LoopbackTestSocket", code: 2)
+        }
+        return fd
+    }
+
+    /// Sends a GET and reads the response until the listener closes the connection.
+    static func get(path: String, port: Int) throws {
+        let fd = try connect(port: port)
+        defer { close(fd) }
+        let request = "GET \(path) HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+        _ = request.withCString { write(fd, $0, strlen($0)) }
+        var buffer = [UInt8](repeating: 0, count: 1024)
+        while buffer.withUnsafeMutableBytes({ read(fd, $0.baseAddress, $0.count) }) > 0 {}
     }
 }
