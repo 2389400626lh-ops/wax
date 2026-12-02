@@ -154,7 +154,7 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `palette.close` | Esc closes the palette | 72 → 37 | 78 → 46 | #671 |
 | `sidebar.toggle` | ⌘S hides or shows the sidebar | 81 → 43 | 83 → 43 | #672 |
 | `queue.toggle` | ⌥⌘Q opens or closes the queue | 72 → 52† | 77 → 61† | #673 |
-| `lyrics.toggle` | ⌥⌘L opens or closes the lyrics | 37 | 40 | fixed in #674 (was 114 / 123)‡ |
+| `lyrics.toggle` | ⌥⌘L opens or closes the lyrics | 37 → 35 | 40 → 38 | fixed in #674 (was 114 / 123)‡, #870 |
 | `page.search` | ⌘F opens Search | 86 | 89 | #675 |
 | `page.back` | ⌘[ goes back a page | 41-62 → 35-38 | 45-63 → 38-48 | #730, the rest #675 (was never) |
 | `page.sidebarClick` | Click a playlist in the sidebar | 60 | 66 | #675 |
@@ -198,6 +198,17 @@ longer redraws.
 ‡ The middle of five runs at a load average of 3-7 (medians 34-39 ms, checked 36-48 ms). Opening
 takes 33-52 ms, the first one too: the lyrics are built a second after the window shows and kept,
 hidden and paused, while they are closed. Closing takes 28-52 ms.
+At the probe's full 1320×860 window (since #801), where the lyrics use their wide layout, ⌥⌘L
+checked over 50 ms again (#870): opening took 52-61 ms. In its frame the lyrics caught up with the
+song they had stopped following while closed, the current line, every line's style around it and
+the scroll to it, a layout pass of 20-30 ms. They now start following it in the frame after the one
+that shows them, while they fade in from nothing. Five runs in a row on 2026-12-02, Release 0.8.134,
+load 5-48, taking turns with main: checked 38.2, 38.3, 38.0, 35.6 and 38.5 ms (medians 34-36 ms),
+with main at 54.9, 39.5, 49.8, 54.4 and 42.5 ms (medians 38-43 ms) in the runs between them.
+Opening takes 28-41 ms. Closed, the lyrics do the same as before, so skipping isn't touched:
+`playback.previous` had medians of 39-44 ms in those runs (main 38-42), `playback.next` 38-42 ms
+in four of them and 50 ms in the first, right after the load average fell from 48 (main 38-42).
+Their tries that come a frame late are #704's.
 The last twelve rows (#680) are from three full runs on 2026-12-01, Release 0.8.104, on the same
 Mac mini while it was busy (load 8-46); the other rows ran a few ms slower than above in those runs
 too. A menu counts until it starts showing (see above). The language step checks a word every page

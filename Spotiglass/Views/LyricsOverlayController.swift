@@ -573,7 +573,7 @@ struct LyricsOverlayContent: View {
             navigateToAlbum: navigateToAlbum,
             onDismiss: onDismiss
         )
-        .environment(\.lyricsAreShowing, isShowing)
+        .modifier(LyricsFollowSongOnceShown(isShowing: isShowing))
         .allowsHitTesting(isShowing)
         .accessibilityHidden(!isShowing)
         .animation(.easeOut(duration: 0.22)) { lyrics in
@@ -582,6 +582,38 @@ struct LyricsOverlayContent: View {
                 .scaleEffect(isShowing ? 1 : 0.98)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// Sets ``EnvironmentValues/lyricsAreShowing``, whether the built lyrics follow the song.
+/// Closing stops them at once. Opening starts them right after the frame that shows them: in
+/// ⌥⌘L's own frame, catching up with the song (the current line, every line's style around it,
+/// the scroll to it) took 20-30 ms at the full window size and pushed that frame past 50 ms
+/// (#870). The lyrics fade in from nothing, so the frame they spend on their last position
+/// can't be seen.
+struct LyricsFollowSongOnceShown: ViewModifier {
+    let isShowing: Bool
+
+    @State private var followsSong = false
+    /// Counts opens and closes, so a close before the frame after an open ends wins.
+    @State private var change = 0
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.lyricsAreShowing, followsSong && isShowing)
+            .onAppear { followsSong = isShowing }
+            .onChange(of: isShowing) { _, showing in
+                change += 1
+                guard showing else {
+                    followsSong = false
+                    return
+                }
+                let open = change
+                AfterThisFrame.run {
+                    guard change == open else { return }
+                    followsSong = true
+                }
+            }
     }
 }
 
