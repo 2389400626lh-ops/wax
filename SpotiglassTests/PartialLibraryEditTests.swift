@@ -388,6 +388,58 @@ final class PartialLibraryEditTests: XCTestCase {
         XCTAssertEqual(cloud.calls, [], "nothing created from a read of the old account")
     }
 
+    /// The new account creates a "Mix" while a read from the old account, which had one, is still
+    /// running. When that read finishes, its "Mix" must not count as the new playlist arriving.
+    func testAReadRunningAcrossASignOutDoesNotEndTheNewAccountsPlaylist() async throws {
+        let (editor, _, cloud) = appleMusicEditor()
+        cloud.createdPlaylistID = "p.new"
+        let source = EditTestContentSource()
+        source.playlists = [try AppleMusicFixtures.playlist(id: "-1", name: "Mix")]
+        let provider = AppleMusicBrowsingProvider(source: source, editor: editor)
+        let gate = LibraryEditsGate()
+        let started = LibraryEditsGate()
+        source.libraryPlaylistsGate = gate
+        source.onLibraryPlaylists = { started.open() }
+        let reading = Task { try await provider.libraryPlaylists(limit: 100) }
+        await started.wait()
+        source.libraryPlaylistsGate = nil
+        source.onLibraryPlaylists = nil
+
+        let authorization = AccountMusicAuthorization()
+        authorization.signedIn = false
+        let session = AppleMusicSession(authorization: authorization, pendingEdits: editor.pending)
+        await session.refresh()
+        source.playlists = []
+        _ = try await provider.createPlaylist(userID: "", name: "Mix", isPublic: false, trackURIs: [])
+        gate.open()
+        _ = try await reading.value
+
+        let listed = try await provider.libraryPlaylists(limit: 100)
+        XCTAssertEqual(listed.map(\.id), ["p.new"], "the new Mix stays until the new library lists it")
+    }
+
+    /// Wax showed Spotify while Music switched to another Apple Account, so no account change
+    /// reached Apple Music's window. Following changes again forgets the playlists read before.
+    func testFollowingAccountChangesAgainForgetsTheEarlierRead() async throws {
+        let (editor, _, cloud) = appleMusicEditor()
+        let source = EditTestContentSource()
+        source.playlists = [try AppleMusicFixtures.playlist(id: "-1", name: "Mix")]
+        let provider = AppleMusicBrowsingProvider(source: source, editor: editor)
+        _ = try await provider.libraryPlaylists(limit: 100)
+
+        let session = AppleMusicSession(authorization: AccountMusicAuthorization(), pendingEdits: editor.pending)
+        let following = Task { await session.followAccountChanges() }
+        following.cancel()
+        await following.value
+
+        source.playlistsError = URLError(.notConnectedToInternet)
+        do {
+            _ = try await provider.createPlaylist(userID: "", name: "Mix", isPublic: false, trackURIs: [])
+            XCTFail("expected a failure")
+        } catch {}
+        XCTAssertEqual(cloud.calls, [])
+    }
+
     /// Removing Apple Music from Wax forgets the same way.
     func testACreateAfterRemovingAppleMusicDoesNotUseTheOldAccountsPlaylists() async throws {
         let (editor, _, cloud) = appleMusicEditor()

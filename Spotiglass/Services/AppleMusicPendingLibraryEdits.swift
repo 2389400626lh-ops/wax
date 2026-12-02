@@ -768,25 +768,26 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
     /// Library playlists: created ones on top until a new playlist with the same name shows up
     /// (one that didn't have the name before), renamed ones under their new name, deleted ones
     /// left out. `mark` is ``playlistsReadMark`` from before the read: when the account's
-    /// playlists were forgotten since, the read may list the old account's and isn't remembered.
+    /// playlists were forgotten since, the read may list the old account's, so it is shown but
+    /// neither remembered nor taken as the library catching up with an edit (#712).
     func applied(toPlaylists playlists: [MusicPlaylistSummary], readSince mark: Int? = nil) -> [MusicPlaylistSummary] {
         locked {
             expire()
-            let shownIDs = Set(playlists.map(\.id))
             if mark == nil || mark == forgottenListings {
+                let shownIDs = Set(playlists.map(\.id))
                 lastListedPlaylists = playlists.map { ($0.id, $0.nameAsSent) }
-            }
-            deletedPlaylists = deletedPlaylists.filter { shownIDs.contains($0.key) }
-            // Names as sent, not the stand-in two different names may both show (#547).
-            createdPlaylists.removeAll { created in
-                shownIDs.contains(created.summary.id)
-                    || playlists.contains { playlist in
-                        AppleMusicLibraryEditor.isSamePlaylistName(playlist.nameAsSent, created.summary.nameAsSent)
-                            && !created.existingIDsWithSameName.contains(playlist.id)
-                    }
-            }
-            for playlist in playlists where renamedPlaylists[playlist.id]?.name == playlist.nameAsSent {
-                renamedPlaylists[playlist.id] = nil
+                deletedPlaylists = deletedPlaylists.filter { shownIDs.contains($0.key) }
+                // Names as sent, not the stand-in two different names may both show (#547).
+                createdPlaylists.removeAll { created in
+                    shownIDs.contains(created.summary.id)
+                        || playlists.contains { playlist in
+                            AppleMusicLibraryEditor.isSamePlaylistName(playlist.nameAsSent, created.summary.nameAsSent)
+                                && !created.existingIDsWithSameName.contains(playlist.id)
+                        }
+                }
+                for playlist in playlists where renamedPlaylists[playlist.id]?.name == playlist.nameAsSent {
+                    renamedPlaylists[playlist.id] = nil
+                }
             }
             let shown =
                 playlists

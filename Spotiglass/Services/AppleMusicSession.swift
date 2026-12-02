@@ -143,6 +143,9 @@ final class AppleMusicSession: ObservableObject {
     /// out of Music while Spotiglass is open shows without a relaunch (#654). `afterEach` runs
     /// after each refresh, e.g. to read the library again once Sync Library turned on (#661).
     func followAccountChanges(afterEach: @MainActor () async -> Void = {}) async {
+        // Nothing followed the account while Wax showed another service, and the stream doesn't
+        // repeat a change from then: the playlists read before may be another account's (#712).
+        pendingEdits.forgetListedPlaylists()
         for await _ in authorization.accountChanges() {
             guard !Task.isCancelled else { return }
             // Possibly another Apple Account now: its playlists aren't the ones read before.
