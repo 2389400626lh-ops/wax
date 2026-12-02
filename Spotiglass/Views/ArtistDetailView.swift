@@ -128,9 +128,7 @@ struct ArtistDetailContent: View {
                 selection: selection,
                 rowBuilder: { track in trackRow(for: track, marks: marks) },
                 playSelection: { selectedIDs in
-                    guard let track = detail.tracks.first(where: { selectedIDs.contains($0.id) }),
-                        let uri = track.playableURI
-                    else { return }
+                    guard let uri = Self.trackToPlay(of: selectedIDs, in: detail)?.playableURI else { return }
                     playTrack(uri)
                 },
                 rowActions: TrackListRowActions(
@@ -157,6 +155,13 @@ struct ArtistDetailContent: View {
             }
         }
         .padding(.vertical, SpotiglassDesign.spacingM)
+    }
+
+    /// The song Return plays: the first selected top song, else the first selected saved song.
+    /// The saved songs are rows of the list too, so the arrow keys reach them (#887).
+    static func trackToPlay(of selectedIDs: Set<String>, in detail: ArtistDetailViewModel) -> TrackRowViewModel? {
+        detail.tracks.first { selectedIDs.contains($0.id) }
+            ?? detail.libraryTracks.first { selectedIDs.contains($0.id) }
     }
 
     /// Whether any release shelf or the Load more button shows.
