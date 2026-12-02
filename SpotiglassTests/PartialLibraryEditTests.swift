@@ -377,7 +377,7 @@ final class PartialLibraryEditTests: XCTestCase {
             case "/v1/playlists/P/items" where request.httpMethod == "POST":
                 itemPosts += 1
                 return itemPosts == 1
-                    ? .data(Data(), statusCode: 201)
+                    ? .json(#"{"snapshot_id": "s2"}"#, statusCode: 201)
                     : .json(#"{"error":{"status":503,"message":"Service unavailable"}}"#, statusCode: 503)
             default:
                 return .json(#"{"error":{"status":404,"message":"Not found"}}"#, statusCode: 404)
@@ -395,6 +395,8 @@ final class PartialLibraryEditTests: XCTestCase {
         XCTAssertEqual(itemPosts, 2)
         XCTAssertEqual(viewModel.playlistState.currentValue?.map(\.id), ["P"])
         XCTAssertEqual(viewModel.playlistsByID["P"]?.trackCount, 100)
+        XCTAssertEqual(
+            viewModel.playlistsByID["P"]?.snapshotID, "s2", "the next edit names the snapshot the songs made (#893)")
         XCTAssertEqual(
             viewModel.trackMutationToast?.text, "Created New Mix, but only 100 of 101 tracks could be added.",
             viewModel.trackMutationToast?.text ?? "no note")

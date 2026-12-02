@@ -286,7 +286,8 @@ extension MusicBrowsingProvider {
                 // The playlist exists now; it is passed on so the browser shows it (#596).
                 let partial = error as? MusicLibraryPartialEditError
                 throw MusicPlaylistCreatedWithMissingTracksError(
-                    playlist: created,
+                    // The songs that went in made a new snapshot (#893).
+                    playlist: partial?.snapshotID.map { created.with(snapshotID: $0) } ?? created,
                     added: partial?.completed ?? 0,
                     total: partial?.total ?? trackURIs.count,
                     underlying: partial?.underlying ?? error
