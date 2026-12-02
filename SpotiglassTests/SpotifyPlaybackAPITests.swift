@@ -761,12 +761,12 @@ extension SpotifyPlaybackAPITests {
         XCTAssertTrue(failed[0].contains("Spotify GET /v1/me/player/queue -> status=404"), failed[0])
     }
 
-    /// A command that fails before any answer: one error line with the code, and none of what
-    /// was sent (the device in its query, the token).
+    /// A command that fails before any answer, with the error URLSession really gives: its
+    /// address (the device in the query) rides along. One error line with the code and without
+    /// the token; the Mac's log keeps the address (#734), the copy for a bug report hides the device.
     func testAFailingSendLogsOneLineWithTheCodeAndNoneOfTheRequest() async throws {
         let marker = UUID().uuidString
-        let http = AlwaysFailHTTPClient(
-            error: URLError(.timedOut, userInfo: [NSLocalizedDescriptionKey: "timed out \(marker)"]))
+        let http = TimingOutWithTheRequestsAddressHTTPClient(description: "timed out \(marker)")
         let api = SpotifyPlaybackAPI(
             tokenProvider: StaticPlaybackTokenProvider(token: "token-\(marker)"), httpClient: http)
 
@@ -777,10 +777,15 @@ extension SpotifyPlaybackAPITests {
 
         let failed = try SpotiglassLogReader.lines(containing: marker).filter { $0.contains("[ERROR]") }
         XCTAssertEqual(failed.count, 1, "\(failed)")
-        XCTAssertTrue(failed[0].contains("Spotify PUT /v1/me/player/shuffle failed"), failed[0])
-        XCTAssertTrue(failed[0].contains("\(NSURLErrorDomain) \(URLError.timedOut.rawValue)"), failed[0])
-        XCTAssertFalse(failed[0].contains("device-"), failed[0])
-        XCTAssertFalse(failed[0].contains("token-"), failed[0])
+        let line = failed[0]
+        XCTAssertTrue(line.contains("Spotify PUT /v1/me/player/shuffle failed"), line)
+        XCTAssertTrue(line.contains("\(NSURLErrorDomain) \(URLError.timedOut.rawValue)"), line)
+        XCTAssertTrue(line.contains("device_id=device-\(marker)"), "The fixture must carry the address: \(line)")
+        XCTAssertFalse(line.contains("token-"), line)
+        var cleaner = BugReportLogCopy.Cleaner(ownWords: [], salt: Data(count: 16))
+        let reported = cleaner.clean(line)
+        XCTAssertFalse(reported.contains("device-"), reported)
+        XCTAssertTrue(reported.contains("\(NSURLErrorDomain) \(URLError.timedOut.rawValue)"), reported)
     }
 
     /// A command a newer one replaced comes back as URLSession's "cancelled" (-999): nothing
@@ -914,6 +919,20 @@ private final class FlakyThenJSONHTTPClient: HTTPClient, @unchecked Sendable {
         }
         let resp = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
         return (Data(finalJSON.utf8), resp)
+    }
+}
+
+/// Fails the way URLSession does: the error carries the address it was sent to.
+private struct TimingOutWithTheRequestsAddressHTTPClient: HTTPClient {
+    let description: String
+    func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        throw URLError(
+            .timedOut,
+            userInfo: [
+                NSLocalizedDescriptionKey: description,
+                NSURLErrorFailingURLErrorKey: request.url!,
+                NSURLErrorFailingURLStringErrorKey: request.url!.absoluteString,
+            ])
     }
 }
 

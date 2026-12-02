@@ -384,7 +384,7 @@ struct SpotifyPlaybackAPI: SpotifyPlaybackControlling {
         do {
             return try await tokenProvider.refreshedPlaybackAccessToken(afterRejecting: rejectedToken)
         } catch {
-            if !(error is CancellationError) {
+            if !Self.isCancellation(error) {
                 SpotiglassLog.error(
                     .api,
                     "Spotify \(method) \(path) token refresh after 401 failed: \(SpotiglassLog.describe(error)); passed to the player"
