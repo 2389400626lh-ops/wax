@@ -1869,12 +1869,26 @@ final class InteractionLatencyProbe {
             case .strip: "pop-out strip"
             }
         }
+
+        /// Whether a hold surface with `linePitch` belongs to this place's layout. The strip's hold
+        /// moves one line per its own pitch; the full lyrics' per their text size. Right after a
+        /// resize the other layout's surface can still be there for a pass, and a hold started on
+        /// it would end with it.
+        func holds(linePitch: CGFloat) -> Bool {
+            switch self {
+            case .lyrics: true
+            case .popOut: linePitch != LyricsPopOutStripLine.holdLinePitch
+            case .strip: linePitch == LyricsPopOutStripLine.holdLinePitch
+            }
+        }
     }
 
     /// The hold being driven: its surface, its window and where the pointer is.
     private struct LyricsHoldDrive {
         let surface: LyricsTimingHoldView
         let window: NSWindow
+        /// The song the hold started on, whose saved shift the probe forgets afterwards.
+        let songID: String
         var pointer: NSPoint
         var hold: LyricsTimingHold { surface.input.hold }
     }
@@ -1887,12 +1901,14 @@ final class InteractionLatencyProbe {
         NSApp.windows.first { LyricsPopOutWindow.isPopOut($0) && $0.isVisible }
     }
 
-    /// The surface that would take a right press in `window`: lyrics on screen, timed lines
-    /// loaded.
-    private static func lyricsHoldSurface(in window: NSWindow?) -> LyricsTimingHoldView? {
+    /// The surface that would take a right press at `place` in `window`: lyrics on screen, timed
+    /// lines loaded, in the layout `place` asked for.
+    private static func lyricsHoldSurface(at place: LyricsHoldPlace, in window: NSWindow?) -> LyricsTimingHoldView? {
         views(in: window?.contentView?.superview) { view in
-            guard let surface = view as? LyricsTimingHoldView else { return false }
-            return surface.startsHolds && surface.input.context() != nil
+            guard let surface = view as? LyricsTimingHoldView, surface.startsHolds,
+                let context = surface.input.context()
+            else { return false }
+            return place.holds(linePitch: context.linePitch)
         }.first as? LyricsTimingHoldView
     }
 
@@ -1918,20 +1934,20 @@ final class InteractionLatencyProbe {
                 frame.origin.y += frame.height - size.height
                 frame.size = size
                 popOut.setFrame(frame, display: true)
-                // The layout changes in the next pass: a hold started on the full lyrics before
-                // that would end with them.
-                try? await Task.sleep(for: .seconds(Self.settleSeconds))  // try?: only cancelled when the app quits
             }
             window = popOut
         }
         // The lyrics come from LRCLIB, as in a normal run (docs/screenshots.md).
-        guard await waitUntil(timeout: 15, { _ in Self.lyricsHoldSurface(in: window) != nil }),
-            let window, let surface = Self.lyricsHoldSurface(in: window)
+        // The layout changes in a later pass: `lyricsHoldSurface` waits for the one `place` asked for.
+        guard await waitUntil(timeout: 15, { _ in Self.lyricsHoldSurface(at: place, in: window) != nil }),
+            let window, let surface = Self.lyricsHoldSurface(at: place, in: window),
+            let songID = surface.input.context()?.songID
         else { return false }
         let center = surface.convert(NSPoint(x: surface.bounds.midX, y: surface.bounds.midY), to: nil)
         let events = Self.lyricsHoldStartEvents(at: center, in: window)
         for event in events { NSApp.postEvent(event, atStart: false) }
-        lyricsHold = LyricsHoldDrive(surface: surface, window: window, pointer: events.last?.locationInWindow ?? center)
+        lyricsHold = LyricsHoldDrive(
+            surface: surface, window: window, songID: songID, pointer: events.last?.locationInWindow ?? center)
         inputSentAt = nil
         return await waitUntil { _ in surface.input.hold.session != nil }
     }
@@ -2014,9 +2030,10 @@ final class InteractionLatencyProbe {
     /// the lyrics' own timing and no shift stays behind.
     private func endLyricsHold() {
         guard let drive = lyricsHold else { return }
-        let songID = drive.hold.session?.songID ?? drive.surface.input.context()?.songID
+        // The song the hold started on, not whichever plays now: the song can change in between.
+        let songIDs = Set([drive.songID, drive.hold.session?.songID].compactMap { $0 })
         drive.surface.input.cancel(buttonStillDown: false)
-        if let songID { drive.surface.input.store.reset(for: songID) }
+        for songID in songIDs { drive.surface.input.store.reset(for: songID) }
         lyricsHold = nil
     }
 
