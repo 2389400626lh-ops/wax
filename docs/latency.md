@@ -152,6 +152,8 @@ After #815 (three Release runs of 0.8.107 with only that step, 2026-12-02, load 
 20.6, 29.0 and 20.9 ms, checked 36 ms in each, every try 19-37 ms. The field shows the new keys in
 the frame of the key press; saving them, refreshing the Keyboard page and the menu bar, and ending
 the recording run right after that frame is committed.
+Two more Release runs of 0.8.120 with only that step (2026-12-02, load 65-81): median 20.3 ms in
+both, checked 20.9 and 34.5 ms.
 \* Run on its own; after the palette had been opened and closed 8 times, the letters never reached
 the field: ⌘K while the panel was still fading out brought that panel back without focusing its
 field. "→" is the time after #671, measured on 2026-11-25 in the same full run.
