@@ -91,6 +91,53 @@ final class LyricsOverlayControllerTests: XCTestCase {
         XCTAssertEqual(chromeChanges, 1, "closing and opening again within one frame swapped the toolbar twice")
     }
 
+    /// ⌥⌘L's frame only shows the built lyrics. Catching up with the song (the current line, the
+    /// style of every line around it, the scroll to it) starts in the frame after it: in the same
+    /// frame it took 20-30 ms at the full window size and pushed ⌥⌘L to 50-58 ms (#870). Closing
+    /// stops them in its own frame, and a close before the next frame keeps them stopped.
+    func testTheLyricsFollowTheSongFromTheFrameAfterTheyOpen() {
+        let seen = LyricsFollowSongSeen()
+        let host = NSHostingView(rootView: LyricsFollowSongProbe(isShowing: false, seen: seen))
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.borderless], backing: .buffered,
+            defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        AppKitTestSupport.settle()
+        XCTAssertEqual(seen.last, LyricsFollowSongSeen.State(isShowing: false, follows: false))
+
+        // The frame that answers ⌥⌘L.
+        host.rootView = LyricsFollowSongProbe(isShowing: true, seen: seen)
+        host.layoutSubtreeIfNeeded()
+        XCTAssertEqual(
+            seen.last, LyricsFollowSongSeen.State(isShowing: true, follows: false),
+            "the lyrics caught up with the song in ⌥⌘L's own frame")
+        XCTAssertTrue(
+            AppKitTestSupport.pumpRunLoop(until: {
+                host.layoutSubtreeIfNeeded()
+                return seen.last?.follows == true
+            }),
+            "the open lyrics never followed the song")
+
+        host.rootView = LyricsFollowSongProbe(isShowing: false, seen: seen)
+        host.layoutSubtreeIfNeeded()
+        XCTAssertEqual(
+            seen.last, LyricsFollowSongSeen.State(isShowing: false, follows: false),
+            "closed lyrics kept following the song")
+
+        // Opened and closed again before the frame after the open ends.
+        host.rootView = LyricsFollowSongProbe(isShowing: true, seen: seen)
+        host.layoutSubtreeIfNeeded()
+        host.rootView = LyricsFollowSongProbe(isShowing: false, seen: seen)
+        host.layoutSubtreeIfNeeded()
+        AppKitTestSupport.settle()
+        XCTAssertEqual(
+            seen.last, LyricsFollowSongSeen.State(isShowing: false, follows: false),
+            "a close right after an open left the closed lyrics following the song")
+    }
+
     func testLyricsFocusContainerRestoresTheResponderOnDismiss() {
         let root = NSView(frame: NSRect(x: 0, y: 0, width: 320, height: 240))
         let previousResponder = LyricsTestFirstResponderView(frame: NSRect(x: 0, y: 0, width: 100, height: 32))
@@ -539,5 +586,38 @@ private struct CentreProbeLyrics: View {
             box.viewMidY = frame.midY
             box.viewHeight = frame.height
         }
+    }
+}
+
+/// What ``LyricsFollowSongOnceShown`` handed the lyrics each time they were drawn.
+@MainActor
+private final class LyricsFollowSongSeen {
+    struct State: Equatable {
+        let isShowing: Bool
+        let follows: Bool
+    }
+
+    private(set) var last: State?
+    func note(_ state: State) { last = state }
+}
+
+private struct LyricsFollowSongProbe: View {
+    let isShowing: Bool
+    let seen: LyricsFollowSongSeen
+
+    var body: some View {
+        LyricsFollowSongReader(isShowing: isShowing, seen: seen)
+            .modifier(LyricsFollowSongOnceShown(isShowing: isShowing))
+    }
+}
+
+private struct LyricsFollowSongReader: View {
+    let isShowing: Bool
+    let seen: LyricsFollowSongSeen
+    @Environment(\.lyricsAreShowing) private var follows
+
+    var body: some View {
+        seen.note(.init(isShowing: isShowing, follows: follows))
+        return Color.clear
     }
 }
