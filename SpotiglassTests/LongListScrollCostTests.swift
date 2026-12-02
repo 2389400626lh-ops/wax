@@ -596,6 +596,147 @@ final class LongListScrollCostTests: XCTestCase {
             TrackListSelectionShortcuts.row(ofTrackAt: 0, rowsAbove: .allOtherRows, rowCount: 5, trackCount: 10))
     }
 
+    // MARK: - An artist page's "In your library" songs
+
+    /// An artist page put its whole "In your library" section into the list's footer, one block
+    /// the list laid out and drew as a whole: every saved song's row was built when the page
+    /// opened, and again with each selection and each start or pause of playback (#887). As rows of
+    /// the list only the ones on screen are built. 300 saved songs open, scroll, show more of them,
+    /// select and play within 50 ms.
+    func testAnArtistPageWith300SavedSongsBuildsOnlyTheSongsOnScreen() async throws {
+        let covers = try makeCovers()
+        let savedCount = 300
+        func saved(_ count: Int) -> [MusicTrack] { (0..<count).map { musicTrack($0, covers: covers) } }
+        func detail(saved count: Int) -> ArtistDetailViewModel {
+            let artist = MusicArtistDetail(
+                id: "artist-887", name: "Artist", imageURL: nil, followersTotal: nil, genres: [],
+                uri: "spotify:artist:artist-887")
+            let top = (0..<5).map {
+                PlaylistBrowsingTestFixtures.fallbackTrack(id: "top-887-\($0)", name: "Top \($0)", artistId: artist.id)
+            }
+            return ArtistDetailViewModel(
+                artist: artist, tracks: top, albums: [],
+                extras: MusicArtistPageExtras(topTracks: top, libraryTracks: saved(count)))
+        }
+        let browser = PlaylistBrowserViewModel(
+            api: MockBrowsingAPI(playlistResults: [], trackResults: [:]), cache: MockBrowsingCache())
+        let playbackHost = SpotiglassPlaybackHost(
+            provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI(), webCommander: MockWebPlaybackCommander())
+        )
+        let page = ArtistPageModel()
+        let store = PinnedItemsStore(cache: InMemoryPinnedItemsCache())
+        store.bind(userID: "u1")
+        var times: [(String, TimeInterval)] = []
+
+        let controller = ViewTestHost.host(
+            ArtistPageHost(model: page, browser: browser, playback: playbackHost.playbackViewModel)
+                .pinnedItemsStore(store),
+            size: CGSize(width: 1_100, height: 800), measuresLayout: true, takesClicks: true)
+        let window = try XCTUnwrap(controller.view.window)
+        window.orderFrontRegardless()
+        await AppKitTestSupport.settle()
+
+        // Opening the page, with 250 saved songs shown.
+        ViewBodyTally.counts = [:]
+        times.append(("open", timeToShow(window) { page.detail = detail(saved: savedCount - 50) }))
+        var table: NSTableView?
+        XCTAssertTrue(
+            AppKitTestSupport.pumpRunLoop(until: {
+                table = AppKitTestSupport.tables(in: window.contentView).first
+                return table != nil
+            }), "the artist page never showed")
+        // A row per saved song, besides the header, the top songs and the section's title.
+        XCTAssertGreaterThan(
+            table?.numberOfRows ?? 0, savedCount - 50, "the saved songs aren't rows of the page's list")
+        let scrollView = try XCTUnwrap(table?.enclosingScrollView)
+        await AppKitTestSupport.settle()
+        XCTAssertGreaterThan(savedRowBodies(), 0, "the page built none of its saved songs")
+        XCTAssertLessThan(savedRowBodies(), 50, "opening the page built \(savedRowBodies()) saved songs")
+
+        func measure(_ name: String, file: StaticString = #filePath, line: UInt = #line, _ change: () -> Void) {
+            ViewBodyTally.counts = [:]
+            times.append((name, timeToShow(window, change)))
+            XCTAssertLessThan(
+                savedRowBodies(), 50, "\(name) built \(savedRowBodies()) saved songs", file: file, line: line)
+        }
+        func scroll(to y: CGFloat) {
+            let clip = scrollView.contentView
+            let maxY = max(0, (scrollView.documentView?.frame.height ?? 0) - clip.bounds.height)
+            clip.scroll(to: NSPoint(x: 0, y: min(max(0, y), maxY)))
+            scrollView.reflectScrolledClipView(clip)
+        }
+
+        // Scrolling through all of them, a frame at a time.
+        var frames: [TimeInterval] = []
+        var mostRowsInAFrame = 0
+        while true {
+            let before = scrollView.contentView.bounds.origin.y
+            ViewBodyTally.counts = [:]
+            frames.append(timeToShow(window) { scroll(to: before + 120) })
+            mostRowsInAFrame = max(mostRowsInAFrame, savedRowBodies())
+            if scrollView.contentView.bounds.origin.y <= before { break }
+        }
+        XCTAssertLessThan(mostRowsInAFrame, 50, "a frame of the scroll built \(mostRowsInAFrame) saved songs")
+        times.append(("worst scroll frame", frames.max() ?? 0))
+
+        // Showing 50 more, as Show more does: only the new rows on screen are built.
+        measure("show more") { page.detail = detail(saved: savedCount) }
+        await AppKitTestSupport.settle()
+        XCTAssertTrue(
+            AppKitTestSupport.pumpRunLoop(until: { (table?.numberOfRows ?? 0) > savedCount }),
+            "the 50 more saved songs didn't come in as rows")
+
+        // Selecting a saved song and starting it: its row shows both, the others aren't built again.
+        // One on screen: the last ones before Show more.
+        let shown = savedSongID(savedCount - 53)
+        measure("select") { browser.selectedDetailTrackIDs = [shown] }
+        XCTAssertNotNil(
+            ViewBodyTally.counts?["TrackRowSelectionLook:\(shown):selected"],
+            "the saved song didn't show it is selected")
+        let nowPlaying = PlaybackNowPlaying(
+            name: "Song", artists: ["Artist"], albumName: nil, albumID: nil, albumArtURL: nil,
+            durationMilliseconds: 180_000, positionMilliseconds: 0, uri: "spotify:track:\(shown)")
+        measure("start playback") { playbackHost.playbackViewModel.setConnectionState(.playing(nowPlaying)) }
+        XCTAssertNotNil(
+            ViewBodyTally.counts?["TrackListRowMark:\(shown):playing"], "the saved song didn't show it is playing")
+        measure("pause") { playbackHost.playbackViewModel.setConnectionState(.paused(nowPlaying)) }
+
+        let report = times.map { String(format: "%@ %.1f ms", $0.0, $0.1 * 1000) }.joined(separator: ", ")
+        XCTContext.runActivity(named: "ArtistLibrarySection \(report)") { _ in }
+        print("ArtistLibrarySection \(report)")
+        if Self.checksTimes {
+            for (name, time) in times {
+                XCTAssertLessThanOrEqual(time, Self.budget, "\(name): \(report)")
+            }
+        }
+    }
+
+    private static let savedSongPrefix = "artist-library-887-"
+    private func savedSongID(_ index: Int) -> String { "\(Self.savedSongPrefix)\(index)" }
+
+    private func savedRowBodies() -> Int {
+        (ViewBodyTally.counts ?? [:]).keys.filter { $0.hasPrefix("TrackListRow:\(Self.savedSongPrefix)") }.count
+    }
+
+    private func musicTrack(_ index: Int, covers: [URL]) -> MusicTrack {
+        let id = savedSongID(index)
+        return MusicTrack(
+            id: id,
+            name: "Saved song \(index) with a longer title",
+            artists: ["Artist", "Featured \(index % 13)"],
+            artistRefs: [
+                MusicArtistRef(id: "artist-887", name: "Artist"),
+                MusicArtistRef(id: "f\(index % 13)", name: "Featured \(index % 13)"),
+            ],
+            albumArtworkURL: covers[index % covers.count],
+            durationMilliseconds: 180_000 + index,
+            isExplicit: index % 5 == 0,
+            isPlayable: true,
+            linkedFromID: nil,
+            uri: "spotify:track:\(id)"
+        )
+    }
+
     // MARK: - Hosting
 
     private struct Host {
@@ -928,5 +1069,44 @@ private struct OptionalLanguage: ViewModifier {
 
     func body(content: Content) -> some View {
         if let store { content.spotiglassLanguage(store) } else { content }
+    }
+}
+
+/// The artist page a test changes, as the browser hands it a new detail (#887).
+@MainActor
+private final class ArtistPageModel: ObservableObject {
+    /// `nil` before the page opens.
+    @Published var detail: ArtistDetailViewModel?
+}
+
+private struct ArtistPageHost: View {
+    @ObservedObject var model: ArtistPageModel
+    let browser: PlaylistBrowserViewModel
+    let playback: PlaybackSessionViewModel
+
+    var body: some View {
+        // The window's size whether the page is open or not, as the browser's detail column has.
+        ZStack {
+            if let detail = model.detail {
+                page(detail)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func page(_ detail: ArtistDetailViewModel) -> some View {
+        ArtistDetailContent(
+            detail: detail,
+            browserViewModel: browser,
+            playTrack: { _ in },
+            openAlbum: { _ in },
+            playAlbumContext: { _ in },
+            playback: TrackRowPlaybackSource(session: playback),
+            togglePlayPause: {},
+            hasPlaybackDevice: true,
+            addToQueue: { _ in },
+            openArtist: { _ in },
+            loadMoreAlbums: {}
+        )
     }
 }

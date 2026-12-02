@@ -56,6 +56,9 @@ struct TrackListView<Row: View>: View {
     /// 2,000-song playlist that was 2,000 rows per click and a first scroll frame of over 200 ms
     /// (#655).
     var rowContentKey: AnyHashable? = nil
+    /// Songs listed under the footer, each a row of the list (#887). They aren't the table's
+    /// songs: the table doesn't select them and their rows keep their own double-click and menu.
+    var trailingSection: TrackListTrailingSection<Row>? = nil
 
     init(
         tracks: [TrackRowViewModel],
@@ -66,7 +69,8 @@ struct TrackListView<Row: View>: View {
         rowActions: TrackListRowActions? = nil,
         rowContentKey: AnyHashable? = nil,
         headerContent: AnyView? = nil,
-        footerContent: AnyView? = nil
+        footerContent: AnyView? = nil,
+        trailingSection: TrackListTrailingSection<Row>? = nil
     ) {
         self.tracks = tracks
         self.selection = selection.wrappedValue
@@ -78,12 +82,15 @@ struct TrackListView<Row: View>: View {
         self.moveRows = moveRows
         self.rowActions = rowActions
         self.rowContentKey = rowContentKey
+        self.trailingSection = trailingSection
     }
 
     /// A reference type rather than state: the counter moves on as the body runs, and the rows
     /// report as they come on screen and leave; keeping either in view state would run the body
     /// again for it. Nobody observes them.
     @State private var realizedRows = TrackListRealizedRows()
+    /// Tells the trailing section's rows when its songs changed.
+    @State private var trailingGeneration = TrackListTracksGeneration()
     /// The selection as the rows read it. A row's selection look follows it by itself, so a click
     /// runs again only the looks of the rows it selects or leaves, not the list of all of them
     /// (#689), nor those rows themselves (#837).
@@ -133,6 +140,22 @@ struct TrackListView<Row: View>: View {
                     .listRowInsets(EdgeInsets())
                     .listRowSeparator(.hidden)
             }
+
+            if let trailingSection {
+                trailingSection.header
+                    .listRowInsets(EdgeInsets())
+                    .listRowSeparator(.hidden)
+                TrackListTrailingRows(
+                    section: trailingSection,
+                    tracksGeneration: trailingGeneration.generation(of: trailingSection.tracks),
+                    selectionFeed: selectionFeed
+                )
+                if let footer = trailingSection.footer {
+                    footer
+                        .listRowInsets(EdgeInsets())
+                        .listRowSeparator(.hidden)
+                }
+            }
         }
         .listStyle(.inset)
         .environment(\.defaultMinListRowHeight, TrackListRow.listRowHeight)
@@ -161,7 +184,8 @@ struct TrackListView<Row: View>: View {
                 // A row of the table is a song only once the rows above the songs are known:
                 // with a header and a footer they aren't, and the table keeps its own ⌘A and
                 // shift-click (artist pages, whose top tracks are few).
-                rowsAboveTracks: headerContent == nil ? .noRows : footerContent == nil ? .allOtherRows : nil
+                rowsAboveTracks: headerContent == nil
+                    ? .noRows : footerContent == nil && trailingSection == nil ? .allOtherRows : nil
             ))
     }
 
@@ -368,18 +392,27 @@ final class TrackListRealizedRows {
     /// Whether the rows on screen are about to be handed to the menu preparation.
     var isPreparingMenus = false
 
-    /// A counter that moves on when the list's rows change, so a row can tell they did without
-    /// comparing all of them.
-    private var tracksGeneration = 0
+    private let tracksGeneration = TrackListTracksGeneration()
+
+    /// The counter for the list's songs, moved on if they are new.
+    func generation(of tracks: [TrackRowViewModel]) -> Int {
+        tracksGeneration.generation(of: tracks)
+    }
+}
+
+/// A counter that moves on when a list's rows change, so a row can tell they did without
+/// comparing all of them.
+final class TrackListTracksGeneration {
+    private var generation = 0
     private var lastTracks: [TrackRowViewModel] = []
 
     /// The counter for `tracks`, moved on if they are new.
     func generation(of tracks: [TrackRowViewModel]) -> Int {
         if tracks != lastTracks {
             lastTracks = tracks
-            tracksGeneration &+= 1
+            generation &+= 1
         }
-        return tracksGeneration
+        return generation
     }
 }
 
@@ -518,6 +551,59 @@ private struct TrackListRows<Row: View>: View, Equatable {
             && lhs.rowContentKey == rhs.rowContentKey
             && lhs.tracksGeneration == rhs.tracksGeneration
             && (lhs.moveRows == nil) == (rhs.moveRows == nil)
+    }
+}
+
+/// Songs a ``TrackListView`` lists under its footer: a title row, a row per song and an optional
+/// row after them (#887). An artist page's "In your library" songs sat in the footer, one
+/// block the list laid out and drew again as a whole, all of its songs at once; as rows of the
+/// list only the ones on screen are built.
+struct TrackListTrailingSection<Row: View> {
+    /// The row above the songs.
+    let header: AnyView
+    let tracks: [TrackRowViewModel]
+    let rowBuilder: (TrackRowViewModel) -> Row
+    /// Everything the rows are built from besides their own track, like
+    /// ``TrackListView/rowContentKey``: while it stays the same, a row whose song didn't change
+    /// keeps the row it has.
+    let rowContentKey: AnyHashable
+    /// The row under the songs, if any.
+    var footer: AnyView? = nil
+}
+
+/// The songs of a ``TrackListTrailingSection``, a row of the list each. Not tagged: the table's
+/// selection is its own songs'. A row shows whether it is selected as the table's rows do, from
+/// the list's selection, so a click doesn't build it again.
+private struct TrackListTrailingRows<Row: View>: View, Equatable {
+    let section: TrackListTrailingSection<Row>
+    let tracksGeneration: Int
+    let selectionFeed: TrackListSelectionFeed
+
+    var body: some View {
+        ForEach(section.tracks) { track in
+            HStack(spacing: 0) {
+                TrackListRowSlot(
+                    key: TrackListRowKey(trackID: track.id, tracks: tracksGeneration, list: section.rowContentKey),
+                    track: track,
+                    content: section.rowBuilder
+                )
+                .equatable()
+                .environment(\.trackListRowSelection, TrackListRowSelection(feed: selectionFeed, trackID: track.id))
+            }
+            .frame(height: TrackListRow.listRowHeight)
+            .listRowInsets(
+                EdgeInsets(
+                    top: 0,
+                    leading: SpotiglassDesign.Layout.insetListContentInset,
+                    bottom: 0,
+                    trailing: SpotiglassDesign.Layout.insetListContentInset
+                )
+            )
+        }
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.section.rowContentKey == rhs.section.rowContentKey && lhs.tracksGeneration == rhs.tracksGeneration
     }
 }
 
