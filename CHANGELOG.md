@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.123] - 2026-12-02
+
+### Fixed
+
+- Updating from an older version only showed the notes of the newest release. Updating from 0.8.83 to 0.8.88 never showed the changes from 0.8.84 to 0.8.87, such as the faster ⌘S sidebar and the removed equalizer driver. The update window lists the notes of every version you skipped, newest first, each under its version number. ([#764](https://github.com/isaaclins/wax/issues/764), [#812](https://github.com/isaaclins/wax/pull/812))
+
 ## [0.8.122] - 2026-12-02
 
 ### Fixed
