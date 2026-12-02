@@ -479,7 +479,8 @@ struct MusicKitContentSource: AppleMusicContentSource {
     private static func collect<Item>(_ collection: MusicItemCollection<Item>?, limit: Int) async throws -> [Item] {
         guard var batch = collection else { return [] }
         var items = Array(batch)
-        while items.count < limit, batch.hasNextBatch, let next = try await batch.nextBatch() {
+        // An empty batch ends it: each batch then adds an item, so `limit` bounds the batches (#601).
+        while items.count < limit, batch.hasNextBatch, let next = try await batch.nextBatch(), !next.isEmpty {
             try Task.checkCancellation()
             items.append(contentsOf: next)
             batch = next

@@ -366,21 +366,16 @@ extension SpotifyAPIClient {
         }
         // Same reader and the same inline budget as GETs: a cooldown longer than the inline
         // ceiling comes back as `.rateLimited` below instead of being retried early (#601).
-        if response.statusCode == 429,
-            Self.retriesInline(
-                retryAfter: SpotifyRetryAfter.seconds(from: response.allHeaderFields),
-                retryCount: rateRetryCount
-            )
-        {
-            try await sleepBeforeRateLimitRetry(
-                retryAfter: SpotifyRetryAfter.seconds(from: response.allHeaderFields),
-                retryCount: rateRetryCount
-            )
-            return try await performWrite(
-                request: request,
-                didRetryAuth: didRetryAuth,
-                rateRetryCount: rateRetryCount + 1
-            )
+        if response.statusCode == 429 {
+            let retryAfter = SpotifyRetryAfter.seconds(from: response.allHeaderFields)
+            if Self.retriesInline(retryAfter: retryAfter, retryCount: rateRetryCount) {
+                try await sleepBeforeRateLimitRetry(retryAfter: retryAfter, retryCount: rateRetryCount)
+                return try await performWrite(
+                    request: request,
+                    didRetryAuth: didRetryAuth,
+                    rateRetryCount: rateRetryCount + 1
+                )
+            }
         }
         guard (200..<300).contains(response.statusCode) else {
             throw mapHTTPError(

@@ -237,6 +237,9 @@ struct MusicKitLibraryLookup: AppleMusicLibraryLookup {
         return tracks
     }
 
+    /// Track batches one library album reads at most; only stops a runaway chain of batches.
+    static let maxAlbumTrackBatches = 100
+
     func albums(ids: [String]) async throws -> [AppleMusicAlbumReference] {
         try await MusicKitContentSource.logged("library editor albums lookup (\(ids.count) albums)") {
             () async throws in
@@ -262,7 +265,10 @@ struct MusicKitLibraryLookup: AppleMusicLibraryLookup {
             let detailed = try await album.with([.tracks])
             var songs: [AppleMusicSongReference] = []
             var batch = detailed.tracks
-            while let tracks = batch {
+            var batches = 0
+            // Bounded like every other paging loop: an empty batch or a runaway chain stops it (#601).
+            while let tracks = batch, !tracks.isEmpty, batches < Self.maxAlbumTrackBatches {
+                batches += 1
                 for case .song(let song) in tracks {
                     songs.append(
                         Self.reference(song, identity: AppleMusicSongIdentity(encoding: song), itemID: song.id.rawValue)
