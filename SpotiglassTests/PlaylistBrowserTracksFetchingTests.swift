@@ -847,7 +847,9 @@ final class PlaylistBrowserTracksFetchingTests: XCTestCase {
     /// Uses that land on the same clock reading (back-to-back on a fast machine, or after the
     /// clock steps back) must still count in the order they happened (#565). Each round opens
     /// the kept playlist and saves a new one straight after, with no time in between; the one
-    /// just opened has to survive every time.
+    /// just opened has to survive every time. The cache reads no clock for this order, so
+    /// nothing here depends on timing; the same rounds with every use stamped at one fixed
+    /// clock reading (the old `usedAt`) fail in round 1.
     func testMemoryCacheKeepsThePlaylistJustUsedWhenUsesLandOnTheSameClockReading() throws {
         let cache = MemoryBrowsingCache(maxTracks: 4)
         let now = Date()
