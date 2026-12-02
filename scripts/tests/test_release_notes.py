@@ -250,6 +250,47 @@ class Render(unittest.TestCase):
         )
 
 
+    def test_0_8_118_a_shortcut_with_a_bracket_is_plain_text(self):
+        # 0.8.118 fell back to the bare titles over this line, because every
+        # [ and ] counted as Markdown.
+        line = "Shuffle, repeat and Back (⌥⌘S, ⌥⌘R, ⌘[) respond right away again."
+        result = self.run_render(facts(PR_779), writer(dict(WRITER_779, in_app=line)))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("WRITER-FALLBACK", result.stderr)
+        self.assertEqual((self.dir / "plain.txt").read_text(encoding="utf-8"), f"• {line}\n")
+
+    def test_shortcuts_with_brackets_pass_and_markdown_links_do_not(self):
+        plain = [
+            "Shuffle, repeat and Back (⌥⌘S, ⌥⌘R, ⌘[) respond right away again.",
+            "⌘[ and ⌘] go back and forward.",
+            "Press ⌘] (Forward) to go on, or ⇧⌘[ to switch tabs.",
+        ]
+        for line in plain:
+            with self.subTest(line=line):
+                self.assertIsNone(rn.PLAIN_FORBIDDEN.search(line))
+        markup = [
+            "See [text](url) for more.",
+            "See [the fix][1] for more.",
+            "[1]: url",
+            "Fixed in #829.",
+            "Use `make`.",
+            "It is **faster**.",
+            "See https://example.com.",
+            "See www.example.com.",
+            "Back is <b>bold</b>.",
+        ]
+        for line in markup:
+            with self.subTest(line=line):
+                self.assertIsNotNone(rn.PLAIN_FORBIDDEN.search(line))
+
+    def test_a_markdown_link_in_the_update_window_falls_back(self):
+        bad = dict(WRITER_779, in_app="Artist names show in [full](https://example.com) in the queue.")
+        result = self.run_render(facts(PR_779), writer(bad))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("WRITER-FALLBACK", result.stderr)
+        self.assertNotIn("example.com", (self.dir / "plain.txt").read_text(encoding="utf-8"))
+
+
 class IssueRefs(unittest.TestCase):
     def test_part_of_and_fixes_are_read_from_the_body(self):
         found = [int(m.group(1)) for m in rn.ISSUE_REF.finditer("Part of #673. Fixes #12, see #9 and step #4")]
