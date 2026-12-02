@@ -513,13 +513,30 @@ final class FullLogTests: XCTestCase {
 
     /// Holds the main thread on a semaphore while `body` runs on another thread: the watch's block
     /// for the main queue waits until it ends, as it would behind any other work.
+    /// `body` starts only once the kernel says the main thread waits, so a stack sample never
+    /// lands on its way there.
     private static func blockMainThread(_ body: @escaping @Sendable () -> Void) {
         let done = DispatchSemaphore(value: 0)
+        let main = mach_thread_self()
         DispatchQueue.global(qos: .userInitiated).async {
+            let deadline = Date().addingTimeInterval(5)
+            while !isWaiting(main), Date() < deadline { sched_yield() }
             body()
             done.signal()
         }
         done.wait()
+        mach_port_deallocate(mach_task_self_, main)
+    }
+
+    private nonisolated static func isWaiting(_ thread: thread_act_t) -> Bool {
+        var info = thread_basic_info()
+        var count = mach_msg_type_number_t(MemoryLayout<thread_basic_info>.size / MemoryLayout<natural_t>.size)
+        let status = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                thread_info(thread, thread_flavor_t(THREAD_BASIC_INFO), $0, &count)
+            }
+        }
+        return status == KERN_SUCCESS && info.run_state == TH_STATE_WAITING
     }
 
     /// Lets the main queue run the watch's waiting block, which writes the line for the hang.
