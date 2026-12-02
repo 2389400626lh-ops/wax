@@ -78,6 +78,29 @@ final class PlaybackTransportSeekRepeatShuffleTests: XCTestCase {
         XCTAssertEqual(seeks, ["seek:device-1:10000", "seek:device-1:30000"])
     }
 
+    /// #559: a seek waiting behind one that is skipped as too close to the last one sent still
+    /// goes out. Before the fix the loop stopped after the skip, so 40 s waited until the next
+    /// seek and the send list was only `[10000]`.
+    func testSeekWaitingBehindASkippedDuplicateStillGoesOut() async {
+        let api = MockPlaybackAPI()
+        let viewModel = PlaybackSessionViewModel(
+            provider: SpotifyPlaybackProvider(playbackAPI: api, webCommander: MockWebPlaybackCommander()),
+            seekRateLimitInterval: .zero,
+            seekDeduplicationWindowMilliseconds: 250
+        )
+        viewModel.handle(.ready(deviceID: "device-1"))
+
+        await viewModel.seek(to: 10_000)
+        await viewModel.seekDispatchTask?.value
+        // Both are queued before the dispatch task runs: 10.1 s goes first and is skipped.
+        await viewModel.seek(to: 10_100)
+        await viewModel.seek(to: 40_000)
+        await viewModel.seekDispatchTask?.value
+
+        let seeks = api.actions.filter { $0.hasPrefix("seek:") }
+        XCTAssertEqual(seeks, ["seek:device-1:10000", "seek:device-1:40000"])
+    }
+
     func testSeekRateLimitEnforcesMinimumSendSpacing() async {
         let api = MockPlaybackAPI()
         let viewModel = PlaybackSessionViewModel(
