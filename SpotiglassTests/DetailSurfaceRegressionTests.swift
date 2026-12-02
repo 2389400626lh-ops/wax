@@ -101,7 +101,7 @@ final class DetailSurfaceRegressionTests: XCTestCase {
             openArtist: { _ in },
             loadMoreAlbums: {}
         )
-        .environmentObject(pinnedStore())
+        .pinnedItemsStore(pinnedStore())
         ViewTestHost.host(view, size: CGSize(width: 800, height: 700))
 
         let table = try view.inspect().find(TrackListView<PlaybackValueReader<TrackRowPlaybackMark, TrackListRow>>.self)
@@ -422,7 +422,7 @@ final class DetailSurfaceRegressionTests: XCTestCase {
                 rowContentKey: AnyHashable("list")
             )
         }
-        .environmentObject(pinnedStore())
+        .pinnedItemsStore(pinnedStore())
         let controller = ViewTestHost.host(view, size: CGSize(width: 700, height: 400), takesClicks: true)
         let window = try XCTUnwrap(controller.view.window)
         // Hosting sizes the window to the list, which wants next to no room.
