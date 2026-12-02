@@ -139,10 +139,12 @@ struct SpotiglassMenuCommands: Commands {
         activeCommandPaletteManager?.prefetchProgress?.phase == .running
     }
 
+    /// In the store's language, like every other title here: looking it up in the views' language
+    /// made SwiftUI rebuild the whole menu bar in the click's frame on a new language (#796).
     var prefetchItemTitle: String {
         isPrefetchInFlight
-            ? SpotiglassL10n.string("menu.file.stopLoadingSongs")
-            : SpotiglassL10n.string("menu.file.loadAllSongs")
+            ? SpotiglassL10n.string("menu.file.stopLoadingSongs", locale: locale)
+            : SpotiglassL10n.string("menu.file.loadAllSongs", locale: locale)
     }
 
     var body: some Commands {

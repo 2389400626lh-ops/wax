@@ -1,5 +1,7 @@
 import AppKit
 import Combine
+import Observation
+import SwiftUI
 import XCTest
 
 @testable import Spotiglass
@@ -60,6 +62,37 @@ final class SettingsChangeScopeTests: XCTestCase {
         XCTAssertEqual(SpotiglassL10n.languageSignal.locale?.identifier, "de", "views don't see the new language")
         XCTAssertEqual(rebuilds, 0, "the menu bar was rebuilt in the click's own frame")
         XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { rebuilds == 1 }))
+    }
+
+    /// The menu bar's own text never reads the language as views do: that read alone made SwiftUI
+    /// rebuild the whole menu bar in the click's frame, ahead of the hold above.
+    func testTheMenuBarDoesNotReadTheLanguageAsViewsDo() throws {
+        let store = try ViewTestHost.makeSettingsStore()
+        try store.mutate { $0.appearance.language = .english }
+        SpotiglassL10n.settingsStore = store
+        try waitForTheNextFrame()
+        let manager = CommandPaletteManager(keymapStore: CommandPaletteKeymapStore(settingsStore: store))
+        let registry = SpotiglassSceneRegistry()
+        registry.activate(SpotiglassSceneHost(commandPaletteManager: manager))
+        let commands = SpotiglassMenuCommands(
+            sceneRegistry: registry,
+            mainWindowFront: registry.mainWindowFront,
+            keymapStore: manager.keymapStore,
+            settingsStore: store,
+            serviceStore: MusicServiceStore(
+                storage: InMemoryMusicServiceSelectionStorage(services: [.spotify], active: .spotify)
+            ),
+            isSignedIn: true
+        )
+        var readTheLanguage = false
+        withObservationTracking {
+            _ = commands.body
+        } onChange: {
+            readTheLanguage = true
+        }
+
+        try store.mutate { $0.appearance.language = .german }
+        XCTAssertFalse(readTheLanguage, "the menu bar is rebuilt in the click's own frame")
     }
 
     /// Light or Dark is the app's own appearance, so every window, Settings and the menus turn

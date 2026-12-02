@@ -264,7 +264,7 @@ struct SpotiglassApp: App {
                 .keyboardShortcut(",", modifiers: .command)
             }
             CommandGroup(after: .appInfo) {
-                CheckForUpdatesView(updater: sparkleUpdater.updater)
+                CheckForUpdatesView(updater: sparkleUpdater.updater, locale: appLocale)
                 Button(SpotiglassL10n.string("app.menu.openPalette", locale: appLocale)) {
                     sceneRegistry.activeScene?.performMenuCommand(CommandPaletteCommandID.openPalette)
                 }

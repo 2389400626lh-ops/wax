@@ -195,7 +195,7 @@ final class SpotiglassFoundationTests: XCTestCase {
                 let host = NSHostingView(
                     rootView: Form {
                         UpdatesSettingsSection(updater: updater)
-                        CheckForUpdatesView(updater: updater)
+                        CheckForUpdatesView(updater: updater, locale: SpotiglassL10n.locale)
                     }
                     .formStyle(.grouped)
                     .environment(\.colorScheme, scheme)
