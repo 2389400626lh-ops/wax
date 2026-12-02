@@ -76,7 +76,10 @@ extension PlaybackSessionViewModel {
         noteNewCommand()
         let normalized = normalizedSeekMilliseconds(milliseconds)
         let intent = PlaybackSeekIntent(milliseconds: normalized, owner: seekOwnershipKey)
-        if queuedSeek == nil {
+        // Only a seek that finds nothing waiting and nothing out goes first. Any later one,
+        // including one that arrives while a seek is in flight, replaces the latest slot,
+        // so a drag sends the first and the latest position, never the ones between (#559).
+        if queuedSeek == nil, seekDispatchTask == nil {
             queuedSeek = intent
         } else {
             coalescedSeek = intent
@@ -106,6 +109,7 @@ extension PlaybackSessionViewModel {
     private func runSeekDispatchLoop(serial: UInt64) async {
         defer { finishSeekDispatch(serial: serial) }
         while !Task.isCancelled {
+            promoteCoalescedSeekIfNeeded()
             guard let intent = queuedSeek else {
                 return
             }
@@ -140,14 +144,13 @@ extension PlaybackSessionViewModel {
                 guard intent.owner == seekOwnershipKey else { continue }
                 lastSentSeek = intent
             }
-            promoteCoalescedSeekIfNeeded()
         }
     }
 
     private func finishSeekDispatch(serial: UInt64) {
         guard serial == seekDispatchSerial else { return }
         seekDispatchTask = nil
-        if queuedSeek != nil {
+        if queuedSeek != nil || coalescedSeek != nil {
             scheduleSeekDispatchIfNeeded()
         }
     }
