@@ -30,7 +30,9 @@ extension PlaylistBrowserViewModel {
                     albums: paging.albums,
                     canLoadMoreAlbums: true,
                     isLoadingMoreAlbums: true,
-                    extras: detail.extras
+                    extras: detail.extras,
+                    // A "Show more" of the library section still reading keeps its spinner (#690).
+                    isLoadingMoreLibrary: detail.isLoadingMoreLibrary
                 )
             ))
 
@@ -88,8 +90,19 @@ extension PlaylistBrowserViewModel {
             paging.isLoading = false
             currentArtistAlbumsPaging = paging
             guard ownsArtistDetailSurface(session: session, artistID: artistID) else { return }
+            // The library section may have shown more while this page was read (#690).
+            let current = shownArtistDetail(artistID: artistID) ?? detail
             detailState = .staleCache(
-                .artist(detail),
+                .artist(
+                    ArtistDetailViewModel(
+                        artist: detail.artist,
+                        tracks: paging.tracks,
+                        albums: paging.albums,
+                        canLoadMoreAlbums: paging.nextURL != nil,
+                        isLoadingMoreAlbums: false,
+                        extras: current.extras,
+                        isLoadingMoreLibrary: current.isLoadingMoreLibrary
+                    )),
                 Self.reportedError(
                     error,
                     while: "loading more artist albums",
@@ -117,7 +130,8 @@ extension PlaylistBrowserViewModel {
             let page = try await api.moreArtistLibrary(id: artistID, after: more)
             guard session == detailSession else { return }
             let current = shownArtistDetail(artistID: artistID)?.extras ?? extras
-            showArtistLibrary(current.appendingLibrary(page), artistID: artistID, isLoading: false)
+            // Read, so a banner left by an earlier failed read goes.
+            showArtistLibrary(current.appendingLibrary(page), artistID: artistID, isLoading: false, keepsBanner: false)
         } catch {
             guard session == detailSession, let shown = shownArtistDetail(artistID: artistID) else { return }
             // The section stays as it was and its button can ask again.
@@ -144,11 +158,12 @@ extension PlaylistBrowserViewModel {
 
     /// Shows the page with its library section as `extras` has it, and keeps it for the next
     /// visit, so going back doesn't lose what was shown.
-    private func showArtistLibrary(_ extras: MusicArtistPageExtras, artistID: String, isLoading: Bool) {
+    private func showArtistLibrary(
+        _ extras: MusicArtistPageExtras, artistID: String, isLoading: Bool, keepsBanner: Bool = true
+    ) {
         guard let detail = shownArtistDetail(artistID: artistID) else { return }
         let page = BrowsingDetailContent.artist(detail.with(extras: extras, isLoadingMoreLibrary: isLoading))
-        // A banner the page carries stays.
-        if case .staleCache(_, let banner) = detailState {
+        if keepsBanner, case .staleCache(_, let banner) = detailState {
             detailState = .staleCache(page, banner)
         } else {
             detailState = .loaded(page)
