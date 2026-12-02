@@ -2,6 +2,13 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.138] - 2026-12-02
+
+### Fixed
+
+- With Sync Library turned off in Music's settings and a library in iCloud, the sidebar and Liked Songs showed loading for up to 5 minutes, then said there were no playlists or liked songs, with no hint why. Wax now says straight away that Sync Library is off and where to turn it on in Music's settings. ([#661](https://github.com/isaaclins/wax/issues/661), [#865](https://github.com/isaaclins/wax/pull/865))
+- The sidebar message was cut down to one line, so most of its text never showed. The sidebar message now wraps onto as many lines as it needs, so you can read all of it. ([#661](https://github.com/isaaclins/wax/issues/661), [#865](https://github.com/isaaclins/wax/pull/865))
+
 ## [0.8.137] - 2026-12-02
 
 ### Fixed
