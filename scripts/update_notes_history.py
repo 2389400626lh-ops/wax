@@ -37,7 +37,7 @@ DEFAULT_KEEP = 50
 SPARKLE = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
 FEED_PATH = "docs/appcast.xml"
 VERSION_LINE = re.compile(r"^\d+(\.\d+)+$")
-# Keep in step with SkippedVersionsReleaseNotes.nothingToNotice.
+# The filler lines the release job wrote for releases with nothing a user can notice.
 NOTHING_TO_NOTICE = {"Small fixes behind the scenes.", "Small fixes and improvements."}
 
 
