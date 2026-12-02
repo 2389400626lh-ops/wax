@@ -120,7 +120,7 @@ class LongListTests(unittest.TestCase):
     with open(os.path.join(os.path.dirname(__file__), "..", "latency-baseline.json")) as file:
         REAL = json.load(file)
     LONG_LIST = ["list.scroll", "list.flick", "list.firstClick", "list.click", "list.shiftClick",
-                 "list.selectAll"]
+                 "list.shiftDown", "list.down", "list.clickAfterRange", "list.selectAll", "menu.song"]
 
     def judge(self, mode, *measurements):
         return latency_gate.judge(report(*measurements), self.REAL, mode)[1]

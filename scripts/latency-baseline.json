@@ -106,7 +106,7 @@
     "list.scroll": 37,
     "settings.open": 47,
     "playback.toggle.longList": 60,
-    "menu.song": null,
+    "menu.song": 36,
     "menu.playlist": null,
     "menu.album": null,
     "player.scrub": null,
@@ -122,10 +122,10 @@
     "list.flick": 62,
     "list.firstClick": 51,
     "list.click": 50,
-    "list.shiftClick": 69,
+    "list.shiftClick": 245,
     "list.selectAll": 210,
-    "list.shiftDown": null,
-    "list.down": null,
-    "list.clickAfterRange": null
+    "list.shiftDown": 146,
+    "list.down": 159,
+    "list.clickAfterRange": 60
   }
 }

@@ -100,9 +100,11 @@ reach the list. The probe tries one before the first click step; where it doesn'
 table selects the rows itself for each click step, as a click makes it do, and the report says so
 next to the step's name. That leaves out the list's own handling of the click, but not the redraw
 of the rows, which is what made long lists slow (#655). Their `ci` times: the first click, a click
-and the flick are the slower median of two runs (51, 50 and 62 ms); a shift-click and ⌘A showed in
-one run so far (46 and 140 ms) and have half again on top (69 and 210 ms). ↓, shift-↓ and the
-click after a range aren't timed there yet (`null`): their first CI report sets them.
+and the flick are the slower median of two runs (51, 50 and 62 ms). The rest showed in one run so
+far and have half again on top: ⌘A 140 ms (210), and on 2026-12-02 the 30-song shift-click 163 ms
+(245), shift-↓ 97 (146), ↓ 106 (159), the click after a range 40 (60) and the right-click 24 (36).
+There the table makes the range the arrow keys start from, so they go on from the table's own idea
+of it rather than from the clicked song (#718); the probe checks #718's selection only on a Mac.
 
 #694 has ⌘A at 7.7 s and a shift-click over 30 songs at 98 ms in the test's 2,000-song playlist.
 Here ⌘A and the shift-click are still over 50 ms. Going from a range back to one song, with ↓ or a
