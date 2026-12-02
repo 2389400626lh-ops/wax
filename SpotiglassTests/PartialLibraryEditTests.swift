@@ -1,3 +1,4 @@
+import MusicKit
 import XCTest
 
 @testable import Spotiglass
@@ -331,6 +332,74 @@ final class PartialLibraryEditTests: XCTestCase {
         XCTAssertEqual(cloud.calls, [])
     }
 
+    /// I sign out of Music and sign in with another Apple Account without quitting Wax. A create
+    /// whose read fails must not lean on the old account's playlists: like with no read at all,
+    /// nothing is created (#712).
+    func testACreateAfterASignOutDoesNotUseTheOldAccountsPlaylists() async throws {
+        let (editor, _, cloud) = appleMusicEditor()
+        let source = EditTestContentSource()
+        source.playlists = [try AppleMusicFixtures.playlist(id: "-1", name: "Mix")]
+        let provider = AppleMusicBrowsingProvider(source: source, editor: editor)
+        _ = try await provider.libraryPlaylists(limit: 100)
+
+        let authorization = AccountMusicAuthorization()
+        authorization.signedIn = false
+        let session = AppleMusicSession(authorization: authorization, pendingEdits: editor.pending)
+        await session.refresh()
+        XCTAssertEqual(session.state, .signedOut)
+
+        source.playlistsError = URLError(.notConnectedToInternet)
+        do {
+            _ = try await provider.createPlaylist(userID: "", name: "Mix", isPublic: false, trackURIs: [])
+            XCTFail("expected a failure")
+        } catch {}
+        XCTAssertEqual(cloud.calls, [], "nothing created from the old account's playlists")
+    }
+
+    /// Removing Apple Music from Wax forgets the same way.
+    func testACreateAfterRemovingAppleMusicDoesNotUseTheOldAccountsPlaylists() async throws {
+        let (editor, _, cloud) = appleMusicEditor()
+        let source = EditTestContentSource()
+        source.playlists = [try AppleMusicFixtures.playlist(id: "-1", name: "Mix")]
+        let provider = AppleMusicBrowsingProvider(source: source, editor: editor)
+        _ = try await provider.libraryPlaylists(limit: 100)
+
+        AppleMusicSession(authorization: AccountMusicAuthorization(), pendingEdits: editor.pending).forgetAccount()
+
+        source.playlistsError = URLError(.notConnectedToInternet)
+        do {
+            _ = try await provider.createPlaylist(userID: "", name: "Mix", isPublic: false, trackURIs: [])
+            XCTFail("expected a failure")
+        } catch {}
+        XCTAssertEqual(cloud.calls, [])
+    }
+
+    /// The account changed while Music stayed signed in (another Apple Account signed in right
+    /// away): the playlists read before are forgotten too.
+    func testACreateAfterAnAccountChangeDoesNotUseTheEarlierRead() async throws {
+        let (editor, _, cloud) = appleMusicEditor()
+        let source = EditTestContentSource()
+        source.playlists = [try AppleMusicFixtures.playlist(id: "-1", name: "Mix")]
+        let provider = AppleMusicBrowsingProvider(source: source, editor: editor)
+        _ = try await provider.libraryPlaylists(limit: 100)
+
+        let authorization = AccountMusicAuthorization()
+        let session = AppleMusicSession(authorization: authorization, pendingEdits: editor.pending)
+        await session.refresh()
+        let following = Task { await session.followAccountChanges { authorization.handled.continuation.yield() } }
+        authorization.changes.continuation.yield()
+        for await _ in authorization.handled.stream { break }
+        following.cancel()
+        XCTAssertEqual(session.state, .authorized)
+
+        source.playlistsError = URLError(.notConnectedToInternet)
+        do {
+            _ = try await provider.createPlaylist(userID: "", name: "Mix", isPublic: false, trackURIs: [])
+            XCTFail("expected a failure")
+        } catch {}
+        XCTAssertEqual(cloud.calls, [])
+    }
+
     /// The save went through, then the catalog lookup of the song failed: Liked Songs still
     /// lists it, from the row I liked.
     func testASavedSongShowsInLikedSongsWhenItsLookupFails() async throws {
@@ -393,4 +462,18 @@ final class RoutedHTTPClient: HTTPClient, @unchecked Sendable {
         )!
         return (response.data, http)
     }
+}
+
+/// Apple Music access allowed, with the Music sign-in and account changes under the test's control.
+private final class AccountMusicAuthorization: AppleMusicAuthorizing, @unchecked Sendable {
+    var signedIn: Bool? = true
+    let changes = AsyncStream<Void>.makeStream()
+    /// Yields after each account change was handled.
+    let handled = AsyncStream<Void>.makeStream()
+
+    func currentStatus() -> MusicAuthorization.Status { .authorized }
+    func requestAuthorization() async -> MusicAuthorization.Status { .authorized }
+    func canPlayCatalogContent() async -> Bool? { false }
+    func isSignedInToMusic() async -> Bool? { signedIn }
+    func accountChanges() -> AsyncStream<Void> { changes.stream }
 }

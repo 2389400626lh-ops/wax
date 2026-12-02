@@ -312,6 +312,34 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
         self.now = now
     }
 
+    // MARK: - Ending an account
+
+    /// Music on this Mac was signed out, access was taken away, or Apple Music was removed from
+    /// Wax: every edit here was made in that account, so none of it may be laid over the library
+    /// of the account that comes next (#712).
+    func forgetAccount() {
+        locked {
+            savedSongs = []
+            removedSongs = [:]
+            savedAlbums = [:]
+            removedAlbums = [:]
+            createdPlaylists = []
+            lastListedPlaylists = nil
+            renamedPlaylists = [:]
+            deletedPlaylists = [:]
+            cloudPlaylistIDs = [:]
+            playlistEdits = [:]
+            lastReads = [:]
+        }
+    }
+
+    /// The account may have changed (MusicKit announced a change): the playlists the last read
+    /// listed may be another account's, so a create whose own read fails can't lean on them
+    /// (#712). The next read lists them again.
+    func forgetListedPlaylists() {
+        locked { lastListedPlaylists = nil }
+    }
+
     // MARK: - Recording
 
     /// `requestedAt` is when the save request went out.
