@@ -276,6 +276,11 @@ struct MusicKitLibraryLookup: AppleMusicLibraryLookup {
                 }
                 batch = tracks.hasNextBatch ? try await tracks.nextBatch() : nil
             }
+            if batch != nil, batches >= Self.maxAlbumTrackBatches {
+                SpotiglassLog.error(
+                    .api,
+                    "Apple Music album \(id) still had track batches after \(Self.maxAlbumTrackBatches); stopped there")
+            }
             let albumIdentity = AppleMusicSongIdentity(encoding: album)
             references.append(
                 AppleMusicAlbumReference(

@@ -511,8 +511,9 @@ struct AppleMusicCatalogRelationship: Equatable {
 enum AppleMusicCatalogPages {
     /// The API's largest page for an artist's albums.
     static let pageSize = 100
-    /// Pages one relationship reads at most; only stops a runaway chain of `next` links.
-    static let maxPages = 50
+    /// Pages one relationship reads at most; only stops a runaway chain of `next` links. Twice
+    /// what the longest read needs: a playlist opens with up to 10,000 tracks, 100 pages of 100.
+    static let maxPages = 200
 
     private struct Next: Decodable {
         let next: String?
@@ -569,6 +570,9 @@ enum AppleMusicCatalogPages {
             guard !page.isEmpty else { break }
             items.append(contentsOf: dropsRepeats ? page.filter { seenIDs.insert($0.id).inserted } : Array(page))
             next = try JSONDecoder().decode(Next.self, from: data).next.map(withPageSize)
+        }
+        if next != nil, pages >= maxPages {
+            SpotiglassLog.error(.api, "Apple Music \(firstPath) still had pages after \(maxPages); stopped there")
         }
         return Array(items.prefix(limit))
     }
