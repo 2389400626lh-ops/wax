@@ -69,8 +69,8 @@ final class QueueRemovalTests: XCTestCase {
 
     /// Remove shows at once (#800): the rows leave the panel before the player has taken the songs
     /// out, so the time to the screen is the app's and not Apple's player's. The latency probe
-    /// can't press Remove (screenshot mode's queue is Spotify's, which has none, #628), so this is
-    /// what holds it to 50 ms.
+    /// can't press Remove (screenshot mode's queue is Spotify's, which has none, #628), so this
+    /// checks the order, not the time.
     func testRemovedRowsLeaveThePanelBeforeThePlayerAnswers() async throws {
         let h = try await playing(songs)
         var playerHeldItWhenThePanelDropped: Bool?
