@@ -2,6 +2,18 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.121] - 2026-12-02
+
+### Fixed
+
+- In a long playlist that had just been opened, the first click on a song took about 55 milliseconds to show its selection, slower than the other clicks. The table also did not always take keyboard focus with that first click. The first click shows its selection as fast as the later ones, and the song table takes keyboard focus right away. ([#689](https://github.com/isaaclins/wax/issues/689), [#713](https://github.com/isaaclins/wax/pull/713))
+- After a double-click, the click that followed could fail to select its row, because the table was still waiting for a mouse-up that had already happened. Every click selects its row right away, and a double-click still plays the selected song. ([#689](https://github.com/isaaclins/wax/issues/689), [#713](https://github.com/isaaclins/wax/pull/713))
+- The first right-click on a song showed the Liked Songs item greyed out, because the menu only checked whether the song was liked after it had already opened. The song menu knows whether the song is liked from the first right-click, so the Liked Songs item is right at once. ([#689](https://github.com/isaaclins/wax/issues/689), [#713](https://github.com/isaaclins/wax/pull/713))
+
+### Behind the scenes
+
+- Some language-switch tests checked the value a view reads instead of the view itself, so putting the old value back still passed. The lookup counter was shared across the whole process, so a leftover task from another test could make the compare test fail under load. Each language-switch path has a test that renders the view and fails if it shows the old language, and the lookup count only counts lookups made inside its own test. ([#577](https://github.com/isaaclins/wax/issues/577), [#826](https://github.com/isaaclins/wax/pull/826))
+
 ## [0.8.120] - 2026-12-02
 
 ### Improved
