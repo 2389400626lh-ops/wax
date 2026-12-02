@@ -72,10 +72,11 @@ ISSUE_REF = re.compile(
 # so ordinary English like "None of your playlists" stays allowed.
 # A bracket alone is fine: shortcuts like ⌘[ and ⌘] are written with it (0.8.118
 # fell back to the titles over "Back (⌘[)"). Only the bracket shapes of a
-# Markdown link are out: [text](url), [text][ref] and a [ref]: url line.
+# Markdown link are out: [text](url), [text][ref] and a [ref]: url definition.
+# The text is checked after _clean folded it onto one line, so a definition is
+# caught wherever it sits, not only at the start of a line.
 PLAIN_FORBIDDEN = re.compile(
-    r"#|\*|`|<|>|https?://|www\.|\]\(|\]\[|^\s*\[[^\]]*\]:|\bnull\b|\bundefined\b",
-    re.MULTILINE,
+    r"#|\*|`|<|>|https?://|www\.|\]\(|\]\[|\[[^\[\]]*\]:|\bnull\b|\bundefined\b"
 )
 # Markdown prose: anything goes except a leaked null, an issue number or a link
 # the writer made up (the real links are added from the facts, never the writer).
