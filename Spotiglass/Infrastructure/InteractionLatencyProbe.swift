@@ -64,6 +64,10 @@ final class InteractionLatencyProbe {
     /// probe looks for what to press, so its own search isn't timed.
     private var inputSentAt: CFTimeInterval?
     private var nextPendingID = 0
+    /// The shortcut `settings.shortcut` found before its try, put back after it, and the store
+    /// its field saves to.
+    private var shortcutBeforeStep: CommandShortcut?
+    private var shortcutStore: CommandPaletteKeymapStore?
 
     /// The context menu on screen, if any, and whether one opened since the current try's input
     /// went out. The menu bar's own menus don't count.
@@ -525,7 +529,7 @@ final class InteractionLatencyProbe {
         ]
     }
 
-    /// Changing the appearance and the language in Settings (#680).
+    /// Changing the appearance and the language in Settings (#680), and a shortcut (#800).
     private static var settingsSteps: [Step] {
         [
             Step(
@@ -561,6 +565,41 @@ final class InteractionLatencyProbe {
                     return { SpotiglassL10n.string("browser.library") != before }
                 },
                 finish: { $0.showMainWindowAgain() }
+            ),
+            Step(
+                id: "settings.shortcut",
+                title: "Press a new shortcut in Settings' Keyboard page",
+                // Untimed: the field is clicked and records, as when you click it to change it.
+                prepare: { probe in
+                    guard await probe.showSettings(.keyboard, isShown: { $0.shortcutField() != nil }),
+                        let field = probe.shortcutField(), let settings = field.window
+                    else { return false }
+                    // Read once: a try that never got to put it back mustn't become the one kept.
+                    if probe.shortcutStore == nil, let store = field.coordinator?.parent.keymapStore {
+                        probe.shortcutStore = store
+                        probe.shortcutBeforeStep = store.primaryShortcut(for: Self.shortcutStepCommandID)
+                    }
+                    if !field.isRecording {
+                        probe.click(
+                            at: field.convert(NSPoint(x: field.bounds.midX, y: field.bounds.midY), to: nil),
+                            in: settings)
+                    }
+                    probe.inputSentAt = nil
+                    return await probe.waitUntil { $0.shortcutField()?.isRecording == true }
+                },
+                // Shown once the field has stopped recording and shows the new keys as key caps.
+                start: { probe in
+                    guard let field = probe.shortcutField(), let expected = Self.shortcutStepShortcut?.displayChips
+                    else { return nil }
+                    let chord = Self.shortcutStepChord
+                    probe.press(code: chord.code, chord.modifiers, arrow: false)
+                    return { !field.isRecording && field.content == .keys(expected) }
+                },
+                finish: { probe in
+                    probe.putShortcutBack()
+                    probe.showMainWindowAgain()
+                },
+                done: { $0.putShortcutBack() }
             ),
         ]
     }
@@ -1252,12 +1291,23 @@ final class InteractionLatencyProbe {
 
     /// Untimed: Settings open on its Appearance page, in front and taking clicks.
     private func showAppearanceSettings() async -> Bool {
+        await showSettings(.appearance) {
+            $0.settingsSegments(colorScheme: true) != nil && $0.settingsSegments(colorScheme: false) != nil
+        }
+    }
+
+    /// Untimed: Settings open on `section`, in front and taking clicks, once `isShown` says the
+    /// page's controls are there.
+    private func showSettings(
+        _ section: SpotiglassSettingsSection,
+        isShown: @escaping (InteractionLatencyProbe) -> Bool
+    ) async -> Bool {
         if settingsWindow == nil { press(.comma, [.command]) }
         guard await waitUntil({ $0.settingsWindow != nil && NSApp.keyWindow === $0.settingsWindow }),
             let settings = settingsWindow
         else { return false }
-        if settingsSegments(colorScheme: true) == nil {
-            // Settings' sections, in the order its sidebar lists them.
+        if !isShown(self) {
+            // Settings' sidebar rows, which leave out Account (#800).
             guard
                 let sidebar = views(
                     in: settings.contentView,
@@ -1266,14 +1316,53 @@ final class InteractionLatencyProbe {
                         return list.convert(list.bounds, to: nil).minX < settings.frame.width * 0.3
                     }
                 ).first as? NSTableView,
-                let row = SpotiglassSettingsSection.allCases.firstIndex(of: .appearance), row < sidebar.numberOfRows
+                let row = SpotiglassSettingsView.sidebarRows.firstIndex(of: section), row < sidebar.numberOfRows
             else { return false }
             let rect = sidebar.rect(ofRow: row)
             click(at: sidebar.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil), in: settings)
             inputSentAt = nil
         }
-        return await waitUntil {
-            $0.settingsSegments(colorScheme: true) != nil && $0.settingsSegments(colorScheme: false) != nil
+        return await waitUntil(isShown)
+    }
+
+    /// The command whose shortcut `settings.shortcut` changes: one no other step presses, so a
+    /// try that couldn't put it back leaves the rest of the run as it was.
+    static let shortcutStepCommandID = CommandPaletteCommandID.refreshPlaylists
+
+    /// The chord `settings.shortcut` records, ⌃⌥⇧J: bound to nothing and not a menu item's. J's
+    /// key code on an ANSI keyboard, which the recorder reads as J on every layout.
+    static let shortcutStepChord: (code: UInt16, modifiers: NSEvent.ModifierFlags) = (38, [.control, .option, .shift])
+    // try?: a fixed, valid keystroke; the test checks it parses, and the step skips its tries if not.
+    static let shortcutStepShortcut = try? CommandShortcut(keystroke: "ctrl-alt-shift-j")
+
+    /// The shortcut field on Settings' Keyboard page for ``shortcutStepCommandID``.
+    private func shortcutField() -> RecorderKeyContainerView? {
+        views(in: settingsWindow?.contentView) { view in
+            (view as? RecorderKeyContainerView)?.coordinator?.parent.commandID == Self.shortcutStepCommandID
+        }.first as? RecorderKeyContainerView
+    }
+
+    private func putShortcutBack() {
+        guard let store = shortcutStore else { return }
+        do {
+            try Self.restoreShortcut(shortcutBeforeStep, of: Self.shortcutStepCommandID, in: store)
+        } catch {
+            SpotiglassLog.error(.persistence, "Latency probe could not put a shortcut back: \(error)")
+        }
+    }
+
+    /// Untimed: puts `commandID`'s shortcut back to `shortcut` (none when `nil`) after a try
+    /// changed it.
+    static func restoreShortcut(
+        _ shortcut: CommandShortcut?,
+        of commandID: String,
+        in store: CommandPaletteKeymapStore
+    ) throws {
+        guard store.primaryShortcut(for: commandID) != shortcut else { return }
+        if let shortcut {
+            try store.setBinding(commandID: commandID, shortcut: shortcut, replaceConflicting: false)
+        } else {
+            try store.clearBinding(commandID: commandID)
         }
     }
 

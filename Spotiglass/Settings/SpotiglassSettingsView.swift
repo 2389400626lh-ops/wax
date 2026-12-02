@@ -116,7 +116,16 @@ struct SpotiglassSettingsView: View {
     /// Sidebar rows. Account is reached through the profile card, so it is not
     /// repeated as a nav row (#30).
     private var navigationSections: [SpotiglassSettingsSection] {
-        visibleSections.filter { $0 != .account }
+        visibleSections.filter(Self.isSidebarRow)
+    }
+
+    static func isSidebarRow(_ section: SpotiglassSettingsSection) -> Bool {
+        section != .account
+    }
+
+    /// The sidebar's rows, in order, while nothing is searched.
+    static var sidebarRows: [SpotiglassSettingsSection] {
+        SpotiglassSettingsSection.allCases.filter(isSidebarRow)
     }
 
     /// The profile card doubles as the Account entry, so hide it while searching

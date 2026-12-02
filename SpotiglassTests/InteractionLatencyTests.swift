@@ -196,4 +196,61 @@ final class InteractionLatencyTests: XCTestCase {
             clicks(InteractionLatencyProbe.accessibilityFrames(under: content, labelledAnyOf: ["Play"]).first, cardPlay)
         )
     }
+
+    /// `settings.shortcut` (#800) presses ⌃⌥⇧J in the Keyboard page's field for Refresh, the
+    /// way the probe makes a key, and waits for the field to show it as key caps. Each try then
+    /// puts ⌘R back, or 7 of the 8 tries would find ⌃⌥⇧J already there. The chord must be free:
+    /// on a taken one the field asks to replace instead of saving, and the try never shows.
+    @MainActor
+    func testShortcutStepRecordsItsChordAndPutsTheOldOneBack() throws {
+        let store = CommandPaletteKeymapStore(
+            settingsStore: SpotiglassSettingsStore(fileURL: makeCommandPaletteTestsTempSettingsURL()))
+        let commandID = InteractionLatencyProbe.shortcutStepCommandID
+        let before = try XCTUnwrap(store.primaryShortcut(for: commandID), "Refresh has ⌘R by default")
+        var conflicts: [String] = []
+        let field = HotkeyRecorderField(
+            commandID: commandID,
+            keymapStore: store,
+            onRecordingChange: { _ in },
+            onCaptureConflict: { _, other in conflicts.append(other) },
+            onApplied: {}
+        )
+        let coordinator = HotkeyRecorderField.Coordinator(field)
+        let view = RecorderKeyContainerView(frame: NSRect(x: 0, y: 0, width: 220, height: 32))
+        view.coordinator = coordinator
+        let new = try XCTUnwrap(InteractionLatencyProbe.shortcutStepShortcut)
+        let chord = InteractionLatencyProbe.shortcutStepChord
+
+        for _ in 0..<2 {
+            view.testing_beginKeyCapture()
+            XCTAssertTrue(view.isRecording)
+            let press = try XCTUnwrap(
+                InteractionLatencyProbe.keyEvent(code: chord.code, chord.modifiers, arrow: false, keyDown: true))
+            coordinator.handleKeyDown(press, in: view)
+
+            XCTAssertEqual(conflicts, [], "⌃⌥⇧J is taken")
+            XCTAssertNil(store.lastError)
+            XCTAssertFalse(view.isRecording)
+            XCTAssertEqual(view.content, .keys(new.displayChips))
+            XCTAssertEqual(store.primaryShortcut(for: commandID), new)
+
+            try InteractionLatencyProbe.restoreShortcut(before, of: commandID, in: store)
+            XCTAssertEqual(store.primaryShortcut(for: commandID), before)
+            XCTAssertEqual(view.content, .keys(before.displayChips))
+        }
+
+        // A command with no shortcut goes back to none.
+        try store.clearBinding(commandID: commandID)
+        try store.setBinding(commandID: commandID, shortcut: new, replaceConflicting: false)
+        try InteractionLatencyProbe.restoreShortcut(nil, of: commandID, in: store)
+        XCTAssertNil(store.primaryShortcut(for: commandID))
+    }
+
+    /// The probe opens a Settings page by its row in Settings' sidebar, which has no Account row
+    /// (#30). Counting Account put Keyboard one row too far down, past the last row, so
+    /// `settings.shortcut` never found its page (#800).
+    func testSettingsPagesAreClickedByTheirSidebarRow() {
+        XCTAssertEqual(SpotiglassSettingsView.sidebarRows, [.equalizer, .appearance, .keyboard])
+        XCTAssertFalse(SpotiglassSettingsView.sidebarRows.contains(.account))
+    }
 }
