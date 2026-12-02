@@ -6,6 +6,8 @@
   own that lint half must not offer an update.
 - 0.8.88 (#705 for #673) said one vague sentence with no link to either.
 - 0.8.1 showed "## Fixed and changed / - null (#392)" in the update window.
+- 0.8.118 (#758, #818) and 0.8.120 (#808) showed only the bare titles: one
+  bad line threw away every written sentence (issue #833).
 """
 
 import json
@@ -78,6 +80,55 @@ WRITER_779 = {
     "in_app": "Artist names with a comma show in full in the queue.",
 }
 
+# 0.8.118 and 0.8.120, as `gather` returned them (bodies shortened).
+PR_758 = {
+    "number": 758,
+    "title": "Shuffle and repeat show within 30-34 ms: no menu bar search, no whole-window redraw",
+    "body": "Fixes #730.",
+    "issues": [{"number": 730, "title": "Shuffle and repeat are slow", "body": "..."}],
+    "files": ["Spotiglass/CommandPalette/MenuOnlyShortcuts.swift"],
+    "touches_app": True,
+}
+PR_818 = {
+    "number": 818,
+    "title": "Time changing a shortcut in Settings, and say how the rest of #680's list is checked",
+    "body": "Fixes #800.",
+    "issues": [{"number": 800, "title": "Changing a shortcut is not timed", "body": "..."}],
+    "files": ["Spotiglass/Settings/SpotiglassSettingsView.swift"],
+    "touches_app": True,
+}
+PR_808 = {
+    "number": 808,
+    "title": "Say that Spotify's own Autoplay takes over while it's on",
+    "body": "Fixes #781.",
+    "issues": [{"number": 781, "title": "Autoplay button does nothing", "body": "..."}],
+    "files": ["Spotiglass/Localizable.xcstrings"],
+    "touches_app": True,
+}
+WRITER_758 = {
+    "pr": 758,
+    "kind": "fixed",
+    "was": "Shuffle, repeat and Back took a noticeable moment to respond.",
+    "now": "They respond within 30 to 34 ms.",
+    # The line 0.8.118 threw away, word for word.
+    "in_app": "Shuffle, repeat and Back (⌥⌘S, ⌥⌘R, ⌘[) respond right away again.",
+}
+WRITER_818 = {
+    "pr": 818,
+    "kind": "improved",
+    "was": "Changing a shortcut in Settings was never timed.",
+    "now": "It is timed like every other interaction.",
+    "in_app": "Changing a shortcut in Settings responds right away.",
+}
+# 0.8.120's answer, word for word: the writer left off "pr".
+WRITER_808_WITHOUT_NUMBER = {
+    "kind": "improved",
+    "was": "On Spotify, the ∞ (Autoplay) button can look like it does nothing when Spotify's own Autoplay "
+    "is on, and the help text gave no reason why.",
+    "now": "The button's help text now says that Spotify's own Autoplay takes over while it's on.",
+    "in_app": "The Autoplay button's help text on Spotify now says when Spotify's own Autoplay takes over.",
+}
+
 
 def facts(*prs):
     return {"repo": "isaaclins/wax", "prs": list(prs)}
@@ -101,7 +152,7 @@ class Render(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def run_render(self, f, w, version="0.8.200", history=False):
+    def run_render(self, f, w, version="0.8.200", history=False, retry=None):
         (self.dir / "facts.json").write_text(json.dumps(f), encoding="utf-8")
         args = [
             sys.executable,
@@ -125,6 +176,10 @@ class Render(unittest.TestCase):
             args += ["--writer", str(self.dir / "writer.json")]
         if history:
             args.append("--history")
+        if retry is not None:
+            # The writer's second answer; the prompt it was given is kept to check.
+            (self.dir / "retry.json").write_text(retry, encoding="utf-8")
+            args += ["--ask", f"cat > '{self.dir}/asked.txt' && cat '{self.dir}/retry.json'"]
         return subprocess.run(args, capture_output=True, text=True)
 
     def test_0_8_85_a_test_only_release_offers_no_update(self):
@@ -298,6 +353,143 @@ class Render(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("WRITER-FALLBACK", result.stderr)
         self.assertNotIn("/queue", (self.dir / "plain.txt").read_text(encoding="utf-8"))
+
+    def plain(self):
+        return (self.dir / "plain.txt").read_text(encoding="utf-8")
+
+    def notes(self):
+        return (self.dir / "notes" / "v0.8.200.md").read_text(encoding="utf-8")
+
+    def test_0_8_118_ends_with_written_notes(self):
+        result = self.run_render(facts(PR_758, PR_818), writer(WRITER_758, WRITER_818))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("WRITER-FALLBACK", result.stderr)
+        self.assertEqual(
+            self.plain(),
+            "• Shuffle, repeat and Back (⌥⌘S, ⌥⌘R, ⌘[) respond right away again.\n"
+            "• Changing a shortcut in Settings responds right away.\n",
+        )
+        self.assertNotIn(PR_758["title"], self.notes())
+
+    def test_0_8_120_a_change_without_its_number_goes_to_the_only_pull_request(self):
+        result = self.run_render(facts(PR_808), writer(WRITER_808_WITHOUT_NUMBER))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("WRITER-FALLBACK", result.stderr)
+        self.assertEqual(
+            self.plain(),
+            "• The Autoplay button's help text on Spotify now says when Spotify's own Autoplay takes over.\n",
+        )
+        self.assertIn("help text gave no reason why. The button's help text now says", self.notes())
+        self.assertIn("[#808](https://github.com/isaaclins/wax/pull/808)", self.notes())
+
+    def test_0_8_120_without_its_number_next_to_numbered_changes(self):
+        # #758 and #818 are described with their numbers, so the change
+        # without one can only be #808's.
+        result = self.run_render(
+            facts(PR_758, PR_808, PR_818), writer(WRITER_758, WRITER_808_WITHOUT_NUMBER, WRITER_818)
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("WRITER-FALLBACK", result.stderr)
+        self.assertIn("Spotify's own Autoplay takes over.", self.plain())
+
+    def test_a_change_without_a_number_that_could_be_two_pull_requests_is_a_bad_entry(self):
+        result = self.run_render(facts(PR_758, PR_808, PR_818), writer(WRITER_758, WRITER_808_WITHOUT_NUMBER))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("no pull request number (it could be any of [808, 818])", result.stderr)
+        # Only the two it could belong to fall back; #758 keeps its sentence.
+        self.assertEqual(self.plain(), f"• {WRITER_758['in_app']}\n")
+        md = self.notes()
+        self.assertIn("Say that Spotify's own Autoplay takes over while it's on.", md)
+        self.assertIn("Time changing a shortcut in Settings", md)
+        self.assertNotIn(PR_758["title"], md)
+
+    def test_a_change_without_a_number_when_every_pull_request_is_described(self):
+        # A second change of a pull request the writer already described: the
+        # retry prompt asks for its number instead of naming an empty list.
+        extra = dict(WRITER_808_WITHOUT_NUMBER)
+        result = self.run_render(
+            facts(PR_758, PR_818), writer(WRITER_758, WRITER_818, extra), retry=writer(WRITER_758, WRITER_818)
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        asked = (self.dir / "asked.txt").read_text(encoding="utf-8")
+        self.assertIn("every pull request already has a change, so it belongs to one of them", asked)
+        self.assertNotIn("any of []", asked)
+        self.assertNotIn("WRITER-FALLBACK", result.stderr)
+        self.assertEqual(self.plain(), f"• {WRITER_758['in_app']}\n• {WRITER_818['in_app']}\n")
+
+    def test_one_bad_line_falls_back_alone(self):
+        # The issue: one slip used to throw away every written sentence.
+        slip = dict(WRITER_758, in_app="Shuffle and repeat respond right away again (#730).")
+        result = self.run_render(facts(PR_758, PR_818), writer(slip, WRITER_818))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("WRITER-FALLBACK: pull request 758", result.stderr)
+        self.assertEqual(self.plain(), "• Changing a shortcut in Settings responds right away.\n")
+        md = self.notes()
+        self.assertIn(PR_758["title"], md)
+        self.assertIn("It is timed like every other interaction.", md)
+        self.assertNotIn("#730).", md)
+
+    def test_a_failed_check_gets_one_more_try_with_the_problem_named(self):
+        slip = dict(WRITER_758, in_app="Shuffle and repeat respond right away again (#730).")
+        result = self.run_render(
+            facts(PR_758, PR_818),
+            writer(slip, WRITER_818),
+            retry=writer(WRITER_758, WRITER_818),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("WRITER-RETRY: pull request 758: the update window text is not plain", result.stderr)
+        self.assertNotIn("WRITER-FALLBACK", result.stderr)
+        asked = (self.dir / "asked.txt").read_text(encoding="utf-8")
+        self.assertIn("pull request 758: the update window text is not plain", asked)
+        self.assertIn("respond right away again (#730).", asked)  # its own answer, to correct
+        self.assertIn("=== Pull request 758:", asked)  # and the facts again
+        self.assertIn(WRITER_758["in_app"], self.plain())
+
+    def test_0_8_120_retry_that_still_has_no_number_keeps_the_good_first_answers(self):
+        # Two pull requests are left without a numbered change, so the
+        # numberless one stays ambiguous; the second try breaks #758 instead.
+        # Each pull request keeps the best sentence either answer gave it.
+        first = writer(WRITER_758, WRITER_808_WITHOUT_NUMBER)
+        second = writer(dict(WRITER_758, now="null"), dict(WRITER_808_WITHOUT_NUMBER, pr=808), WRITER_818)
+        result = self.run_render(facts(PR_758, PR_808, PR_818), first, retry=second)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # #758 kept its first sentence: noted, but no fallback alert for the release.
+        self.assertIn("WRITER-KEPT: pull request 758", result.stderr)
+        self.assertNotIn("WRITER-FALLBACK", result.stderr)
+        self.assertEqual(
+            self.plain(),
+            f"• {WRITER_758['in_app']}\n• {WRITER_808_WITHOUT_NUMBER['in_app']}\n• {WRITER_818['in_app']}\n",
+        )
+
+    def test_a_retry_that_returns_nothing_still_keeps_the_good_sentences(self):
+        slip = dict(WRITER_758, in_app="")
+        result = self.run_render(facts(PR_758, PR_818), writer(slip, WRITER_818), retry="")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("WRITER-RETRY: pull request 758 has no sentence", result.stderr)
+        self.assertIn("WRITER-FALLBACK: titles for pull requests [758]", result.stderr)
+        self.assertEqual(self.plain(), f"• {WRITER_818['in_app']}\n")
+
+    def test_a_change_for_a_pull_request_not_in_the_release_is_dropped_alone(self):
+        result = self.run_render(facts(PR_818), writer(WRITER_818, WRITER_758))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("pull request 758, which is not in this release", result.stderr)
+        self.assertEqual(self.plain(), f"• {WRITER_818['in_app']}\n")
+        # Nothing fell back to a title, so the release job gets no fallback alert.
+        self.assertNotIn("WRITER-FALLBACK", result.stderr)
+
+    def test_a_failing_writer_command_says_why(self):
+        slip = dict(WRITER_758, in_app="")
+        lines = []
+        entries = rn.written_notes(
+            facts(PR_758, PR_818), writer(slip, WRITER_818), "echo broken >&2; exit 7", log=lines.append
+        )
+        self.assertIn("WRITER-RETRY: the writer command failed with exit code 7: broken", lines)
+        self.assertIn("WRITER-FALLBACK: titles for pull requests [758]", lines)
+        self.assertEqual(entries[818][0]["in_app"], WRITER_818["in_app"])
+
+    def test_a_pull_request_number_written_as_a_whole_float_counts(self):
+        entries = rn.parse_writer(writer(dict(WRITER_818, pr=818.0)), facts(PR_818))
+        self.assertEqual(entries[818][0]["in_app"], WRITER_818["in_app"])
 
 
 class IssueRefs(unittest.TestCase):

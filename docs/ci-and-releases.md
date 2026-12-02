@@ -134,13 +134,17 @@ python3 scripts/release_notes.py gather 779 780 > build/facts.json      # merged
 python3 scripts/release_notes.py prompt build/facts.json > build/prompt.txt
 # give build/prompt.txt to the writer, save its JSON answer as build/writer.json
 python3 scripts/release_notes.py render --facts build/facts.json --writer build/writer.json \
-  --version 0.5.0 --date "$(date +%F)" --plain-out build/release-notes.txt
+  --ask "claude -p" --version 0.5.0 --date "$(date +%F)" --plain-out build/release-notes.txt
 ```
 
 The links come from the pull requests themselves (the issues they close or name with "Fixes", "Part of",
-"Refs"), never from the writer. If the writer's answer is missing, leaves out a pull request, or has Markdown,
-`null` or numbers in the update window's text, `render` falls back to the pull request titles, still linked,
-and a neutral line for the update window.
+"Refs"), never from the writer. `render` checks the writer's answer one pull request at a time. When a change
+fails a check (Markdown, `null` or numbers in the update window's text, a missing sentence, a pull request left
+out), the writer gets one more try through `--ask`: the same prompt, its own answer and the exact problems.
+Whatever still fails falls back to that pull request's title, still linked; every other pull request keeps its
+written sentence. A change without its pull request number is matched to the only pull request nothing else
+describes; when more than one is left, it counts as a failed change. With no answer at all, every pull request
+gets its title and the update window a neutral line.
 
 **No update for changes you can't notice.** `render` exits with code 3 and writes nothing when every change is
 behind the scenes, or touches nothing under `Spotiglass/`, `SpotiglassEQDriver/` or
