@@ -219,6 +219,8 @@ private struct SidebarEmptyState: View {
     let title: String
     let message: String
 
+    static let textWidth: CGFloat = 220
+
     var body: some View {
         VStack(spacing: SpotiglassDesign.spacingS) {
             Text(title)
@@ -227,7 +229,12 @@ private struct SidebarEmptyState: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
+        // A sidebar list keeps its text to one line; this message needs all of its lines.
+        .lineLimit(nil)
         .multilineTextAlignment(.center)
+        // A fixed width that fits the sidebar at its narrowest (280 pt), so the row's height is
+        // measured with the message wrapped.
+        .frame(width: Self.textWidth)
         .frame(maxWidth: .infinity)
         .padding(.vertical, SpotiglassDesign.spacingM)
         .accessibilityElement(children: .combine)
