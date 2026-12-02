@@ -858,11 +858,19 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
             lastReads[playlistID] = last
             return
         }
+        // A read too long to keep doesn't push out the others.
+        guard read.ids.count <= Self.rememberedRows else {
+            lastReads[playlistID] = nil
+            return
+        }
         lastReads[playlistID] = read
-        // The playlists read most recently, up to a number of playlists and of rows in all.
+        // The playlists read most recently, up to a number of playlists and of rows in all; reads
+        // that know about a removal go last.
         while lastReads.count > Self.rememberedReads
             || lastReads.values.reduce(0, { $0 + $1.ids.count }) > Self.rememberedRows,
-            let oldest = lastReads.min(by: { $0.value.at < $1.value.at })
+            let oldest = lastReads.min(by: {
+                ($0.value.leftOut.isEmpty ? 0 : 1, $0.value.at) < ($1.value.leftOut.isEmpty ? 0 : 1, $1.value.at)
+            })
         {
             lastReads[oldest.key] = nil
         }
