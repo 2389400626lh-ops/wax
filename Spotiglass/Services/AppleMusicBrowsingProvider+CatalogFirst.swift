@@ -176,9 +176,9 @@ extension AppleMusicBrowsingProvider {
         // A page that shows the saved artist itself (Apple Music has no copy) already lists what
         // was saved; the section would only repeat it.
         guard try await catalogArtistID(forPageID: id) != nil,
-            let saved = try await savedArtist(forPageID: id)
+            let savedArtist = try await savedArtist(forPageID: id)
         else { return ([], []) }
-        let albums = try await source.albums(of: saved, limit: Self.maxLibrarySectionAlbums)
+        let albums = try await source.albums(of: savedArtist, limit: Self.maxLibrarySectionAlbums)
         // The saved albums' songs, read a few albums at a time and kept in the albums' order.
         var songsByAlbum = [(album: Album, tracks: [Track])?](repeating: nil, count: albums.count)
         try await withThrowingTaskGroup(of: (Int, Album, [Track])?.self) { group in
@@ -207,7 +207,9 @@ extension AppleMusicBrowsingProvider {
             }
         }
         // Only songs in the library: a saved album also lists songs that are only in a playlist
-        // (#401), and an album with none of them isn't saved.
+        // (#401), and an album with none of them isn't saved. MusicKit files a whole saved
+        // compilation or collab album under each of its artists, so only the songs that credit
+        // this artist are theirs (#692).
         var shown: [(track: Track, album: Album)] = []
         var seen: Set<String> = []
         var savedAlbumIDs: Set<String> = []
@@ -215,7 +217,7 @@ extension AppleMusicBrowsingProvider {
             let saved = Self.savedSongIDs(albumTracks, registry: editor.songReferences)
             if !saved.isEmpty { savedAlbumIDs.insert(album.id.rawValue) }
             for track in albumTracks
-            where saved.contains(track.id.rawValue)
+            where saved.contains(track.id.rawValue) && Self.credits(track.artistName, artist: savedArtist.name)
                 && shown.count < Self.maxLibrarySectionTracks && seen.insert(track.id.rawValue).inserted
             {
                 shown.append((track, album))
@@ -373,6 +375,36 @@ extension AppleMusicBrowsingProvider {
             if MusicKitLibraryLookup.isCatalogID(song.id.rawValue) { return song.id.rawValue }
             return catalogID(of: song)
         }
+    }
+
+    /// Words that join the artists of one song's credit ("Bad Bunny & Tainy", "Tainy feat. J
+    /// Balvin"), with the spaces around them.
+    static let creditSeparators = [
+        ", ", " & ", " and ", " x ", " feat. ", " feat ", " ft. ", " featuring ", " with ", " vs. ", " / ", "; ",
+    ]
+
+    /// Whether a song's credit names `artist`: the whole credit, or one name in it that the
+    /// separators above set apart. An artist whose own name holds a separator ("Simon & Garfunkel")
+    /// still matches, and "Drake" doesn't match "Drake Bell".
+    static func credits(_ credit: String, artist: String) -> Bool {
+        guard !artist.isEmpty else { return false }
+        let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
+        func joins(_ text: Substring, atEnd: Bool) -> Bool {
+            if text.isEmpty { return true }
+            return creditSeparators.contains { separator in
+                atEnd
+                    ? text.range(of: separator, options: options.union(.anchored)) != nil
+                    : text.range(of: separator, options: options.union([.anchored, .backwards])) != nil
+            }
+        }
+        var searchStart = credit.startIndex
+        while let found = credit.range(of: artist, options: options, range: searchStart..<credit.endIndex) {
+            if joins(credit[..<found.lowerBound], atEnd: false) && joins(credit[found.upperBound...], atEnd: true) {
+                return true
+            }
+            searchStart = credit.index(after: found.lowerBound)
+        }
+        return false
     }
 
     static func sameName(_ lhs: String, _ rhs: String) -> Bool {

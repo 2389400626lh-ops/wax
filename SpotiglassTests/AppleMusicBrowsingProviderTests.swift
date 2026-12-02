@@ -4766,6 +4766,45 @@ final class AppleMusicCatalogFirstPageTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(none).libraryAlbums.isEmpty)
     }
 
+    /// MusicKit files a saved compilation under every artist on it, with all its saved songs: the
+    /// section lists only the ones that credit this artist (#692).
+    func testTheLibrarySectionLeavesOutOtherArtistsSongsOfASavedCompilation() async throws {
+        let source = try dataSavedWithoutCatalogIDs()
+        let compilationID = "-3333333333333333333"
+        let compilation = try AppleMusicFixtures.album(id: compilationID, title: "Verano Mix", trackCount: 4)
+        source.extraAlbumsByArtistID[Self.savedArtistID, default: []].append(compilation)
+        source.albumsByID[compilationID] = compilation
+        source.libraryAlbumsByID[compilationID] = compilation
+        source.extraTracksByAlbumID[compilationID] = try [
+            ("-800000000000000001", "Their Hit", "J Balvin"),
+            ("-800000000000000002", "Together", "Bad Bunny & Tainy"),
+            ("-800000000000000003", "Another One", "Karol G feat. Peso Pluma"),
+            ("-800000000000000004", "Guest Spot", "Ozuna feat. Tainy"),
+        ].map {
+            Track.song(try AppleMusicFixtures.song(id: $0.0, title: $0.1, artist: $0.2, album: "Verano Mix"))
+        }
+        let provider = provider(source)
+
+        let read = try await provider.artistPageExtras(id: Self.savedArtistID)
+        let extras = try XCTUnwrap(read)
+
+        XCTAssertEqual(extras.libraryTracks.map(\.name), ["Track 4", "Track 12", "Together", "Guest Spot"])
+    }
+
+    func testASongCreditNamesAnArtistOnlyAsAWholeName() {
+        let credits = AppleMusicBrowsingProvider.credits
+        XCTAssertTrue(credits("Tainy", "Tainy"))
+        XCTAssertTrue(credits("tainy", "Tainy"))
+        XCTAssertTrue(credits("Bad Bunny & Tainy", "Tainy"))
+        XCTAssertTrue(credits("Tainy, J Balvin & Bad Bunny", "J Balvin"))
+        XCTAssertTrue(credits("Ozuna feat. Tainy", "Tainy"))
+        XCTAssertTrue(credits("Simon & Garfunkel", "Simon & Garfunkel"))
+        XCTAssertTrue(credits("Beyonce", "Beyoncé"))
+        XCTAssertFalse(credits("Drake Bell", "Drake"))
+        XCTAssertFalse(credits("J Balvin", "Tainy"))
+        XCTAssertFalse(credits("Tainy", ""))
+    }
+
     /// One saved album that can't be read leaves the rest of the section.
     func testTheLibrarySectionKeepsItsOtherAlbumsWhenOneCantBeRead() async throws {
         let source = try dataSavedWithoutCatalogIDs()
