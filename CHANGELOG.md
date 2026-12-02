@@ -28,37 +28,38 @@ Wax was called Spotiglass until November 2026. Entries from before the rename us
 
 ### Fixed
 
-- Play and pause respond faster, even with a 1000-song playlist open.
+- Pressing play or pause was getting slow, around 45 to 50 ms, and with a 1000-song playlist open it went over 50 ms in some runs. The player bar re-measured all of its parts several times on every press. The player bar works out its layout once per width and reuses it, so play and pause respond in about 30 to 40 ms. ([#726](https://github.com/isaaclins/wax/issues/726), [#795](https://github.com/isaaclins/wax/pull/795))
 
 ## [0.8.114] - 2026-12-02
 
-### Fixed
+### Behind the scenes
 
-- Small fixes behind the scenes.
+- The three skip-preview tests decided between going back a song and restarting it by reading the real clock. On a busy machine, more than a second could pass between the test's setup and its press, so the tests failed at random. The decision reads the position from the same clock the tests run on, so the tests give the same result however long they take. ([#707](https://github.com/isaaclins/wax/issues/707), [#787](https://github.com/isaaclins/wax/pull/787))
 
 ## [0.8.113] - 2026-12-02
 
-### Fixed
+### Behind the scenes
 
-- Small fixes behind the scenes.
+- Right-click menus, the scrubber and volume slider, the command palette, the service switcher, Play Now in the queue and Settings had never been timed by the latency test, so nobody knew whether they stayed within 50 ms. The test also stopped after a fixed time limit, even while a run was still making progress. The latency test now times twelve more everyday interactions and waits as long as each step keeps making progress, stopping only when a step gets stuck. Seven of the new timings are over 50 ms and are tracked for follow-up. ([#680](https://github.com/isaaclins/wax/issues/680), [#801](https://github.com/isaaclins/wax/pull/801))
 
 ## [0.8.112] - 2026-12-02
 
-### Fixed
+### Behind the scenes
 
-- Small fixes behind the scenes.
+- Nothing checked that song rows in playlists, artist pages and Home offer VoiceOver's show-menu action. Moving the song menu to the whole table would quietly remove that action from each row. A new test fails if a song row loses VoiceOver's show-menu action, so that change cannot slip through unnoticed. ([#729](https://github.com/isaaclins/wax/issues/729), [#792](https://github.com/isaaclins/wax/pull/792))
 
 ## [0.8.111] - 2026-12-02
 
-### Fixed
+### Behind the scenes
 
-- Small fixes behind the scenes.
+- The speed test build failed to link on main, so no speed test could run. Tests could see a SwiftUI internal type that the optimized Release test build couldn't find. The toast is now a named modifier that the tests can see, so the Release test build links again and the speed tests run. ([#782](https://github.com/isaaclins/wax/issues/782), [#786](https://github.com/isaaclins/wax/pull/786))
+- Nothing in CI built the Release test bundle, so a link failure like this only showed up on someone's Mac. The latency job in CI now also builds the Release test bundle, so this kind of failure shows up on main. ([#782](https://github.com/isaaclins/wax/issues/782), [#786](https://github.com/isaaclins/wax/pull/786))
 
 ## [0.8.110] - 2026-12-02
 
 ### Fixed
 
-- Library playlists show the right cover even when the library finishes loading after the list appears.
+- In a library playlist or saved album opened soon after launch, the rows stayed on Apple Music's plain library artwork, such as the black and white tile, when the library took longer to load. They only updated after something else redrew the list, even when the song's catalog cover was already known from Liked Songs. Those rows switch to the catalog cover as soon as the library finishes loading, without reopening the list. ([#745](https://github.com/isaaclins/wax/issues/745), [#794](https://github.com/isaaclins/wax/pull/794))
 
 ## [0.8.109] - 2026-12-02
 
