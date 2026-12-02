@@ -139,6 +139,80 @@ final class PinnedItemsStoreTests: XCTestCase {
         XCTAssertEqual(store.fileNotice?.message, copyLine)
     }
 
+    private static let podcastRow =
+        "{\"id\":\"podcast:1\",\"kind\":\"podcast\",\"title\":\"Show\",\"subtitle\":\"x\",\"isStale\":false}"
+
+    private func writePinsWithAnUnreadableRow(to url: URL) throws {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let valid = String(decoding: try encoder.encode(Self.validPin), as: UTF8.self)
+        try Data("[\(valid),\(Self.podcastRow)]".utf8).write(to: url)
+    }
+
+    /// A load that only skips a row doesn't save, so the file stays as it is and every launch
+    /// announced it again, with its log line. The copy with the same bytes is found, so the
+    /// next launch says nothing new (#619).
+    func testSamePinsFileIsAnnouncedOnlyOnTheLaunchThatKeptItsCopy() throws {
+        let (cache, url) = try pinsFile(userID: "u1")
+        try writePinsWithAnUnreadableRow(to: url)
+
+        let firstLaunch = PinnedItemsStore(cache: cache)
+        firstLaunch.bind(userID: "u1")
+        let copy = try XCTUnwrap(UnreadableFileBackup.copies(of: url).first)
+        XCTAssertNotNil(firstLaunch.fileNotice)
+        XCTAssertEqual(firstLaunch.copyNamedInFileNotice, copy)
+
+        let nextLaunch = PinnedItemsStore(cache: cache)
+        nextLaunch.bind(userID: "u1")
+        XCTAssertEqual(nextLaunch.items, [Self.validPin])
+        XCTAssertNil(nextLaunch.fileNotice)
+        XCTAssertEqual(UnreadableFileBackup.copies(of: url), [copy])
+    }
+
+    /// The sidebar's copy line had no Dismiss, unlike the one in Settings (#619). Dismissed, it
+    /// stays gone, also after a failed save works again.
+    func testCopyLineCanBeDismissedAndDoesntComeBack() throws {
+        let (cache, url) = try pinsFile(userID: "u1")
+        try writePinsWithAnUnreadableRow(to: url)
+        let store = PinnedItemsStore(cache: cache)
+        store.bind(userID: "u1")
+        XCTAssertNotNil(store.fileNotice)
+
+        store.dismissKeptCopyNotice()
+        XCTAssertNil(store.fileNotice)
+        XCTAssertNil(store.copyNamedInFileNotice)
+
+        let folder = url.deletingLastPathComponent().path
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder) }
+        store.pin(Self.otherPin)
+        XCTAssertEqual(store.fileNotice?.message, SpotiglassL10n.string("browser.pinned.saveFailed"))
+        XCTAssertNil(store.copyNamedInFileNotice, "the save line names no copy")
+        store.dismissKeptCopyNotice()
+        XCTAssertNotNil(store.fileNotice, "Dismiss doesn't hide that pin changes are being lost")
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder)
+        store.unpin(id: Self.otherPin.id)
+        XCTAssertNil(store.fileNotice)
+    }
+
+    /// Part of the pins was read but no copy could be made: the line said they "couldn't be
+    /// read or copied", as if none was read (#619).
+    func testPartlyReadPinsWithoutACopySaySomeCouldntBeRead() throws {
+        let (cache, url) = try pinsFile(userID: "u1")
+        try writePinsWithAnUnreadableRow(to: url)
+        let folder = url.deletingLastPathComponent().path
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder) }
+
+        let store = PinnedItemsStore(cache: cache)
+        store.bind(userID: "u1")
+
+        XCTAssertEqual(store.items, [Self.validPin])
+        XCTAssertEqual(store.fileNotice?.message, SpotiglassL10n.string("browser.pinned.partlyNotSaved"))
+        XCTAssertNil(store.copyNamedInFileNotice)
+    }
+
     /// Pins made while Apple Music playlists without a picture of their own were listed
     /// without their cover (#444) saved no cover and kept the grey tile for good. The next
     /// listing gives them the cover their playlist has, saved for the next launch, and leaves

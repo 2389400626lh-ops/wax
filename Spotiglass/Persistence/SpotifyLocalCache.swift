@@ -258,10 +258,10 @@ struct SpotifyLocalCache {
         pinnedURL(userID: userID)
     }
 
-    func preservePinnedItemsFile(userID: String) throws -> URL? {
+    func preservePinnedItemsFile(userID: String) throws -> UnreadableFileBackup.Copy? {
         let url = pinnedURL(userID: userID)
         guard fileManager.fileExists(atPath: url.path) else { return nil }
-        return try UnreadableFileBackup.preserve(Data(contentsOf: url), of: url, fileManager: fileManager)
+        return try UnreadableFileBackup.keep(Data(contentsOf: url), of: url, fileManager: fileManager)
     }
 
     /// Clears account-bound library data while retaining public catalog GET

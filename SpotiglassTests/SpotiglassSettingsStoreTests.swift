@@ -601,6 +601,102 @@ final class SpotiglassSettingsStoreTests: XCTestCase {
         XCTAssertEqual(saved.appearance.colorScheme, .dark)
     }
 
+    /// Dotfiles not cloned yet: `fileExists` is false for the dangling link, so the first
+    /// launch wrote the defaults over the link itself and it became a plain file (#619).
+    func testSymlinkIntoAFolderThatIsntThereYetStaysALink() throws {
+        let missingDotfiles = makeTempDir().appendingPathComponent("dotfiles")
+        let target = missingDotfiles.appendingPathComponent("settings.json")
+        let url = makeTempFileURL()
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: url, withDestinationURL: target)
+
+        let store = SpotiglassSettingsStore(fileURL: url)
+
+        let type = try FileManager.default.attributesOfItem(atPath: url.path)[.type] as? FileAttributeType
+        XCTAssertEqual(type, .typeSymbolicLink)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: missingDotfiles.path), "no dotfiles folder is made")
+        XCTAssertNil(store.saveFailure, "nothing was changed, so nothing failed to save")
+        XCTAssertNil(store.lastError)
+        XCTAssertEqual(store.settings, SpotiglassSettingsStore.bootstrapDefaults())
+
+        // The folder shows up (dotfiles cloned) without a settings.json: the next change goes
+        // through the link into it.
+        try FileManager.default.createDirectory(at: missingDotfiles, withIntermediateDirectories: true)
+        try store.mutate { $0.appearance.colorScheme = .dark }
+        XCTAssertEqual(
+            try FileManager.default.attributesOfItem(atPath: url.path)[.type] as? FileAttributeType, .typeSymbolicLink)
+        let saved = try JSONDecoder().decode(SpotiglassSettingsFile.self, from: try Data(contentsOf: target))
+        XCTAssertEqual(saved.appearance.colorScheme, .dark)
+    }
+
+    /// A relative link whose folder exists but whose file doesn't yet: the defaults go into
+    /// the target, and the link stays.
+    func testRelativeSymlinkToAFileNotThereYetGetsTheDefaults() throws {
+        let root = makeTempDir()
+        let dotfiles = root.appendingPathComponent("dotfiles")
+        try FileManager.default.createDirectory(at: dotfiles, withIntermediateDirectories: true)
+        let app = root.appendingPathComponent("app")
+        try FileManager.default.createDirectory(at: app, withIntermediateDirectories: true)
+        let url = app.appendingPathComponent("settings.json")
+        try FileManager.default.createSymbolicLink(atPath: url.path, withDestinationPath: "../dotfiles/settings.json")
+
+        let store = SpotiglassSettingsStore(fileURL: url)
+
+        XCTAssertNil(store.saveFailure)
+        XCTAssertEqual(
+            try FileManager.default.attributesOfItem(atPath: url.path)[.type] as? FileAttributeType, .typeSymbolicLink)
+        XCTAssertNoThrow(
+            try JSONDecoder().decode(
+                SpotiglassSettingsFile.self, from: Data(contentsOf: dotfiles.appendingPathComponent("settings.json"))))
+    }
+
+    /// A reload that reads the file fine but can't save its repair said both "couldn't be
+    /// saved" and "can't be read right now". The file was read, so only the first is true (#619).
+    func testReloadWhoseRepairCantBeSavedOnlySaysItCouldntBeSaved() throws {
+        let url = makeTempFileURL()
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
+        try encoder.encode(SpotiglassSettingsStore.bootstrapDefaults()).write(to: url)
+        let store = SpotiglassSettingsStore(fileURL: url)
+        XCTAssertNil(store.saveFailure)
+
+        // A hand edit that needs a repair (the legacy ⌘T row), in a folder that can't be
+        // written, so the repaired file can't be saved atomically next to it.
+        var edited = SpotiglassSettingsStore.bootstrapDefaults()
+        edited.appearance.colorScheme = .dark
+        edited.keybinds.append(
+            CommandPaletteKeyBinding(
+                keystrokes: ["cmd-t"], command: CommandPaletteCommandID.refreshTracks, when: .always, args: nil))
+        let folder = url.deletingLastPathComponent().path
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder) }
+        try encoder.encode(edited).write(to: url)
+
+        store.reloadFromDisk()
+
+        XCTAssertNotNil(store.saveFailure)
+        XCTAssertNil(store.lastError, "the file was read")
+        XCTAssertEqual(store.settings.appearance.colorScheme, .dark, "the hand edit is in use")
+    }
+
+    /// Copy names used local time and pruning sorts by name: when the clocks go back, a newer
+    /// copy named in the repeated hour sorted before an older one and was pruned first (#619).
+    func testCopyNamesSortByTimeAcrossTheAutumnClockChange() throws {
+        let dir = makeTempDir()
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("settings.json")
+        // Europe/Zurich, 2026-10-25: 02:59 CEST (00:59 UTC), then 02:10 CET (01:10 UTC).
+        let beforeChange = Date(timeIntervalSince1970: 1_792_889_940)
+        let afterChange = beforeChange.addingTimeInterval(11 * 60)
+        let older = try UnreadableFileBackup.preserve(Data("older".utf8), of: url, now: beforeChange)
+        let newer = try UnreadableFileBackup.preserve(Data("newer".utf8), of: url, now: afterChange)
+
+        XCTAssertEqual(older.lastPathComponent, "settings.unreadable-2026-10-25-005900.json")
+        XCTAssertEqual(newer.lastPathComponent, "settings.unreadable-2026-10-25-011000.json")
+        XCTAssertEqual(UnreadableFileBackup.copies(of: url), [older, newer])
+    }
+
     /// Moving a relative symlink from ~/.config into Application Support used to break it.
     func testMigrationKeepsASymlinkedLegacyFilePointingAtItsTarget() throws {
         let root = makeTempDir()
@@ -621,6 +717,54 @@ final class SpotiglassSettingsStoreTests: XCTestCase {
         XCTAssertEqual(type, .typeSymbolicLink)
         XCTAssertEqual(try Data(contentsOf: newURL), try Data(contentsOf: target))
         XCTAssertFalse(FileManager.default.fileExists(atPath: legacy.path))
+    }
+
+    /// After the update, a copy named in local time (before #619) can sort after a newer one
+    /// named in UTC. The unchanged file must still be found as kept, not copied and announced
+    /// again on every launch until UTC catches up.
+    func testCopyNamedInLocalTimeBeforeTheUpdateDoesntHideTheKeptOne() throws {
+        let dir = makeTempDir()
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("pins.json")
+        // 12:00 Zurich (11:00 UTC), from the old build, holding A.
+        let legacy = dir.appendingPathComponent("pins.unreadable-2026-12-02-120000.json")
+        try Data("a".utf8).write(to: legacy)
+        // 11:10 UTC, from this build, holding B: it sorts before the older copy.
+        let utc = Date(timeIntervalSince1970: 1_796_209_800)
+        let kept = try UnreadableFileBackup.keep(Data("b".utf8), of: url, now: utc)
+        XCTAssertEqual(kept.url.lastPathComponent, "pins.unreadable-2026-12-02-111000.json")
+        XCTAssertTrue(kept.isNew)
+
+        let nextLaunch = try UnreadableFileBackup.keep(Data("b".utf8), of: url, now: utc.addingTimeInterval(600))
+        XCTAssertEqual(nextLaunch, UnreadableFileBackup.Copy(url: kept.url, isNew: false))
+        XCTAssertEqual(UnreadableFileBackup.copies(of: url).count, 2)
+    }
+
+    /// A relative settings link counts from the folder it really sits in. When the settings
+    /// folder is itself a link (into dotfiles), `../x` leads next to that real folder.
+    func testRelativeSymlinkInsideALinkedFolderFollowsTheRealFolder() throws {
+        let root = makeTempDir()
+        let realFolder = root.appendingPathComponent("dotfiles/wax")
+        try FileManager.default.createDirectory(at: realFolder, withIntermediateDirectories: true)
+        let shared = root.appendingPathComponent("dotfiles/shared")
+        try FileManager.default.createDirectory(at: shared, withIntermediateDirectories: true)
+        let appFolder = root.appendingPathComponent("app/Spotiglass")
+        try FileManager.default.createDirectory(
+            at: appFolder.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: appFolder, withDestinationURL: realFolder)
+        try FileManager.default.createSymbolicLink(
+            atPath: realFolder.appendingPathComponent("settings.json").path,
+            withDestinationPath: "../shared/settings.json")
+
+        let store = SpotiglassSettingsStore(fileURL: appFolder.appendingPathComponent("settings.json"))
+
+        XCTAssertNil(store.saveFailure)
+        XCTAssertNoThrow(
+            try JSONDecoder().decode(
+                SpotiglassSettingsFile.self, from: Data(contentsOf: shared.appendingPathComponent("settings.json"))))
+        XCTAssertFalse(
+            FileManager.default.fileExists(atPath: root.appendingPathComponent("app/shared").path),
+            "nothing is written next to the link's own path")
     }
 
     func testCopiesAreMadeOncePerContentAndOnlyTheNewestAreKept() throws {

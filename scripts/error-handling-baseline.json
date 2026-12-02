@@ -449,11 +449,6 @@
   {
     "file": "Spotiglass/Persistence/UnreadableFileBackup.swift",
     "rule": "try-reason",
-    "code": "if let newest = existing.last, (try? Data(contentsOf: newest)) == data {"
-  },
-  {
-    "file": "Spotiglass/Persistence/UnreadableFileBackup.swift",
-    "rule": "try-reason",
     "code": "try? fileManager.removeItem(at: old)"
   },
   {

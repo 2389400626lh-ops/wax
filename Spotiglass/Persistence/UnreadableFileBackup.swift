@@ -5,7 +5,7 @@ import Foundation
 /// Settings, shortcuts and pins fall back to what they can read when a file is damaged or
 /// comes from a newer build. Saving that fallback used to replace the original for good, so
 /// one bad entry cost every setting or pin (#597). The bytes are copied next to the file as
-/// `<name>.unreadable-<date>.<ext>` first; a save that cannot make the copy does not happen.
+/// `<name>.unreadable-<UTC date>.<ext>` first; a save that cannot make the copy does not happen.
 enum UnreadableFileBackup {
     /// Copies kept per file. Older ones are deleted when a new one is made, so a file that
     /// keeps failing cannot fill the disk.
@@ -13,8 +13,16 @@ enum UnreadableFileBackup {
 
     private static let marker = ".unreadable-"
 
+    /// A copy of a file, and whether this call made it.
+    struct Copy: Equatable {
+        let url: URL
+        /// False when a kept copy already held these bytes: an earlier launch kept them and
+        /// said so, so there is nothing new to tell (#619).
+        let isNew: Bool
+    }
+
     /// Writes `data` next to `url` and returns the copy's location. The same bytes are only
-    /// copied once: when the newest copy already holds them, that copy is returned.
+    /// copied once: when a kept copy already holds them, that copy is returned.
     @discardableResult
     static func preserve(
         _ data: Data,
@@ -22,14 +30,28 @@ enum UnreadableFileBackup {
         now: Date = Date(),
         fileManager: FileManager = .default
     ) throws -> URL {
-        let existing = copies(of: url, fileManager: fileManager)
-        if let newest = existing.last, (try? Data(contentsOf: newest)) == data {
-            return newest
+        try keep(data, of: url, now: now, fileManager: fileManager).url
+    }
+
+    /// ``preserve(_:of:now:fileManager:)``, saying whether the copy is new.
+    static func keep(
+        _ data: Data,
+        of url: URL,
+        now: Date = Date(),
+        fileManager: FileManager = .default
+    ) throws -> Copy {
+        // Any kept copy, not only the one whose name sorts last: copies from before #619 are
+        // named in local time, which can sort after a newer UTC name for an hour or two.
+        // try?: a copy that can't be read just isn't a match.
+        if let same = copies(of: url, fileManager: fileManager).last(where: { (try? Data(contentsOf: $0)) == data }) {
+            return Copy(url: same, isNew: false)
         }
 
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = .current
+        // UTC: names sort by time, and local time repeats an hour when the clocks go back, so a
+        // newer copy could sort first and be the one pruned.
+        formatter.timeZone = TimeZone(identifier: "UTC")
         formatter.dateFormat = "yyyy-MM-dd-HHmmss"
         let stem = url.deletingPathExtension().lastPathComponent + marker + formatter.string(from: now)
         let ext = url.pathExtension
@@ -47,7 +69,7 @@ enum UnreadableFileBackup {
         for old in all.dropLast(keptCopies) where old != candidate {
             try? fileManager.removeItem(at: old)
         }
-        return candidate
+        return Copy(url: candidate, isNew: true)
     }
 
     /// The copies made of `url`, oldest first.

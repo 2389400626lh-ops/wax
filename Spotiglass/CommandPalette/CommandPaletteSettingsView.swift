@@ -25,6 +25,11 @@ struct CommandPaletteSettingsView: View {
     /// instead of by scrolling (#541).
     @State private var searchText = ""
 
+    /// A shortcut row that is off, as the file has it: its command, then its keys.
+    static func unusableRowLine(_ row: CommandPaletteKeyBinding) -> String {
+        ([row.command] + [row.keystrokes.joined(separator: " ")]).filter { !$0.isEmpty }.joined(separator: "  ")
+    }
+
     /// Commands the list shows for a search: every bindable command whose title
     /// or subtitle contains the text, ignoring case and accents.
     static func commands(matching query: String) -> [CommandPaletteCommandSpec] {
@@ -73,7 +78,16 @@ struct CommandPaletteSettingsView: View {
             }
 
             if let unusable = keymapStore.unusableRowsNotice {
-                ErrorBanner(error: unusable)
+                VStack(alignment: .leading, spacing: SpotiglassDesign.spacingXS) {
+                    ErrorBanner(error: unusable)
+                    // Which ones: each row's command and keys as the file has them (#619).
+                    ForEach(Array(keymapStore.unusableRows.enumerated()), id: \.offset) { _, row in
+                        Text(Self.unusableRowLine(row))
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                    }
+                }
             }
 
             // No instruction line: each field says what to do itself (#541).

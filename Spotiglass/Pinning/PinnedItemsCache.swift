@@ -14,7 +14,7 @@ protocol PinnedItemsCache {
     func loadPinnedItemsRowByRow(userID: String) throws -> PinnedItemsLoad
     /// Copies the account's pins file as it is now next to it, before anything is saved over
     /// it (#597). `nil` when there is no file to keep.
-    func preservePinnedItemsFile(userID: String) throws -> URL?
+    func preservePinnedItemsFile(userID: String) throws -> UnreadableFileBackup.Copy?
     /// Where the account's pins live, for the log; `nil` for caches without a file.
     func pinnedItemsFileURL(userID: String) -> URL?
 }
@@ -33,7 +33,7 @@ extension PinnedItemsCache {
         PinnedItemsLoad(items: try loadPinnedItems(userID: userID))
     }
 
-    func preservePinnedItemsFile(userID: String) throws -> URL? { nil }
+    func preservePinnedItemsFile(userID: String) throws -> UnreadableFileBackup.Copy? { nil }
 
     func pinnedItemsFileURL(userID: String) -> URL? { nil }
 }
