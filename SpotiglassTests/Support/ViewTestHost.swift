@@ -318,6 +318,23 @@ enum ViewTestHost {
 // MARK: - Accessibility tree
 
 extension AppKitTestSupport {
+    /// Builds a view's or the menu bar's body once, as SwiftUI would, without naming its type: the
+    /// Release test bundle (CI's latency job) can't link the type of a body that holds a `tag(_:)`.
+    /// Kept generic in Release too, so that type is only reached at run time.
+    @inline(never)
+    @_semantics("optimize.sil.specialize.generic.never")
+    static func buildBody<V: View>(of view: V) {
+        _ = view.body
+    }
+
+    @inline(never)
+    @_semantics("optimize.sil.specialize.generic.never")
+    static func buildBody<C: Commands>(of commands: C) {
+        _ = commands.body
+    }
+}
+
+extension AppKitTestSupport {
     /// What VoiceOver can reach in `window`: every element under it as "role: text" lines, read
     /// through the same Accessibility API that VoiceOver uses, so SwiftUI builds the tree exactly
     /// as it does for an assistive app.
