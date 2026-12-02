@@ -377,34 +377,17 @@ extension AppleMusicBrowsingProvider {
         }
     }
 
-    /// Words that join the artists of one song's credit ("Bad Bunny & Tainy", "Tainy feat. J
-    /// Balvin"), with the spaces around them.
-    static let creditSeparators = [
-        ", ", " & ", " and ", " x ", " feat. ", " feat ", " ft. ", " featuring ", " with ", " vs. ", " / ", "; ",
-    ]
-
-    /// Whether a song's credit names `artist`: the whole credit, or one name in it that the
-    /// separators above set apart. An artist whose own name holds a separator ("Simon & Garfunkel")
-    /// still matches, and "Drake" doesn't match "Drake Bell".
+    /// Whether a song's credit names `artist` as one of its artists, split the way lyrics matching
+    /// splits them ("Bad Bunny & Tainy", "Tainy, Skrillex & Four Tet", "A + B"). An artist whose own
+    /// name holds a join ("Simon & Garfunkel") matches its names in a row, and "Drake" doesn't
+    /// match "Drake Bell".
     static func credits(_ credit: String, artist: String) -> Bool {
-        guard !artist.isEmpty else { return false }
-        let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
-        func joins(_ text: Substring, atEnd: Bool) -> Bool {
-            if text.isEmpty { return true }
-            return creditSeparators.contains { separator in
-                atEnd
-                    ? text.range(of: separator, options: options.union(.anchored)) != nil
-                    : text.range(of: separator, options: options.union([.anchored, .backwards])) != nil
-            }
+        let names = LrcLibMatch.artistList([artist])
+        let credited = LrcLibMatch.artistList([credit])
+        guard !names.isEmpty, credited.count >= names.count else { return false }
+        return (0...(credited.count - names.count)).contains { start in
+            Array(credited[start..<(start + names.count)]) == names
         }
-        var searchStart = credit.startIndex
-        while let found = credit.range(of: artist, options: options, range: searchStart..<credit.endIndex) {
-            if joins(credit[..<found.lowerBound], atEnd: false) && joins(credit[found.upperBound...], atEnd: true) {
-                return true
-            }
-            searchStart = credit.index(after: found.lowerBound)
-        }
-        return false
     }
 
     /// Whether a song credits `artist`: in its credit, or as a guest in its title ("Song (feat.
