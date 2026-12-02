@@ -231,10 +231,11 @@ Seek stays listed with #730. Its median is 24-29 ms and this work didn't change 
 from the key monitor already), but its checked time still reaches 45 ms now and then, also in one
 of these five, at load 3, so it isn't under the list's 40 ms yet.
 
-Clicks in the player bar after #678 and #726 (2026-12-02, Release builds on a Mac mini under load
-5-110, five rounds of 8 tries each, main and the change taking turns): the scrubber is at 29 ms
-median (3 of 40 tries over 40 ms) and the volume at 39 ms (14 of 40 over 40 ms). The artist link
-stays at 52-57 ms: a cached artist's page is built in full in the click's frame.
+Clicks in the player bar after #678 and #726 (2026-12-02, Release builds of 0.8.116 with and
+without #798's volume model taking turns, five rounds of 8 tries each, on a Mac mini under load
+5-110): the scrubber is at 29 ms median (3 of 40 tries over 40 ms) and the volume at 39 ms (14 of
+40 over 40 ms). The artist link stays at 52-57 ms: a cached artist's page is built in full in the
+click's frame.
 
 - The volume has its own model (`PlaybackVolumeModel`, like the position's since #409), which only
   the slider reads (#798). Before, every new value, each step of a drag too, re-rendered the whole

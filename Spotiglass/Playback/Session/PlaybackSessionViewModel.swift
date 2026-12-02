@@ -1311,3 +1311,14 @@ final class PlaybackSessionViewModel: ObservableObject {
         }
     }
 }
+
+/// The in-app player's volume, 0...1. Kept apart from ``PlaybackSessionViewModel`` like
+/// ``PlaybackProgressModel``: a click or drag in the volume slider changes it many times, and only
+/// the slider shows it, so a new volume re-renders the slider, not the whole player bar and every
+/// other view that observes the session (#798).
+@MainActor
+final class PlaybackVolumeModel: ObservableObject {
+    /// Only the session sets it, through `setPlaybackVolume`, which also saves it and sends it to
+    /// the player.
+    @Published fileprivate(set) var value: Double = 1
+}

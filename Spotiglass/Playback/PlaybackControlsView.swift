@@ -1822,3 +1822,16 @@ private struct OpenSettingsReader<Content: View>: View {
         content(openSettings)
     }
 }
+
+/// Hands its content the current volume and re-renders only that content when it changes (#798).
+struct PlaybackVolumeReader<Content: View>: View {
+    @ObservedObject var volume: PlaybackVolumeModel
+    @ViewBuilder let content: (Double) -> Content
+
+    var body: some View {
+        #if DEBUG
+            let _ = ViewBodyTally.record("PlaybackVolumeReader")
+        #endif
+        content(volume.value)
+    }
+}
