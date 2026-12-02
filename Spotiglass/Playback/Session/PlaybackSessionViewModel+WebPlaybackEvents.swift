@@ -249,7 +249,9 @@ extension PlaybackSessionViewModel {
                 ErrorMessage(
                     title: SpotiglassL10n.string("app.connection.paused.title"),
                     message: message,
-                    action: .reconnect
+                    action: .reconnect,
+                    // A wait, not a failure: the bar shows it calmly (#623).
+                    isWaiting: true
                 ))
         case .accountError(let message):
             cancelPlaybackHostConnectTimeout()

@@ -82,6 +82,52 @@ final class PlaylistBrowserShellViewsTests: XCTestCase {
         XCTAssertNoThrow(try sidebar.inspect().find(text: "Daily"))
     }
 
+    /// #623: while the Spotify sign-in was paused, the account lookup behind the pins failed and
+    /// the sidebar said "Could not load your pinned items." with Retry, although the pins come
+    /// back by themselves once the sign-in does. Paused: no failure line. Not paused: as before.
+    func testPinnedFailureLineHidesWhileTheSignInIsPaused() throws {
+        let browserVM = PlaylistBrowserViewModel(
+            api: MockBrowsingAPI(playlistResults: [], trackResults: [:]),
+            cache: MockBrowsingCache()
+        )
+        let playbackVM = PlaybackSessionViewModel(
+            provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI(), webCommander: MockWebPlaybackCommander()))
+        let store = PinnedItemsStore(cache: InMemoryPinnedItemsCache())
+        store.reportBindingFailure()
+        XCTAssertTrue(store.didFailToBind)
+        let liked = PlaylistRowViewModel(likedSongsOwnerDisplay: "You", totalTrackCount: nil, artworkURL: nil)
+        let failureLine = SpotiglassL10n.string("browser.pinned.loadFailed")
+
+        func sidebar(signInPaused: Bool) -> some View {
+            PlaylistBrowserSidebar(
+                viewModel: browserVM,
+                playbackViewModel: playbackVM,
+                libraryRowOrder: [LibrarySidebarOrder.homeToken],
+                signInPaused: signInPaused,
+                retryPinnedBinding: {},
+                likedSongsStubRow: liked,
+                playlistSummaryFromRow: { row in
+                    MusicPlaylistSummary(
+                        id: row.id, name: row.title, ownerID: "o", ownerName: row.owner,
+                        imageURL: nil, trackCount: 0, snapshotID: row.snapshotID)
+                },
+                onLibraryAppear: {},
+                onSidebarListSelectionChange: { _, _ in },
+                moveLibraryRows: { _, _ in },
+                pinDroppedTransfers: { _ in false }
+            )
+            .pinnedItemsStore(store)
+        }
+
+        let paused = sidebar(signInPaused: true)
+        ViewTestHost.host(paused, size: CGSize(width: 280, height: 480))
+        XCTAssertThrowsError(try paused.inspect().find(text: failureLine))
+
+        let failed = sidebar(signInPaused: false)
+        ViewTestHost.host(failed, size: CGSize(width: 280, height: 480))
+        XCTAssertNoThrow(try failed.inspect().find(text: failureLine))
+    }
+
     func testDetailWithQueueSplitHostsMainColumn() throws {
         let browserVM = PlaylistBrowserViewModel(
             api: MockBrowsingAPI(playlistResults: [], trackResults: [:]),

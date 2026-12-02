@@ -11,6 +11,9 @@ struct PlaylistBrowserSidebar: View {
     /// the pins by the Library section alone, so a pin renders that section and not the sidebar
     /// with every playlist row (#797).
     let libraryRowOrder: [String]
+    /// While the Spotify sign-in is paused the account lookup can't work, and the pins come
+    /// back by themselves once it does: no failure line then (#623).
+    var signInPaused: Bool = false
     var retryPinnedBinding: (() -> Void)? = nil
 
     let likedSongsStubRow: PlaylistRowViewModel
@@ -123,7 +126,7 @@ struct PlaylistBrowserSidebar: View {
         }
         // The account lookup behind the pinned list failed: the empty Library section says so
         // and offers a retry instead of looking like an account with no pins (#133).
-        if store.didFailToBind {
+        if store.didFailToBind && !signInPaused {
             HStack(spacing: SpotiglassDesign.spacingXS) {
                 Text(SpotiglassL10n.string("browser.pinned.loadFailed"))
                     .font(.caption)

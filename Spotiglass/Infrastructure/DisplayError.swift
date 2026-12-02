@@ -28,6 +28,9 @@ struct ErrorMessage: Equatable {
     var lockedPlaylist: LockedPlaylistInfo?
     /// One command failed and the thing itself is fine: shown for a moment, not kept (#430).
     var isMomentary = false
+    /// Nothing is wrong: it waits for something outside the app (a paused sign-in) and starts
+    /// again by itself, so it is shown calmly, not as a warning (#623).
+    var isWaiting = false
 
     /// `title` names the failure in the log and on a full page; a banner or toast shows only
     /// the message, so most of them leave the general title.
@@ -37,7 +40,8 @@ struct ErrorMessage: Equatable {
         action: Action? = nil,
         diagnosticDetails: String? = nil,
         lockedPlaylist: LockedPlaylistInfo? = nil,
-        isMomentary: Bool = false
+        isMomentary: Bool = false,
+        isWaiting: Bool = false
     ) {
         self.titleText = LocalizedText(title())
         self.messageText = LocalizedText(message())
@@ -45,6 +49,7 @@ struct ErrorMessage: Equatable {
         self.diagnosticDetails = diagnosticDetails
         self.lockedPlaylist = lockedPlaylist
         self.isMomentary = isMomentary
+        self.isWaiting = isWaiting
     }
 
     /// A browsing failure: Retry or nothing.
@@ -88,6 +93,7 @@ struct DisplayError: Error, Equatable, Identifiable {
     var diagnosticDetails: String? { content.diagnosticDetails }
     var lockedPlaylist: LockedPlaylistInfo? { content.lockedPlaylist }
     var isMomentary: Bool { content.isMomentary }
+    var isWaiting: Bool { content.isWaiting }
 
     /// The same reported failure, told differently: a view model that learns more about where
     /// it is shown (no Reconnect on this player) changes the words without a second log line.

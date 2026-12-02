@@ -100,6 +100,8 @@ struct PlaylistBrowserView: View {
     let sidebarHeader: AnyView?
     /// Goes up each time a paused sign-in comes back: what failed while it was paused loads again.
     let signInResumptions: Int
+    /// True while the Spotify sign-in is paused (offline or Spotify busy, #593).
+    let signInPaused: Bool
 
     private func requestCreatePlaylist(_ rows: [TrackRowViewModel]) {
         newPlaylistInitialRows = rows
@@ -126,6 +128,7 @@ struct PlaylistBrowserView: View {
         disconnectSwitchesTo: MusicService? = nil,
         sidebarHeader: AnyView? = nil,
         signInResumptions: Int = 0,
+        signInPaused: Bool = false,
         widthSampler: BrowserWidthSampler = BrowserWidthSampler()
     ) {
         let playbackViewModel = playbackHost.playbackViewModel
@@ -147,6 +150,7 @@ struct PlaylistBrowserView: View {
         self.disconnectSwitchesTo = disconnectSwitchesTo
         self.sidebarHeader = sidebarHeader
         self.signInResumptions = signInResumptions
+        self.signInPaused = signInPaused
         _browserWidthSampler = State(initialValue: widthSampler)
     }
 
@@ -189,6 +193,7 @@ struct PlaylistBrowserView: View {
                 viewModel: viewModel,
                 playbackViewModel: playbackViewModel,
                 libraryRowOrder: libraryRowOrder,
+                signInPaused: signInPaused,
                 retryPinnedBinding: {
                     Task { await bindPinnedStoreToCurrentUser() }
                 },

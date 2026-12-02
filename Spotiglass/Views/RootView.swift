@@ -747,7 +747,8 @@ struct RootView: View {
                 signOut: signOutAction,
                 disconnectSwitchesTo: spotifyDisconnectSwitchesTo,
                 sidebarHeader: AnyView(spotifySidebarHeader),
-                signInResumptions: spotifySignInResumptions
+                signInResumptions: spotifySignInResumptions,
+                signInPaused: isSpotifySignInPaused
             )
             // Another account's sign-in is a new browser, not the old one with its selection (#629).
             .id(viewModel.spotifyAccountSwitches)
@@ -835,6 +836,11 @@ struct RootView: View {
 
     /// The service switcher, and under it one calm line while the sign-in is paused (offline or
     /// Spotify busy): the library stays, and the line says it tries again by itself (#593).
+    private var isSpotifySignInPaused: Bool {
+        if case .paused = spotifyState { return true }
+        return false
+    }
+
     private var spotifySidebarHeader: some View {
         VStack(alignment: .leading, spacing: SpotiglassDesign.spacingXS) {
             serviceSwitcher
