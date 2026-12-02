@@ -398,6 +398,15 @@ final class SkipPreviewTests: XCTestCase {
             "the pause I pressed stays on the bar")
         XCTAssertEqual(
             fixture.session.currentNowPlaying?.positionMilliseconds, 42_000, "B played on until my pause, not after")
+
+        // A resume Spotify refuses goes back to B paused, not to C, which Spotify never played.
+        await fixture.session.requestTogglePlayPause()?.value
+        fixture.session.handle(
+            .playerCommandFailed(command: "resume", message: "failed", id: fixture.session.playPauseRequestSerial))
+        XCTAssertEqual(shownURI(fixture.session), "spotify:track:b")
+        XCTAssertEqual(fixture.session.currentNowPlaying?.positionMilliseconds, 42_000)
+        XCTAssertFalse(
+            PlaylistBrowserPlaybackHelpers.isCurrentlyPlaying(connectionState: fixture.session.connectionState))
     }
 
     // I pause 1 s into the preview and Spotify answers neither the pause nor the skip. At 4 s the

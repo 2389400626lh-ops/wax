@@ -171,8 +171,13 @@ extension PlaybackSessionViewModel {
         // A player whose state is only read (another device took over) decides the bar itself.
         guard ownsPlaybackHostGeneration(preview.hostGeneration), !isPlayerStateRead else { return }
         guard let held = preview.heldReport else {
-            setConnectionState(
-                Self.state(preview.stateBefore, movedOnBy: played, paused: pausedMeanwhile))
+            let restored = Self.state(preview.stateBefore, movedOnBy: played, paused: pausedMeanwhile)
+            // What the page has, on the song it really has: a press it answered meanwhile left
+            // the preview song there, which a refused press later would put on the bar.
+            if let pageReported = pageReportedPlayState {
+                pageReportedPlayState = Self.state(restored, movedOnBy: .zero, paused: Self.isPaused(pageReported))
+            }
+            setConnectionState(restored)
             return
         }
         guard case .stateChanged(let nowPlaying, let isPaused, let nextTracks, let previousTracks) = held.event else {
