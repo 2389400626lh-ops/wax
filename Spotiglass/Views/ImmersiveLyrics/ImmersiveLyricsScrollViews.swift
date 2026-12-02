@@ -394,6 +394,10 @@ struct ImmersiveLyricsTimedLyricsScrollView: View {
     /// become tappable buttons that seek playback there.
     var onSeek: ((Int) -> Void)? = nil
 
+    /// The hold label's width, kept for the whole list: each line step moves the label to the
+    /// next line with the same text, which then needs no measuring and laying out again (#879).
+    @State private var holdLabelWidth: CGFloat = 0
+
     init(
         renderModel: LyricsScrollRenderModel,
         maxHeight: CGFloat,
@@ -420,9 +424,15 @@ struct ImmersiveLyricsTimedLyricsScrollView: View {
             LazyVStack(alignment: .leading, spacing: lyricsTextSize.timedLineSpacing) {
                 ForEach(renderModel.lines) { line in
                     lyricLine(line, engageAutoCenter: engageAutoCenter)
+                        #if DEBUG
+                            // A line built anew, as opposed to restyled (#879).
+                            .onAppear { ViewBodyTally.record("LyricsLine.appeared:\(line.id)") }
+                        #endif
                         .modifier(
                             LyricsTimingHighlight(
-                                shiftMs: line.isActive ? renderModel.holdShiftMs : nil
+                                shiftMs: line.isActive ? renderModel.holdShiftMs : nil,
+                                labelWidth: holdLabelWidth,
+                                measuredLabelWidth: { holdLabelWidth = $0 }
                             )
                         )
                         .id(line.id)
@@ -466,6 +476,10 @@ struct ImmersiveLyricsTimedLyricsScrollView: View {
 struct LyricsTimingHighlight: ViewModifier {
     /// Set on the held line only.
     let shiftMs: Int?
+    /// The label's width, kept clear at the end of the line so a long line wraps before it.
+    let labelWidth: CGFloat
+    /// Called with the label's width when it is measured anew.
+    let measuredLabelWidth: (CGFloat) -> Void
 
     /// How far the box reaches past the line on each side. The lyrics leave at least this much
     /// room beside them, in the main window and the pop-out.
@@ -481,16 +495,17 @@ struct LyricsTimingHighlight: ViewModifier {
             }
     }
 
-    /// The label's width, kept clear at the end of the line so a long line wraps before it.
-    @State private var labelWidth: CGFloat = 0
-
+    /// One shape for held and other lines alike: a line the highlight reaches or leaves keeps its
+    /// views (its button, hover region and text) and only gains or loses the box and label. An
+    /// `if` around `content` would make each of the two lines a new view on every line step of a
+    /// hold, built again from scratch (#879).
     func body(content: Content) -> some View {
-        if let shiftMs {
-            let label = LyricsTimingHold.label(forShiftMs: shiftMs)
-            // The box is drawn around the line without changing its height.
-            content
-                .padding(.trailing, labelWidth + SpotiglassDesign.spacingS)
-                .overlay(alignment: .trailing) {
+        let label = shiftMs.map(LyricsTimingHold.label(forShiftMs:))
+        // The box is drawn around the line without changing its height.
+        content
+            .padding(.trailing, label == nil ? 0 : labelWidth + SpotiglassDesign.spacingS)
+            .overlay(alignment: .trailing) {
+                if let label {
                     Text(label)
                         .font(.callout.weight(.semibold))
                         .monospacedDigit()
@@ -499,17 +514,19 @@ struct LyricsTimingHighlight: ViewModifier {
                         .padding(.vertical, SpotiglassDesign.spacingXS)
                         .background(.black.opacity(0.55), in: Capsule())
                         .fixedSize()
-                        .onGeometryChange(for: CGFloat.self, of: \.size.width) { labelWidth = $0 }
+                        .onGeometryChange(for: CGFloat.self, of: \.size.width) { width in
+                            if labelWidth != width { measuredLabelWidth(width) }
+                        }
                 }
-                .background {
+            }
+            .background {
+                if label != nil {
                     Self.box
                         .padding(.vertical, -SpotiglassDesign.spacingS)
                         .padding(.horizontal, -Self.boxOverhang)
                 }
-                .accessibilityValue(Text(label))
-        } else {
-            content
-        }
+            }
+            .accessibilityValue(label.map { Text($0) } ?? Text(verbatim: ""))
     }
 }
 
@@ -617,8 +634,13 @@ struct ImmersiveLyricsLineText: View {
     var body: some View {
         Text(text)
             .font(font)
-            .foregroundStyle(.white.opacity(opacity))
+            // The fade by distance is the line's opacity rather than its text colour: a new colour
+            // is new text content, which `.interpolate` below redraws glyph by glyph on every line
+            // a step moves. Only the two lines whose font changes need that (#879). For white
+            // text the two look the same.
+            .foregroundStyle(.white)
             .blur(radius: blurRadius)
+            .opacity(opacity)
             .scaleEffect(scale, anchor: .leading)
             // Soft white halo around the active line — disappears smoothly for non-active lines.
             .shadow(
