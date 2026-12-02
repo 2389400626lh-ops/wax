@@ -43,11 +43,35 @@ final class PlaybackTransportSeekRepeatShuffleTests: XCTestCase {
 
         // `seek(to:)` only queues the intent and starts the dispatch task, which can't run
         // before this test suspends: all three seeks are queued before the first is sent.
-        // A seek that arrives while another one is in flight isn't coalesced yet.
         await viewModel.seek(to: 10_000)
         await viewModel.seek(to: 20_000)
         await viewModel.seek(to: 30_000)
         XCTAssertTrue(api.seekCallTimestamps.isEmpty, "no seek should be sent before the test suspends")
+        await viewModel.seekDispatchTask?.value
+
+        let seeks = api.actions.filter { $0.hasPrefix("seek:") }
+        XCTAssertEqual(seeks, ["seek:device-1:10000", "seek:device-1:30000"])
+    }
+
+    /// #559: seeks that arrive while the first one is still out replace each other, so only the
+    /// first and the latest are sent. Before the fix the second took the free "next" slot and
+    /// went out too: `[10000, 20000, 30000]`.
+    func testSeeksSentWhileOneIsInFlightCoalesceToTheLatest() async {
+        let api = MockPlaybackAPI()
+        let firstSeek = MockCallHold()
+        api.onSeekAttempt = { _ in await firstSeek.pass() }
+        let viewModel = PlaybackSessionViewModel(
+            provider: SpotifyPlaybackProvider(playbackAPI: api, webCommander: MockWebPlaybackCommander()),
+            seekRateLimitInterval: .zero,
+            seekDeduplicationWindowMilliseconds: 0
+        )
+        viewModel.handle(.ready(deviceID: "device-1"))
+
+        await viewModel.seek(to: 10_000)
+        await firstSeek.entered.wait()
+        await viewModel.seek(to: 20_000)
+        await viewModel.seek(to: 30_000)
+        firstSeek.release()
         await viewModel.seekDispatchTask?.value
 
         let seeks = api.actions.filter { $0.hasPrefix("seek:") }
