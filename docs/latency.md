@@ -144,7 +144,7 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 |---|---|---|---|---|
 | `playback.toggle.key` | Space pauses or resumes | 40-48 → 31-34 → 29-31 | 43-50 → 32-36 → 30-38 | #678, #726§ |
 | `playback.toggle.click` | Click the play/pause button | 39-47 → 31-35 → 32-34 | 41-47 → 35-38 → 33-42 | #678, #726§ |
-| `playback.next` | ⇧⌘→ skips to the next song | 37 | 39 | fixed in #687 (was never) |
+| `playback.next` | ⇧⌘→ skips to the next song | 37 → 46-48 | 39 → 50-51 | #704 (fixed in #687, was never; over 50 again at the probe's full window size since #801) |
 | `playback.previous` | ⇧⌘← goes back a song | 38 | 39-53 | #704 (was never; shows at once since #687) |
 | `playback.seek` | ⌘→ jumps ahead in the song | 24-30 → 24-29 | 30-46 → 26-45 | #730 (was never) |
 | `playback.shuffle` | ⌥⌘S turns shuffle on or off | 38-55 → 25-33 | 42-59 → 26-35 | #730 (was never) |
@@ -152,7 +152,7 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `palette.open` | ⌘K opens the command palette | 79 → 26 | 88 → 36 | #671 |
 | `palette.type` | Typing a letter in the palette | 71* → 41 | never → 44 | #671 |
 | `palette.close` | Esc closes the palette | 72 → 37 | 78 → 46 | #671 |
-| `sidebar.toggle` | ⌘S hides or shows the sidebar | 81 → 43 | 83 → 43 | #672 |
+| `sidebar.toggle` | ⌘S hides or shows the sidebar | 81 → 43 → 40-51 | 83 → 43 → 51-54 | #672, now #873 (at full window size) |
 | `queue.toggle` | ⌥⌘Q opens or closes the queue | 72 → 52† | 77 → 61† | #673 |
 | `lyrics.toggle` | ⌥⌘L opens or closes the lyrics | 37 → 35 | 40 → 38 | fixed in #674 (was 114 / 123)‡, #870 |
 | `page.search` | ⌘F opens Search | 86 | 89 | #675 |
@@ -364,6 +364,19 @@ click's frame.
   the scrubber slower in every round (31 ms median against 29, 9 tries over 40 ms against 3): the
   seek already shows in the click's first frame. Opening the artist in the click's own turn made
   that click slower too (98 ms), since the page then also finished loading before the first frame.
+
+Next song and the sidebar at the probe's full 1320×860 window (2026-12-02, Release 0.8.134, three
+runs of 8 tries each, load 5-8, median / checked): ⇧⌘→ 46-48 / 50-51 ms, ⌘S 40-51 / 51-54. Both
+were measured under 50 on a smaller window before #801 sized it. They're listed again:
+
+- ⇧⌘→ pays for the lyrics built ahead and kept in the window while closed (#674): with them off its
+  median drops to 33-36 ms, though single tries still reach 48-50. That's the same cost as ⇧⌘←,
+  so #704 tracks both and both come out of `known` with it.
+- ⌘S isn't the lyrics: with them off it stays at 42-44 ms median. A Time Profiler trace of 80
+  presses shows one layout pass of 22-27 ms in the frame that shows the sidebar, almost all of it
+  SwiftUI updating the window's view graph at the new width. Wax's own view bodies in that pass
+  take about 3 ms (the browser's 0.7 ms, the Home cards and rows under 1 ms), and the sidebar list
+  reconfiguring its rows another 2.5 ms. So there's no single piece to cut; #873 tracks it.
 
 ## The sound (Apple Music)
 
