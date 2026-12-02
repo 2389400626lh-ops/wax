@@ -71,7 +71,7 @@ final class PlaylistBrowserNarrowWindowTests: XCTestCase {
             sidebarHeader: header,
             widthSampler: sampler
         )
-        .environmentObject(store)
+        .pinnedItemsStore(store)
         .environmentObject(settings)
         .environmentObject(LyricsOverlayController())
 

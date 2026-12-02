@@ -95,7 +95,7 @@ final class WindowResizeCostTests: XCTestCase {
             commandPaletteManager: CommandPaletteManager(),
             signOut: {}
         )
-        .environmentObject(store)
+        .pinnedItemsStore(store)
         .environmentObject(hostedLyrics ?? LyricsOverlayController())
         .environmentObject(try ViewTestHost.makeSettingsStore())
         ViewBodyTally.counts = [:]
@@ -274,7 +274,7 @@ final class WindowResizeCostTests: XCTestCase {
                 provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI()), playbackSession: playback),
             hasPlaybackDevice: false
         )
-        .environmentObject(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
+        .pinnedItemsStore(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
         ViewBodyTally.counts = [:]
         let controller = ViewTestHost.host(view, size: CGSize(width: 900, height: 600))
         let window = try XCTUnwrap(controller.view.window, file: file, line: line)

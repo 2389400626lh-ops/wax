@@ -256,6 +256,7 @@
 		P10000000000000000000003 /* PinnedItemTransfer.swift in Sources */ = {isa = PBXBuildFile; fileRef = P10000000000000000000013 /* PinnedItemTransfer.swift */; };
 		P10000000000000000000004 /* PinnedItemsCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = P10000000000000000000014 /* PinnedItemsCache.swift */; };
 		P10000000000000000000005 /* PinnedItemsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = P10000000000000000000015 /* PinnedItemsStore.swift */; };
+		F79700000000000000000003 /* PinnedItemsObservation.swift in Sources */ = {isa = PBXBuildFile; fileRef = F79700000000000000000004 /* PinnedItemsObservation.swift */; };
 		SRC0000000000000000000017 /* LibraryRowOrderStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = SRC0000000000000000080017 /* LibraryRowOrderStore.swift */; };
 		P10000000000000000000006 /* PinnedRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = P10000000000000000000016 /* PinnedRowView.swift */; };
 		P10000000000000000000007 /* LibrarySidebarOrder.swift in Sources */ = {isa = PBXBuildFile; fileRef = P10000000000000000000017 /* LibrarySidebarOrder.swift */; };
@@ -467,6 +468,7 @@
 		F67200000000000000000001 /* SidebarToggleRenderScopeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F67200000000000000000002 /* SidebarToggleRenderScopeTests.swift */; };
 		FD3BFDB15E786004C17999E9 /* SkippedVersionsReleaseNotes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 065261C44AAA63BBB061DCB3 /* SkippedVersionsReleaseNotes.swift */; };
 		D769CD2EBD0AAE504BCFC47C /* SkippedVersionsReleaseNotesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C9AC0B2E2C508A975D9FC42 /* SkippedVersionsReleaseNotesTests.swift */; };
+		F79700000000000000000001 /* PinRenderScopeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F79700000000000000000002 /* PinRenderScopeTests.swift */; };
 		TST00000000000000000800D0 /* ScrubberViewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST00000000000000000800D1 /* ScrubberViewTests.swift */; };
 		TST00000000000000000800C0 /* MusicServiceStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST00000000000000000800C1 /* MusicServiceStoreTests.swift */; };
 		TST00000000000000000001B1 /* PlaylistBrowserLibraryEditsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST00000000000000000101B1 /* PlaylistBrowserLibraryEditsTests.swift */; };
@@ -783,6 +785,7 @@
 		P10000000000000000000013 /* PinnedItemTransfer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinnedItemTransfer.swift; sourceTree = "<group>"; };
 		P10000000000000000000014 /* PinnedItemsCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinnedItemsCache.swift; sourceTree = "<group>"; };
 		P10000000000000000000015 /* PinnedItemsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinnedItemsStore.swift; sourceTree = "<group>"; };
+		F79700000000000000000004 /* PinnedItemsObservation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinnedItemsObservation.swift; sourceTree = "<group>"; };
 		SRC0000000000000000080017 /* LibraryRowOrderStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryRowOrderStore.swift; sourceTree = "<group>"; };
 		P10000000000000000000016 /* PinnedRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinnedRowView.swift; sourceTree = "<group>"; };
 		P10000000000000000000017 /* LibrarySidebarOrder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibrarySidebarOrder.swift; sourceTree = "<group>"; };
@@ -885,6 +888,7 @@
 		F67200000000000000000002 /* SidebarToggleRenderScopeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarToggleRenderScopeTests.swift; sourceTree = "<group>"; };
 		065261C44AAA63BBB061DCB3 /* SkippedVersionsReleaseNotes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkippedVersionsReleaseNotes.swift; sourceTree = "<group>"; };
 		0C9AC0B2E2C508A975D9FC42 /* SkippedVersionsReleaseNotesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkippedVersionsReleaseNotesTests.swift; sourceTree = "<group>"; };
+		F79700000000000000000002 /* PinRenderScopeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinRenderScopeTests.swift; sourceTree = "<group>"; };
 		TST00000000000000000800D1 /* ScrubberViewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrubberViewTests.swift; sourceTree = "<group>"; };
 		TST00000000000000000800C1 /* MusicServiceStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicServiceStoreTests.swift; sourceTree = "<group>"; };
 		TST00000000000000000101B1 /* PlaylistBrowserLibraryEditsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistBrowserLibraryEditsTests.swift; sourceTree = "<group>"; };
@@ -1281,6 +1285,7 @@
 				F73000000000000000000002 /* RootViewRenderScopeTests.swift */,
 				F73000000000000000000006 /* MenuOnlyShortcutsTests.swift */,
 				0C9AC0B2E2C508A975D9FC42 /* SkippedVersionsReleaseNotesTests.swift */,
+				F79700000000000000000002 /* PinRenderScopeTests.swift */,
 				TST00000000000000000800D1 /* ScrubberViewTests.swift */,
 				86D387C17B543FD31C6C6E27 /* ServiceNeutralBrowsingTests.swift */,
 				D614C9B833214402B058244D /* SettingsLanguageSwitchTests.swift */,
@@ -1688,6 +1693,7 @@
 				P10000000000000000000013 /* PinnedItemTransfer.swift */,
 				P10000000000000000000014 /* PinnedItemsCache.swift */,
 				P10000000000000000000015 /* PinnedItemsStore.swift */,
+				F79700000000000000000004 /* PinnedItemsObservation.swift */,
 				SRC0000000000000000080017 /* LibraryRowOrderStore.swift */,
 				P10000000000000000000016 /* PinnedRowView.swift */,
 				P10000000000000000000017 /* LibrarySidebarOrder.swift */,
@@ -2001,6 +2007,7 @@
 				P10000000000000000000003 /* PinnedItemTransfer.swift in Sources */,
 				P10000000000000000000004 /* PinnedItemsCache.swift in Sources */,
 				P10000000000000000000005 /* PinnedItemsStore.swift in Sources */,
+				F79700000000000000000003 /* PinnedItemsObservation.swift in Sources */,
 				SRC0000000000000000000017 /* LibraryRowOrderStore.swift in Sources */,
 				P10000000000000000000006 /* PinnedRowView.swift in Sources */,
 				P10000000000000000000007 /* LibrarySidebarOrder.swift in Sources */,
@@ -2198,6 +2205,7 @@
 				F73000000000000000000001 /* RootViewRenderScopeTests.swift in Sources */,
 				F73000000000000000000005 /* MenuOnlyShortcutsTests.swift in Sources */,
 				D769CD2EBD0AAE504BCFC47C /* SkippedVersionsReleaseNotesTests.swift in Sources */,
+				F79700000000000000000001 /* PinRenderScopeTests.swift in Sources */,
 				TST00000000000000000800D0 /* ScrubberViewTests.swift in Sources */,
 				86370D0FBE489A0D0A054DD9 /* ServiceNeutralBrowsingTests.swift in Sources */,
 				515545A0C26A278485622323 /* SettingsLanguageSwitchTests.swift in Sources */,

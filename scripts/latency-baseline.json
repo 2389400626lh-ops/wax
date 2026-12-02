@@ -45,10 +45,6 @@
       "issue": 799,
       "measuredMs": 60
     },
-    "palette.pin": {
-      "issue": 797,
-      "measuredMs": 79
-    },
     "playback.previous": {
       "issue": 704,
       "measuredMs": 53

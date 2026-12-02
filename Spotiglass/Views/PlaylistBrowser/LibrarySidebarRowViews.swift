@@ -112,6 +112,9 @@ struct PinnedSidebarLibraryRow: View {
     @Environment(\.spotiglassLocale) private var spotiglassLocale
 
     var body: some View {
+        #if DEBUG
+            let _ = ViewBodyTally.record("PinnedSidebarLibraryRow:\(item.id)")
+        #endif
         PinnedRowView(
             item: item,
             isSelected: isSelected,

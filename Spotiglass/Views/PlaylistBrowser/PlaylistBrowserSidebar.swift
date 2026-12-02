@@ -7,18 +7,11 @@ struct PlaylistBrowserSidebar: View {
     /// playlist follows ``PlaybackSessionViewModel/activePlaylistID`` alone (#422).
     let playbackViewModel: PlaybackSessionViewModel
 
-    let libraryRows: [LibrarySidebarRow]
-    /// Set when the account lookup behind the pinned list failed, so the empty
-    /// Library section can say so and offer a retry instead of looking like an
-    /// account with no pins (#133).
-    var pinnedBindingFailed: Bool = false
+    /// The order the Library's pins and Home were dragged into. The rows themselves are read from
+    /// the pins by the Library section alone, so a pin renders that section and not the sidebar
+    /// with every playlist row (#797).
+    let libraryRowOrder: [String]
     var retryPinnedBinding: (() -> Void)? = nil
-    /// Says the pins file could not be fully read and names the copy kept of it (#597).
-    var pinnedFileNotice: DisplayError? = nil
-    /// The copy the notice names, for Reveal in Finder; `nil` when it names none.
-    var pinnedKeptCopy: URL? = nil
-    /// Hides the line naming the kept copy, as in Settings (#619).
-    var dismissPinnedKeptCopy: (() -> Void)? = nil
 
     let likedSongsStubRow: PlaylistRowViewModel
     let playlistSummaryFromRow: (PlaylistRowViewModel) -> MusicPlaylistSummary
@@ -46,40 +39,8 @@ struct PlaylistBrowserSidebar: View {
                     // top and never joins the drag-to-reorder group.
                     SidebarDestinationRow(titleKey: "browser.search", systemImage: "magnifyingglass")
                         .tag(SidebarSelection.search)
-                    ForEach(libraryRows) { row in
-                        libraryRow(row)
-                            .tag(row.sidebarSelectionTag)
-                    }
-                    .onMove { source, destination in
-                        moveLibraryRows(source, destination)
-                    }
-                    if pinnedBindingFailed {
-                        HStack(spacing: SpotiglassDesign.spacingXS) {
-                            Text(SpotiglassL10n.string("browser.pinned.loadFailed"))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            Spacer(minLength: 0)
-                            Button(SpotiglassL10n.string("browser.retry")) {
-                                retryPinnedBinding?()
-                            }
-                            .buttonStyle(.link)
-                            .font(.caption)
-                        }
-                    }
-                    if let pinnedFileNotice {
-                        if let pinnedKeptCopy {
-                            BannerLine(pinnedFileNotice.message, actionsBelow: true) {
-                                Button(SpotiglassL10n.string("settings.file.reveal")) {
-                                    NSWorkspace.shared.activateFileViewerSelecting([pinnedKeptCopy])
-                                }
-                                if let dismissPinnedKeptCopy {
-                                    Button(
-                                        SpotiglassL10n.string("settings.file.dismiss"), action: dismissPinnedKeptCopy)
-                                }
-                            }
-                        } else {
-                            ErrorBanner(error: pinnedFileNotice)
-                        }
+                    PinnedItemsReader { store in
+                        libraryRows(store)
                     }
                 } header: {
                     Text(SpotiglassL10n.string("browser.library"))
@@ -146,6 +107,49 @@ struct PlaylistBrowserSidebar: View {
                     .padding(.horizontal, SpotiglassDesign.spacingXS)
                     .padding(.bottom, SpotiglassDesign.spacingXS)
                 }
+            }
+        }
+    }
+
+    /// The pins and Home in their order, and what the Library says when the pins couldn't load.
+    @ViewBuilder
+    private func libraryRows(_ store: PinnedItemsStore) -> some View {
+        ForEach(PlaylistBrowserLibraryActions.libraryRows(order: libraryRowOrder, pinnedItems: store.items)) { row in
+            libraryRow(row)
+                .tag(row.sidebarSelectionTag)
+        }
+        .onMove { source, destination in
+            moveLibraryRows(source, destination)
+        }
+        // The account lookup behind the pinned list failed: the empty Library section says so
+        // and offers a retry instead of looking like an account with no pins (#133).
+        if store.didFailToBind {
+            HStack(spacing: SpotiglassDesign.spacingXS) {
+                Text(SpotiglassL10n.string("browser.pinned.loadFailed"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                Button(SpotiglassL10n.string("browser.retry")) {
+                    retryPinnedBinding?()
+                }
+                .buttonStyle(.link)
+                .font(.caption)
+            }
+        }
+        // The pins file could not be fully read; this names the copy kept of it (#597), with
+        // Reveal in Finder and a way to hide it, as in Settings (#619).
+        if let notice = store.fileNotice {
+            if let keptCopy = store.copyNamedInFileNotice {
+                BannerLine(notice.message, actionsBelow: true) {
+                    Button(SpotiglassL10n.string("settings.file.reveal")) {
+                        NSWorkspace.shared.activateFileViewerSelecting([keptCopy])
+                    }
+                    Button(SpotiglassL10n.string("settings.file.dismiss")) {
+                        store.dismissKeptCopyNotice()
+                    }
+                }
+            } else {
+                ErrorBanner(error: notice)
             }
         }
     }

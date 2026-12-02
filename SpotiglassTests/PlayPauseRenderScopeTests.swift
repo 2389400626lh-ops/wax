@@ -89,7 +89,7 @@ final class PlayPauseRenderScopeTests: XCTestCase {
             commandPaletteManager: CommandPaletteManager(),
             signOut: {}
         )
-        .environmentObject(store)
+        .pinnedItemsStore(store)
         .environmentObject(LyricsOverlayController())
         .environmentObject(try ViewTestHost.makeSettingsStore())
         let controller = ViewTestHost.host(view, size: CGSize(width: 1_600, height: 1_400))

@@ -161,7 +161,7 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `queue.playNow` | Play Now on a song in the queue (the bar shows it starting) | 29 | 33-36 | |
 | `switcher.open` | Click the service switcher (its list opens) | 21-22 | 26-27 | |
 | `palette.pick` | Return on a highlighted palette result (palette closed, page open) | 48-50 | 50-60 | #799 |
-| `palette.pin` | ⌘↩ on a highlighted palette result (the pin is there) | 67-76 | 74-79 | #797 |
+| `palette.pin` | ⌘↩ on a highlighted palette result (the pin is there) | 67-76 → 31 | 74-79 → 37 | #797 § |
 | `settings.colorScheme` | Click Light or Dark in Settings (the main window has turned) | 158-164 | 168-178 | #796 |
 | `settings.language` | Click another language in Settings (the app speaks it) | 157-169 | 162-177 | #796 |
 | `settings.shortcut` | Press a new shortcut in Settings' Keyboard page (the field shows it) | 94-96 → 21-29 | 102 → 36 | fixed in #815 |
@@ -204,6 +204,11 @@ the frame of the key press; saving them, refreshing the Keyboard page and the me
 the recording run right after that frame is committed.
 Two more Release runs of 0.8.120 with only that step (2026-12-02, load 65-81): median 20.3 ms in
 both, checked 20.9 and 34.5 ms.
+§ After #797, run with `palette.pick` on 2026-12-02, Release 0.8.119, at a load of 26-36 (Return on
+a result, in the same run: median 46, checked 47). A pin used to render the app's menu bar, the window from its root, the whole
+browser twice, the open page and every visible song row before it showed. Now it renders the new
+pin's row in the Library and the pinned item's own row: the views that show pins read them
+themselves, and the root and the browser only act on them.
 \* Run on its own; after the palette had been opened and closed 8 times, the letters never reached
 the field: ⌘K while the panel was still fading out brought that panel back without focusing its
 field. "→" is the time after #671, measured on 2026-11-25 in the same full run.

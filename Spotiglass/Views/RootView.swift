@@ -320,7 +320,9 @@ private final class SceneHostOwner: ObservableObject {
 @MainActor
 struct RootView: View {
     @EnvironmentObject private var viewModel: AuthViewModel
-    @EnvironmentObject private var pinnedStore: PinnedItemsStore
+    /// Not observed: the root acts on the pins but shows none of them, and observing them
+    /// rendered the whole window on every pin (#797).
+    @Environment(\.pinnedItemsStoreReference) private var pinnedStoreReference
     /// Owned for the window's life but not observed: see ``SceneHostOwner``.
     @StateObject private var sceneHostOwner: SceneHostOwner
     /// Counts the times a paused Spotify sign-in came back, so the library reloads what failed
@@ -344,6 +346,13 @@ struct RootView: View {
 
     private var commandPaletteManager: CommandPaletteManager {
         sceneHost.commandPaletteManager
+    }
+
+    private var pinnedStore: PinnedItemsStore {
+        guard let pinnedStoreReference else {
+            preconditionFailure("RootView needs .pinnedItemsStore(_:) above it")
+        }
+        return pinnedStoreReference
     }
 
     private var lyricsOverlayController: LyricsOverlayController {
@@ -646,9 +655,13 @@ struct RootView: View {
                 }
                 rebindPinsForActiveService()
             }
-            .onChange(of: pinnedStore.boundUserID) { _, userID in
-                guard let userID, let active = serviceStore.active, serviceStore.pendingAddition == nil else { return }
-                serviceStore.lastPinnedUserID[active] = userID
+            .background {
+                PinnedItemsChangeObserver(onBoundUserIDChange: { userID in
+                    guard let userID, let active = serviceStore.active, serviceStore.pendingAddition == nil else {
+                        return
+                    }
+                    serviceStore.lastPinnedUserID[active] = userID
+                })
             }
     }
 
@@ -831,7 +844,7 @@ struct RootView: View {
     )
     .environmentObject(SpotiglassSettingsStore(fileURL: settingsURL))
     .environmentObject(auth)
-    .environmentObject(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
+    .pinnedItemsStore(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
 }
 
 extension AppConnectionState {

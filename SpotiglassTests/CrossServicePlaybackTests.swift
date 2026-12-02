@@ -1080,7 +1080,7 @@ final class CrossServicePlaybackTests: XCTestCase {
             viewModel: browser, searchViewModel: search, playbackViewModel: playback, queueViewModel: queue,
             hasPlaybackDevice: true
         )
-        .environmentObject(pins)
+        .pinnedItemsStore(pins)
         let searchRows = try searchView.inspect().findAll(TrackListRow.self)
         XCTAssertEqual(try searchRows.map { try $0.actualView().isCurrent }, [true], "search")
 
@@ -1089,7 +1089,7 @@ final class CrossServicePlaybackTests: XCTestCase {
             viewModel: browser, playbackViewModel: playback, queueViewModel: queue,
             hasPlaybackDevice: true
         )
-        .environmentObject(pins)
+        .pinnedItemsStore(pins)
         let homeRows = try homeView.inspect().findAll(TrackListRow.self)
         XCTAssertEqual(try homeRows.map { try $0.actualView().isCurrent }, [true], "Home")
     }

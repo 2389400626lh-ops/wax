@@ -339,7 +339,7 @@ final class BrowserChromeViewsTests: XCTestCase {
             isPlaying: false,
             openArtist: { clicked = $0 }
         )
-        .environmentObject(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
+        .pinnedItemsStore(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
         ViewTestHost.host(row, size: CGSize(width: 520, height: 48))
         try row.inspect().find(button: "Bonobo").tap()
         let artist = try XCTUnwrap(clicked)
@@ -480,7 +480,7 @@ final class BrowserWindowTitleTests: XCTestCase {
             commandPaletteManager: CommandPaletteManager(),
             signOut: {}
         )
-        .environmentObject(store)
+        .pinnedItemsStore(store)
         .environmentObject(LyricsOverlayController())
         .environmentObject(try ViewTestHost.makeSettingsStore())
         .defaultAppStorage(ViewTestHost.appStorageDefaults)

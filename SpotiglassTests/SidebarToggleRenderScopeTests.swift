@@ -47,7 +47,7 @@ final class SidebarToggleRenderScopeTests: XCTestCase {
             commandPaletteManager: palette,
             signOut: {}
         )
-        .environmentObject(store)
+        .pinnedItemsStore(store)
         .environmentObject(LyricsOverlayController())
         let controller = ViewTestHost.host(view, size: CGSize(width: 1_600, height: 1_000))
         await AppKitTestSupport.settle()

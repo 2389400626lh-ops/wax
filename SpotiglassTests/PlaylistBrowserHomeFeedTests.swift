@@ -84,7 +84,7 @@ final class PlaylistBrowserHomeFeedTests: XCTestCase {
             browserViewModel: browserViewModel,
             sourcePlaylistID: nil
         )
-        .environmentObject(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
+        .pinnedItemsStore(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
 
         XCTAssertNoThrow(try menu.inspect().find(text: SpotiglassL10n.string("browser.addToPlaylist")))
         XCTAssertThrowsError(
@@ -209,7 +209,7 @@ final class PlaylistBrowserHomeFeedTests: XCTestCase {
                 commandPaletteManager: palette,
                 signOut: {}
             )
-            .environmentObject(store)
+            .pinnedItemsStore(store)
             .environmentObject(LyricsOverlayController())
             .environmentObject(try ViewTestHost.makeSettingsStore()),
             size: CGSize(width: 1_200, height: 800)

@@ -33,7 +33,9 @@ struct PlaylistsSidebarSectionContent: View {
     /// Not observed: each row reads by itself whether its playlist is the one playing, so
     /// play/pause re-renders that row only, not the whole section and every row (#422).
     let playbackViewModel: PlaybackSessionViewModel
-    @EnvironmentObject private var pinnedStore: PinnedItemsStore
+    /// Not observed: each row reads by itself whether its playlist is pinned, so a pin re-renders
+    /// that row only, not the whole section and every row (#797).
+    @Environment(\.pinnedItemsStoreReference) private var pinnedStore
     @State private var editingPlaylistID: String?
     @State private var editedPlaylistName = ""
     @FocusState private var isPlaylistNameFocused: Bool
@@ -113,9 +115,18 @@ struct PlaylistsSidebarSectionContent: View {
         .tag(SidebarSelection.likedSongs)
     }
 
-    @ViewBuilder
     private func playlistSidebarRow(playlist: PlaylistRowViewModel) -> some View {
-        let pinned = pinnedStore.isPinned(spotifyID: playlist.id, kind: .playlist)
+        PinnedValueReader(
+            fallback: false,
+            value: { [id = playlist.id] in $0.isPinned(spotifyID: id, kind: .playlist) },
+            content: { pinned in pinnablePlaylistRow(playlist: playlist, pinned: pinned) }
+        )
+        .tag(SidebarSelection.playlist(playlist.id))
+        .id(playlist.id)
+    }
+
+    @ViewBuilder
+    private func pinnablePlaylistRow(playlist: PlaylistRowViewModel, pinned: Bool) -> some View {
         let summary = playlistSummaryFromRow(playlist)
         playbackViewModel.playlistRow(playlist.id) { mark in
             PlaylistListRow(
@@ -130,8 +141,6 @@ struct PlaylistsSidebarSectionContent: View {
                     : nil
             )
         }
-        .tag(SidebarSelection.playlist(playlist.id))
-        .id(playlist.id)
         .draggable(PinnedItemTransfer(item: .playlist(summary))) {
             PinnedItemDragPill(item: .playlist(summary))
         }
@@ -151,9 +160,9 @@ struct PlaylistsSidebarSectionContent: View {
                 case .deletePlaylist:
                     viewModel.requestPlaylistDeletion(summary)
                 case .pin:
-                    pinnedStore.pin(.playlist(summary))
+                    pinnedStore?.pin(.playlist(summary))
                 case .unpin:
-                    pinnedStore.unpin(id: PinnedItem.id(forKind: .playlist, spotifyID: playlist.id))
+                    pinnedStore?.unpin(id: PinnedItem.id(forKind: .playlist, spotifyID: playlist.id))
                 }
             }
         }

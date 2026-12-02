@@ -51,7 +51,7 @@ final class PageChangeRenderScopeTests: XCTestCase {
                 commandPaletteManager: palette,
                 signOut: {}
             )
-            .environmentObject(store)
+            .pinnedItemsStore(store)
             .environmentObject(lyrics),
             size: CGSize(width: 1_600, height: 1_000)
         )

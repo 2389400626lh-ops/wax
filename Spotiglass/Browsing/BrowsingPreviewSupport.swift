@@ -132,7 +132,7 @@ final class PreviewPlaybackTokenProvider: PlaybackAccessTokenProviding, SpotifyA
             commandPaletteManager: CommandPaletteManager(),
             signOut: {}
         )
-        .environmentObject(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
+        .pinnedItemsStore(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
         .environmentObject(LyricsOverlayController())
     }
 #endif

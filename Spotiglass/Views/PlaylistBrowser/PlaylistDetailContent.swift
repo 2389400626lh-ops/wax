@@ -63,7 +63,8 @@ struct PlaylistDetailContent: View {
     /// track table can bind `List` selection to `selectedDetailTrackIDs`.
     @ObservedObject var browserViewModel: PlaylistBrowserViewModel
 
-    @EnvironmentObject private var pinnedStore: PinnedItemsStore
+    // Not observing the pins: the header's badge and menu read them themselves, so a pin from
+    // the palette doesn't render the page and its song list again (#797).
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.spotiglassLocale) private var spotiglassLocale
     /// One marks per list for the rows the table keeps (#683).
@@ -110,10 +111,6 @@ struct PlaylistDetailContent: View {
 
     private var headerPinnedItem: PinnedItem {
         PlaylistDetailHeaderPinning.item(for: detail.playlist)
-    }
-
-    private var isHeaderPinned: Bool {
-        pinnedStore.isPinned(id: headerPinnedItem.id)
     }
 
     private var supportsHeaderPinning: Bool {
@@ -297,16 +294,12 @@ struct PlaylistDetailContent: View {
                         isEmphasized: true
                     )
                     .overlay(alignment: .topTrailing) {
-                        if isHeaderPinned {
-                            PinnedBadge(scale: .prominent)
-                        }
+                        HeaderPinnedBadge(itemID: headerPinnedItem.id)
                     }
                 } else {
                     ArtworkView(url: detail.playlist.artworkURL, size: SpotiglassDesign.detailHeaderArtworkSize)
                         .overlay(alignment: .topTrailing) {
-                            if isHeaderPinned {
-                                PinnedBadge(scale: .prominent)
-                            }
+                            HeaderPinnedBadge(itemID: headerPinnedItem.id)
                         }
                 }
             }
@@ -338,8 +331,6 @@ struct PlaylistDetailContent: View {
                 supportsHeaderPinning: supportsHeaderPinning,
                 headerPinnedItem: headerPinnedItem,
                 tracksSurfaceKey: tracksSurfaceKey,
-                isHeaderPinned: isHeaderPinned,
-                pinnedStore: pinnedStore,
                 canRenamePlaylist: canRenamePlaylist,
                 onEditPlaylistName: beginPlaylistNameEditing,
                 deletablePlaylist: deletablePlaylist,
@@ -814,12 +805,30 @@ struct TrackOpsMenuItems: View {
     }
 }
 
+/// The header artwork's pin badge, reading the pins itself so the page doesn't have to (#797).
+private struct HeaderPinnedBadge: View {
+    let itemID: String
+
+    var body: some View {
+        PinnedValueReader(
+            fallback: false,
+            value: { [itemID] in $0.isPinned(id: itemID) },
+            content: { isPinned in
+                if isPinned {
+                    PinnedBadge(scale: .prominent)
+                }
+            }
+        )
+    }
+}
+
 struct LibraryHeaderPinningModifier: ViewModifier {
     let supportsHeaderPinning: Bool
     let headerPinnedItem: PinnedItem
     let tracksSurfaceKey: String
-    let isHeaderPinned: Bool
-    let pinnedStore: PinnedItemsStore
+    /// Read here rather than by the page, and only whether this header is pinned, so a pin
+    /// elsewhere renders neither this nor the page (#797).
+    @Environment(\.pinnedItemsStoreReference) private var pinnedStore
     let canRenamePlaylist: Bool
     let onEditPlaylistName: () -> Void
     /// Set when the provider can delete this playlist (Apple Music); Spotify leaves it `nil`.
@@ -833,46 +842,54 @@ struct LibraryHeaderPinningModifier: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
         if supportsHeaderPinning {
-            content
-                .draggable(PinnedItemTransfer(item: headerPinnedItem)) {
-                    PinnedItemDragPill(item: headerPinnedItem)
-                }
-                .contextMenu {
-                    if canRenamePlaylist {
-                        Button(SpotiglassL10n.string("browser.editPlaylistName")) {
-                            onEditPlaylistName()
-                        }
-                        if let deletablePlaylist {
-                            Button(SpotiglassL10n.string("browser.deletePlaylist"), role: .destructive) {
-                                onDeletePlaylist(deletablePlaylist)
-                            }
-                        }
-                        Divider()
-                    }
-                    if let albumLibraryState {
-                        Button(
-                            SpotiglassL10n.string(
-                                albumLibraryState == .remove
-                                    ? "browser.album.removeFromLibrary" : "browser.album.addToLibrary"
-                            )
-                        ) {
-                            onToggleAlbumLibrary()
-                        }
-                        .disabled(albumLibraryState == .unavailable)
-                        Divider()
-                    }
-                    if isHeaderPinned {
-                        Button(SpotiglassL10n.string("browser.unpin")) {
-                            pinnedStore.unpin(id: headerPinnedItem.id)
-                        }
-                    } else {
-                        Button(SpotiglassL10n.string("browser.pin")) {
-                            pinnedStore.pin(headerPinnedItem)
-                        }
-                    }
-                }
+            PinnedValueReader(
+                fallback: false,
+                value: { [id = headerPinnedItem.id] in $0.isPinned(id: id) },
+                content: { isHeaderPinned in pinnableHeader(content, isHeaderPinned: isHeaderPinned) }
+            )
         } else {
             content
         }
+    }
+
+    private func pinnableHeader(_ content: Content, isHeaderPinned: Bool) -> some View {
+        content
+            .draggable(PinnedItemTransfer(item: headerPinnedItem)) {
+                PinnedItemDragPill(item: headerPinnedItem)
+            }
+            .contextMenu {
+                if canRenamePlaylist {
+                    Button(SpotiglassL10n.string("browser.editPlaylistName")) {
+                        onEditPlaylistName()
+                    }
+                    if let deletablePlaylist {
+                        Button(SpotiglassL10n.string("browser.deletePlaylist"), role: .destructive) {
+                            onDeletePlaylist(deletablePlaylist)
+                        }
+                    }
+                    Divider()
+                }
+                if let albumLibraryState {
+                    Button(
+                        SpotiglassL10n.string(
+                            albumLibraryState == .remove
+                                ? "browser.album.removeFromLibrary" : "browser.album.addToLibrary"
+                        )
+                    ) {
+                        onToggleAlbumLibrary()
+                    }
+                    .disabled(albumLibraryState == .unavailable)
+                    Divider()
+                }
+                if isHeaderPinned {
+                    Button(SpotiglassL10n.string("browser.unpin")) {
+                        pinnedStore?.unpin(id: headerPinnedItem.id)
+                    }
+                } else {
+                    Button(SpotiglassL10n.string("browser.pin")) {
+                        pinnedStore?.pin(headerPinnedItem)
+                    }
+                }
+            }
     }
 }

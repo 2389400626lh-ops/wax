@@ -6,14 +6,19 @@ enum PlaylistBrowserLibraryActions {
         items.filter { $0.id != PinnedItem.likedSongsID }
     }
 
+    /// The Library rows in `order`. A pin the order doesn't know yet is shown where storing the
+    /// order puts it, so a new pin shows in the frame it was made in and the order can be stored
+    /// after that frame (#797).
     static func libraryRows(
         order: [String],
         pinnedItems: [PinnedItem]
     ) -> [LibrarySidebarRow] {
+        let visible = visiblePinnedLibraryItems(from: pinnedItems)
         let pinnedByToken = Dictionary(
-            uniqueKeysWithValues: visiblePinnedLibraryItems(from: pinnedItems).map {
+            uniqueKeysWithValues: visible.map {
                 (LibrarySidebarOrder.pinnedToken(for: $0.id), $0)
             })
+        let order = libraryRowOrderAfterSync(existing: order, visiblePinnedItemIDs: visible.map(\.id))
         return order.compactMap { token in
             switch token {
             case LibrarySidebarOrder.homeToken:
