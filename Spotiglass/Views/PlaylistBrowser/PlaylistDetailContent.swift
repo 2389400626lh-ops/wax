@@ -537,6 +537,11 @@ struct TrackOpsMenuItems: View {
         self.selectLeftOut = selectLeftOut
     }
 
+    /// The most artists "Open artist" lists. Since a menu acts on the whole selection (#902), a
+    /// selection of a long playlist can name hundreds of artists: a submenu that long isn't one
+    /// anyone picks from, and building it took a right-click from 37 to 148 ms (#656).
+    static let mostArtistsToOpen = 30
+
     /// The menu's actions. The pin state and the artists each walk every target, and a menu
     /// for a selection of thousands is built again for each selected row on screen whenever
     /// the selection changes (#694), so the menu works them out once and hands them in.
@@ -544,7 +549,7 @@ struct TrackOpsMenuItems: View {
         TrackOpsMenuAction
     > {
         var actions: Set<TrackOpsMenuAction> = []
-        if openArtist != nil, !artistTargets.isEmpty {
+        if openArtist != nil, !artistTargets.isEmpty, artistTargets.count <= Self.mostArtistsToOpen {
             actions.insert(.openArtist)
         }
         if addToQueue != nil {
