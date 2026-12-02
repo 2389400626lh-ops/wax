@@ -100,6 +100,19 @@ final class SkippedVersionsReleaseNotesTests: XCTestCase {
         )
     }
 
+    /// The release script ends a cut list with a pointer inside the oldest section, so only
+    /// someone older than every listed version sees it.
+    func testThePointerToOlderNotesShowsOnlyBelowTheOldestListedVersion() {
+        let notes = embedded + "\nNotes for older versions: https://github.com/isaaclins/wax/releases\n"
+        let older = SkippedVersionsReleaseNotes.text(for: notes, installedVersion: "0.8.1", replacing: sparkleText)
+        XCTAssertTrue(
+            older?.string.hasSuffix(
+                "0.8.9\n• Wax remembers the window size.\n\nNotes for older versions: https://github.com/isaaclins/wax/releases\n"
+            ) == true)
+        let recent = SkippedVersionsReleaseNotes.text(for: notes, installedVersion: "0.8.83", replacing: sparkleText)
+        XCTAssertFalse(recent?.string.contains("Notes for older versions") ?? true)
+    }
+
     /// Sparkle asks its delegate by selector: a Swift name that only nearly matches the
     /// requirement compiles and is never called.
     func testSparkleFindsTheDelegateMethod() {

@@ -69,7 +69,27 @@ class CombineTests(unittest.TestCase):
     def test_only_the_newest_versions_stay(self):
         earlier = [(f"0.8.{n}", f"• Change {n}.") for n in range(87, 0, -1)]
         text = history.combine("0.8.88", SHIPPED["0.8.88"], earlier, keep=3)
-        self.assertEqual(text, "0.8.88\n" + SHIPPED["0.8.88"] + "\n\n0.8.87\n• Change 87.\n\n0.8.86\n• Change 86.\n")
+        self.assertEqual(
+            text,
+            "0.8.88\n" + SHIPPED["0.8.88"] + "\n\n0.8.87\n• Change 87.\n\n0.8.86\n• Change 86.\n\n"
+            + history.OLDER_NOTES + "\n",
+        )
+
+    def test_the_pointer_to_older_notes_is_not_carried_into_the_next_release(self):
+        # The next release reads the pointer back from the live feed, inside 0.8.86's section.
+        published = feed("0.8.88", "0.8.88\n• A.\n\n0.8.87\n• B.\n\n0.8.86\n• C.\n\n" + history.OLDER_NOTES + "\n")
+        text = history.combine("0.8.89", "• D.", history.feed_sections(published), keep=4)
+        self.assertEqual(text, "0.8.89\n• D.\n\n0.8.88\n• A.\n\n0.8.87\n• B.\n\n0.8.86\n• C.\n")
+
+    def test_markdown_release_pages_from_before_plain_notes_are_left_out(self):
+        # 0.8.0 and older embedded whole GitHub release pages; the update window shows them as raw text.
+        earlier = [("0.8.1", "Small fixes behind the scenes that make sign-in more reliable."),
+                   ("0.8.0", "Wax plays Apple Music too.\n\n## Apple Music\n\nAdd Apple Music in the switcher.")]
+        self.assertEqual(
+            history.combine("0.8.2", "• Two.", earlier),
+            "0.8.2\n• Two.\n\n0.8.1\nSmall fixes behind the scenes that make sign-in more reliable.\n\n"
+            + history.OLDER_NOTES + "\n",
+        )
 
     def test_versions_compare_numerically_and_newer_ones_are_ignored(self):
         earlier = [("0.8.9", "• Nine."), ("0.8.10", "• Ten."), ("0.9.0", "• From a newer feed.")]

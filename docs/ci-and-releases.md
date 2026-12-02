@@ -153,11 +153,13 @@ version's `CHANGELOG.md` entry and keeps its date), then
 `docs/release-notes/`.
 
 The feed holds only the newest release, and Sparkle's update window shows only
-that release's notes. So the notes the script embeds also list the last 50
+that release's notes. So the notes the script embeds also list the last 200
 versions, newest first, each under a line with just its version number
 (`scripts/update_notes_history.py`, which reads them from the live feed and, the
 first time, from its git history). Versions whose notes only say "Small fixes
-behind the scenes." are left out. Builds since #764 show only the versions newer
+behind the scenes." are left out, and so are the Markdown release pages of
+0.8.0 and older. When older versions were cut, the list ends with a link to all
+release notes on GitHub. Builds since #764 show only the versions newer
 than the one installed; older builds show the whole list.
 
 The **Release artifact** workflow remains useful for an unsigned preview build.

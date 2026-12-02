@@ -18,7 +18,10 @@ Builds that know this layout show only the versions newer than the installed one
 The earlier versions come from the notes embedded in the feed that is live now,
 and while that holds fewer than --keep versions, from the feed's git history.
 Releases whose notes say nothing a user can notice are left out, except the
-release being built. Only the newest --keep versions stay, so the feed stays small.
+release being built, and so are the Markdown release pages the feed carried before
+the update window got plain-text notes (0.8.0 and older). Only the newest --keep
+versions stay, so the feed stays small; when older versions were cut, the list ends
+with a line that points to all release notes on GitHub.
 
 Usage: update_notes_history.py <version> <this release's plain notes> <published feed>
            [--keep N] [--git-history]
@@ -33,12 +36,16 @@ import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-DEFAULT_KEEP = 50
+DEFAULT_KEEP = 200
 SPARKLE = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
 FEED_PATH = "docs/appcast.xml"
 VERSION_LINE = re.compile(r"^\d+(\.\d+)+$")
 # The filler lines the release job wrote for releases with nothing a user can notice.
 NOTHING_TO_NOTICE = {"Small fixes behind the scenes.", "Small fixes and improvements."}
+# Ends the list when older versions were cut. It sits in the oldest section, so builds
+# that filter the list show it only to someone older than every version listed.
+OLDER_NOTES = "Notes for older versions: https://github.com/isaaclins/wax/releases"
+MARKDOWN_HEADING = re.compile(r"^#{1,6} ", re.MULTILINE)
 
 
 def version_key(version: str) -> tuple[int, ...]:
@@ -50,6 +57,8 @@ def sections(notes: str, version: str) -> list[tuple[str, str]]:
     notes of `version` alone, as every release before #764 shipped them."""
     found: list[tuple[str, list[str]]] = []
     for line in notes.strip().splitlines():
+        if line.strip() == OLDER_NOTES:
+            continue
         if VERSION_LINE.match(line.strip()):
             found.append((line.strip(), []))
         elif found:
@@ -90,12 +99,16 @@ def combine(version: str, own_notes: str, earlier: list[tuple[str, str]], keep: 
         raise ValueError("this release has no notes")
     if VERSION_LINE.match(own.splitlines()[0].strip()):
         raise ValueError("this release's notes must not start with a version line")
-    chosen: dict[str, str] = {version: own}
+    found: dict[str, str] = {version: own}
     for v, notes in earlier:
         if version_key(v) < version_key(version) and not says_nothing(notes):
-            chosen.setdefault(v, notes)
-    newest = sorted(chosen, key=version_key, reverse=True)[:keep]
-    return "\n\n".join(f"{v}\n{chosen[v]}" for v in newest) + "\n"
+            found.setdefault(v, notes)
+    ordered = sorted(found, key=version_key, reverse=True)
+    shown = [v for v in ordered if v == version or not MARKDOWN_HEADING.search(found[v])][:keep]
+    text = "\n\n".join(f"{v}\n{found[v]}" for v in shown)
+    if len(shown) < len(ordered):
+        text += "\n\n" + OLDER_NOTES
+    return text + "\n"
 
 
 def git_feeds(repo: Path, limit: int) -> list[str]:
