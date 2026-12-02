@@ -193,8 +193,10 @@ extension PlaybackSessionViewModel {
         if let pausedMeanwhile, pausedMeanwhile != isPaused, let movedOn {
             sdkNextTracks = nextTracks
             sdkPreviousTracks = previousTracks
-            // What the page reported, moved on: a refused press later goes back to it.
-            pageReportedPlayState = isPaused ? .paused(movedOn) : .playing(movedOn)
+            // What the page has, moved on: a refused press later goes back to it. A press the
+            // page answered since the report is newer than the report, and keeps its play state.
+            let pageIsPaused = pageReportedPlayState.map(Self.isPaused) ?? isPaused
+            pageReportedPlayState = pageIsPaused ? .paused(movedOn) : .playing(movedOn)
             setConnectionState(pausedMeanwhile ? .paused(movedOn) : .playing(movedOn))
         } else {
             handle(report)

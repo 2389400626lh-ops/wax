@@ -464,6 +464,18 @@ final class SkipPreviewTests: XCTestCase {
             fixture.session.currentNowPlaying?.positionMilliseconds, 47_000,
             "the report moved on by the 2 s B played after it, up to my pause")
 
+        // A resume Spotify refuses goes back to the pause it answered, not the older report.
+        await fixture.session.requestTogglePlayPause()?.value
+        XCTAssertTrue(
+            PlaylistBrowserPlaybackHelpers.isCurrentlyPlaying(connectionState: fixture.session.connectionState))
+        fixture.session.handle(
+            .playerCommandFailed(command: "resume", message: "failed", id: fixture.session.playPauseRequestSerial))
+        XCTAssertFalse(
+            PlaylistBrowserPlaybackHelpers.isCurrentlyPlaying(connectionState: fixture.session.connectionState),
+            "Spotify is still paused")
+        XCTAssertEqual(fixture.session.currentNowPlaying?.uri, "spotify:track:b")
+        XCTAssertEqual(fixture.session.currentNowPlaying?.positionMilliseconds, 47_000)
+
         // Spotify then reports the pause: it stays paused.
         fixture.session.handle(.stateChanged(Self.song("b", position: 46_000), isPaused: true, nextTracks: []))
         XCTAssertFalse(
