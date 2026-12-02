@@ -18,6 +18,10 @@ extension PlaybackSessionViewModel {
         /// pressed before Spotify answered this one.
         let upcoming: [PlaybackNowPlaying]
         let previous: [PlaybackNowPlaying]
+        /// How many songs the bar is ahead of the one Spotify was on when the skips started: a
+        /// next adds one, a previous to the song before takes one away (#708). Spotify's lists
+        /// start after its song, so only that many songs at their front were moved past.
+        let songsAhead: Int
         /// The song Spotify was last heard on, for telling its reports of the skip apart.
         var reportedURI: String?
         /// What Spotify showed before the first skip: the bar goes back to it when a skip fails
@@ -48,10 +52,12 @@ extension PlaybackSessionViewModel {
         var previous = preview?.previous ?? sdkPreviousTracks
         let target: PlaybackNowPlaying
         var restartsSong = false
+        var step = 0
         switch kind {
         case .next:
             guard let first = upcoming.first else { return }
             target = first
+            step = 1
             upcoming.removeFirst()
             previous.append(shown)
         case .previous:
@@ -62,6 +68,7 @@ extension PlaybackSessionViewModel {
             } else {
                 guard let last = previous.last else { return }
                 target = last
+                step = -1
                 previous.removeLast()
                 upcoming.insert(shown, at: 0)
             }
@@ -78,6 +85,7 @@ extension PlaybackSessionViewModel {
             leftURIs: leftURIs,
             upcoming: upcoming,
             previous: previous,
+            songsAhead: (preview?.songsAhead ?? 0) + step,
             reportedURI: preview?.reportedURI ?? shownURI,
             stateBefore: preview?.stateBefore ?? connectionState,
             heldReport: preview?.heldReport,
