@@ -23,10 +23,13 @@ job. Run from the repository root:  python3 -m unittest discover -s scripts/test
 import os
 import plistlib
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -139,7 +142,44 @@ class StartWithAppleMusic(unittest.TestCase):
     The script runs from a copy of the checkout in a temporary folder, with a small app as make's
     Debug build and HOME, security, codesign and make replaced, so it never touches this checkout's
     build folder, and the real app can't be launched.
+
+    `start` refuses first when the mock's port answers, so each run gets its own free port through
+    SPOTIGLASS_MOCK_PORT (#841): screenshot mode running in another checkout on the default port
+    43900 failed all three for a reason unrelated to what they check. While they run, a stand-in
+    answers the mock's health check on 43900, so that case is replayed every time.
     """
+
+    DEFAULT_MOCK_PORT = 43900
+
+    @classmethod
+    def setUpClass(cls):
+        class Health(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b'ok')
+
+            def log_message(self, *args):
+                pass
+
+        try:
+            cls.busy_default_port = ThreadingHTTPServer(('127.0.0.1', cls.DEFAULT_MOCK_PORT), Health)
+        except OSError:
+            cls.busy_default_port = None  # Something already listens there: the same case.
+            return
+        threading.Thread(target=cls.busy_default_port.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        if cls.busy_default_port:
+            cls.busy_default_port.shutdown()
+            cls.busy_default_port.server_close()
+
+    @staticmethod
+    def free_port():
+        with socket.socket() as s:
+            s.bind(('127.0.0.1', 0))
+            return s.getsockname()[1]
 
     def start(self, security_output, codesign_script='exec /usr/bin/codesign "$@"', make_status=1):
         tmp = Path(tempfile.mkdtemp())
@@ -159,7 +199,8 @@ class StartWithAppleMusic(unittest.TestCase):
             tool.chmod(0o755)
         self.home = tmp / 'home'
         self.home.mkdir()
-        env = dict(os.environ, HOME=str(self.home), PATH=f'{bin_dir}:{os.environ["PATH"]}')
+        env = dict(os.environ, HOME=str(self.home), PATH=f'{bin_dir}:{os.environ["PATH"]}',
+                   SPOTIGLASS_MOCK_PORT=str(self.free_port()))
         env.pop('LOCAL_SIGN_IDENTITY', None)
         return subprocess.run([str(self.checkout / 'scripts' / 'screenshots.sh'), 'start', '--with-apple-music'],
                               capture_output=True, text=True, env=env)
