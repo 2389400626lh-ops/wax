@@ -109,7 +109,7 @@ output device that runs DSP in the kernel-adjacent path:
 
 | | AudioServerPlugIn | AudioDriverKit |
 |---|---|---|
-| Runs in | `coreaudiod` (user-space, root daemon) | DriverKit dext (sandboxed user space) |
+| Runs in | `coreaudiod` (user-space daemon running as `_coreaudiod`, uid 202) | DriverKit dext (sandboxed user space) |
 | Install path | `/Library/Audio/Plug-Ins/HAL/<name>.driver` via the registered helper | App bundle (`Contents/Library/SystemExtensions`) + `systemextensionsctl` |
 | Entitlement | None (signed app is sufficient) | **`com.apple.developer.driverkit.transport.coreaudio`** — Apple-gated, request-only |
 | User interaction to install | Plugin copy + coreaudiod restart | OSSystemExtensionRequest + user approval in System Settings → Privacy & Security |
