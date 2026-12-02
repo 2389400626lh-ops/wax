@@ -54,6 +54,13 @@ struct TrackRowViewModel: Equatable, Identifiable {
         return moved
     }
 
+    /// The same row with its "In your library" mark set, after a save or removal (#668).
+    func marked(inLibrary: Bool) -> TrackRowViewModel {
+        var marked = self
+        marked.isInLibrary = inLibrary
+        return marked
+    }
+
     /// Builds playlist rows with stable numbering without allocating `enumerated()` in SwiftUI bodies.
     static func numberedPlaylistRows(_ items: [MusicPlaylistTrackItem]) -> [TrackRowViewModel] {
         items.enumerated().map { index, item in

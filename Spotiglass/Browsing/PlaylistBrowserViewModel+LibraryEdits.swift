@@ -426,6 +426,7 @@ extension PlaylistBrowserViewModel {
             }
             // The album's songs changed too; their liked state loads again when a menu needs it.
             forgetSavedTrackStates()
+            markOpenAlbumRows(nil, inLibrary: !isSaved, albumID: albumID)
             invalidateLikedSongsCache()
             if isSaved { recountPlaylistTracksAfterLibraryRemoval() }
             await refreshLikedSongsDetailAfterMutation()

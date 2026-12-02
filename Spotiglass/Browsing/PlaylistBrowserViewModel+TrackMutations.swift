@@ -368,6 +368,7 @@ extension PlaylistBrowserViewModel {
             for id in ids {
                 savedTrackStates[id] = true
             }
+            markOpenAlbumRows(Set(ids), inLibrary: true)
             // Albums whose songs these are may have changed too; they load again when shown.
             savedAlbumStates = [:]
             invalidateLikedSongsCache()
@@ -405,6 +406,7 @@ extension PlaylistBrowserViewModel {
             for id in ids {
                 savedTrackStates[id] = false
             }
+            markOpenAlbumRows(Set(ids), inLibrary: false)
             // Albums whose songs these are may have changed too; they load again when shown.
             savedAlbumStates = [:]
             invalidateLikedSongsCache()
@@ -422,6 +424,34 @@ extension PlaylistBrowserViewModel {
             await showPartialLikedSongsEdit(partial, ids: ids, isSaved: false)
         } catch {
             trackMutationToast = Self.failureToast(error, operation: .removeFromLikedSongs)
+        }
+    }
+
+    /// Moves the "In your library" mark on the open album page's rows whose songs were just saved
+    /// or removed; the marks came with the page's load and would otherwise stay as they were
+    /// until the album opens again (#668). `ids` are catalog IDs (`catalogTrackIDs`); `nil`
+    /// marks every row, for the album itself saved or removed.
+    func markOpenAlbumRows(_ ids: Set<String>?, inLibrary: Bool, albumID: String? = nil) {
+        guard supportedLibraryEdits.contains(.markSavedSongs),
+            case .playlist(let detail)? = detailState.currentValue,
+            detail.playlist.isAlbumDetail,
+            albumID == nil || detail.playlist.id == albumID
+        else { return }
+        var changed = false
+        let tracks = detail.tracks.map { row in
+            guard row.isInLibrary != inLibrary, let id = LibraryEditableTrackURI.trackID(row.playableURI),
+                ids?.contains(id) ?? true
+            else { return row }
+            changed = true
+            return row.marked(inLibrary: inLibrary)
+        }
+        guard changed else { return }
+        let marked = BrowsingDetailContent.playlist(PlaylistDetailViewModel(playlist: detail.playlist, tracks: tracks))
+        switch detailState {
+        case .loaded: detailState = .loaded(marked)
+        case .refreshing: detailState = .refreshing(marked)
+        case .staleCache(_, let error): detailState = .staleCache(marked, error)
+        case .loading, .empty, .error: break
         }
     }
 
@@ -443,6 +473,7 @@ extension PlaylistBrowserViewModel {
         for id in unique.prefix(partial.completed) {
             savedTrackStates[id] = isSaved
         }
+        markOpenAlbumRows(Set(unique.prefix(partial.completed)), inLibrary: isSaved)
         for id in unique.dropFirst(partial.completed) {
             savedTrackStates.removeValue(forKey: id)
         }
