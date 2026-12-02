@@ -236,9 +236,23 @@ struct ErrorToast: View {
 
 extension View {
     /// Shows `message` as an ``ErrorToast`` at the bottom and clears it after a moment.
-    func toast(_ message: Binding<ToastMessage?>) -> some View {
-        overlay(alignment: .bottom) {
-            if let shown = message.wrappedValue {
+    ///
+    /// Returns a named modifier rather than `some View`: an optimized test build looks through an
+    /// opaque result to the SwiftUI types inside it, and `.task(id:)`'s type is one only the app
+    /// carries, hidden, so the Release test bundle stopped linking (#782).
+    func toast(_ message: Binding<ToastMessage?>) -> ModifiedContent<Self, ToastPresenter> {
+        modifier(ToastPresenter(message: message))
+    }
+}
+
+/// What ``SwiftUICore/View/toast(_:)`` adds: the toast over the bottom of the content while
+/// `message` is set, cleared after ``ErrorToast/displayDuration``.
+struct ToastPresenter: ViewModifier {
+    @Binding var message: ToastMessage?
+
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .bottom) {
+            if let shown = message {
                 ErrorToast(message: shown)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                     .task(id: shown) {
@@ -246,8 +260,8 @@ extension View {
                         AccessibilityNotification.Announcement(shown.text).post()
                         // try?: a cancelled wait means a newer toast replaced this one.
                         try? await Task.sleep(for: ErrorToast.displayDuration)
-                        if message.wrappedValue == shown {
-                            message.wrappedValue = nil
+                        if message == shown {
+                            message = nil
                         }
                     }
             }

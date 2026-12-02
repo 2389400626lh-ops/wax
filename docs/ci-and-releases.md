@@ -20,7 +20,7 @@ The workflow **CI** lives at [.github/workflows/ci.yml](../.github/workflows/ci.
 | `static-checks` job | `ubuntu-latest`: microphone / process-tap audit, then the four-part localization audit |
 | `format` job | `ubuntu-latest` in the `swift:6.4.3-noble` image (pinned by digest): `make lint`, so a pull request that adds a format violation fails |
 | `test` job | `macos-26`: resolve packages, full unit test suite with coverage, per-file coverage gate |
-| `latency` job | `macos-26`, Xcode 26.6: times every interaction in a Release build and fails when one gets clearly slower than its time on that runner or stops showing ([latency.md](latency.md)) |
+| `latency` job | `macos-26`, Xcode 26.6: times every interaction in a Release build and fails when one gets clearly slower than its time on that runner or stops showing ([latency.md](latency.md)), then builds the Release test bundle `make test-speed` runs, which can fail to link while the Debug one is fine (#782) |
 | On failure | The `.xcresult` bundle is uploaded as an artifact for 14 days; the latency job always uploads its report |
 | Concurrency | Superseded runs are cancelled per branch, except on `main` |
 
