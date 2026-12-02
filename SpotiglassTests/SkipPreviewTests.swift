@@ -380,20 +380,41 @@ final class SkipPreviewTests: XCTestCase {
         session.handle(.playerCommandFinished(command: "pause", id: session.playPauseRequestSerial))
     }
 
-    // The real failure (#709): I pause while the bar shows C, and Spotify never reports the skip.
-    // Going back put B on the bar as playing, although I had paused it.
+    // The real failure (#709): I pause 2 s after pressing next, while the bar shows C, and
+    // Spotify never reports the skip. Going back put B on the bar as playing, although I had
+    // paused it, and where it was when I pressed next.
     func testWithoutAnAnswerGoingBackKeepsAPausePressedMeanwhile() async {
         let fixture = makeSession()
         await fixture.session.next()
+        let wait = fixture.session.skipPreviewTimeoutTask
+        fixture.clock.advance(by: .seconds(2))
         await Self.pauseWhileThePreviewShows(fixture.session)
 
-        let wait = fixture.session.skipPreviewTimeoutTask
-        fixture.clock.advance(by: PlaybackSessionViewModel.skipPreviewTimeout)
+        fixture.clock.advance(by: PlaybackSessionViewModel.skipPreviewTimeout - .seconds(2))
         await wait?.value
         XCTAssertEqual(shownURI(fixture.session), "spotify:track:b")
         XCTAssertFalse(
             PlaylistBrowserPlaybackHelpers.isCurrentlyPlaying(connectionState: fixture.session.connectionState),
             "the pause I pressed stays on the bar")
+        XCTAssertEqual(
+            fixture.session.currentNowPlaying?.positionMilliseconds, 42_000, "B played on until my pause, not after")
+    }
+
+    // Two nexts 2 s apart that Spotify never reports: B played on through both previews.
+    func testWithoutAnAnswerToTwoSkipsTheSongMovesOnByBothWaits() async {
+        let fixture = makeSession()
+        await fixture.session.next()
+        fixture.clock.advance(by: .seconds(2))
+        await fixture.session.next()
+        XCTAssertEqual(shownURI(fixture.session), "spotify:track:d")
+
+        let wait = fixture.session.skipPreviewTimeoutTask
+        fixture.clock.advance(by: PlaybackSessionViewModel.skipPreviewTimeout)
+        await wait?.value
+        XCTAssertEqual(shownURI(fixture.session), "spotify:track:b")
+        XCTAssertEqual(fixture.session.currentNowPlaying?.positionMilliseconds, 47_000)
+        XCTAssertTrue(
+            PlaylistBrowserPlaybackHelpers.isCurrentlyPlaying(connectionState: fixture.session.connectionState))
     }
 
     // The same with a report of B held back from before the pause: the bar shows B, paused.
@@ -401,14 +422,18 @@ final class SkipPreviewTests: XCTestCase {
         let fixture = makeSession()
         await fixture.session.next()
         fixture.session.handle(.stateChanged(Self.song("b", position: 45_000), isPaused: false, nextTracks: []))
+        let wait = fixture.session.skipPreviewTimeoutTask
+        fixture.clock.advance(by: .seconds(2))
         await Self.pauseWhileThePreviewShows(fixture.session)
 
-        let wait = fixture.session.skipPreviewTimeoutTask
-        fixture.clock.advance(by: PlaybackSessionViewModel.skipPreviewTimeout)
+        fixture.clock.advance(by: PlaybackSessionViewModel.skipPreviewTimeout - .seconds(2))
         await wait?.value
         XCTAssertEqual(shownURI(fixture.session), "spotify:track:b")
         XCTAssertFalse(
             PlaylistBrowserPlaybackHelpers.isCurrentlyPlaying(connectionState: fixture.session.connectionState))
+        XCTAssertEqual(
+            fixture.session.currentNowPlaying?.positionMilliseconds, 47_000,
+            "the report moved on by the 2 s B played after it, up to my pause")
 
         // Spotify then reports the pause: it stays paused.
         fixture.session.handle(.stateChanged(Self.song("b", position: 46_000), isPaused: true, nextTracks: []))
