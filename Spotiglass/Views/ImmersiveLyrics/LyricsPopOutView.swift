@@ -224,6 +224,17 @@ private struct LyricsPopOutPlayerView: View {
                         positionMs: positionMs
                     )
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                // The same hold as the full window (#643): the strip shows the held line in place
+                // of the one being sung, and moves one line per `holdLinePitch` of drag.
+                .lyricsTimingHold(
+                    playbackViewModel: playbackViewModel,
+                    songID: lyricTrack?.uri,
+                    lyrics: loadedLyrics,
+                    textSize: settingsStore.settings.appearance.lyricsTextMetrics,
+                    linePitch: LyricsPopOutStripLine.holdLinePitch,
+                    store: timingStore
+                )
             }
         }
         .task(id: lyricTrack?.uri) {
@@ -542,19 +553,47 @@ private struct LyricsPopOutTitleBlock: View {
 
 /// The strip's text: the line being sung over "title · artist", or, with no line to show, the
 /// usual title over artist (never the title twice).
-private struct LyricsPopOutStripLine: View {
+struct LyricsPopOutStripLine: View {
     let phase: ImmersiveLyricsViewModel.Phase
     let track: PlaybackNowPlaying
     let notice: DisplayError?
     let positionMs: Int
+    /// The hold to show; by default the one the strip's `lyricsTimingHold` modifier offers.
+    var hold: LyricsTimingHold?
+    @Environment(\.lyricsTimingHold) private var offeredHold
+
+    private var timingHold: LyricsTimingHold? { hold ?? offeredHold }
+
+    /// Drag that moves a timing hold in the strip by one line: about the height of its line.
+    static let holdLinePitch: CGFloat = 24
 
     var body: some View {
+        if let session = timingHold?.session {
+            let held = LyricsPopOutStripText.held(
+                session: session,
+                rawPositionMs: timingHold?.rawPositionMs() ?? positionMs
+            )
+            // The box reaches a little past the text without moving it: less than the gap to
+            // the artwork, so it never touches it.
+            LyricsPopOutTitleBlock(title: held.line ?? track.name, subtitle: held.label)
+                .background {
+                    LyricsTimingHighlight.box
+                        .padding(.horizontal, -SpotiglassDesign.spacingXS)
+                        .padding(.vertical, -SpotiglassDesign.spacingXS)
+                }
+                .accessibilityValue(Text(held.label))
+        } else {
+            liveLine
+        }
+    }
+
+    private var liveLine: some View {
         let lyric = LyricsPopOutStripText.lyric(
             phase: phase,
             trackDurationMs: track.durationMilliseconds,
             positionMs: positionMs
         )
-        LyricsPopOutTitleBlock(
+        return LyricsPopOutTitleBlock(
             title: lyric ?? track.name,
             subtitle: LyricsPopOutStripText.subtitle(track: track, lyric: lyric, notice: notice)
         )
@@ -572,6 +611,18 @@ enum LyricsPopOutStripText {
     static func subtitle(track: PlaybackNowPlaying, lyric: String?, notice: DisplayError?) -> String {
         if let notice { return notice.title }
         return lyric == nil ? track.artistText : "\(track.name) · \(track.artistText)"
+    }
+
+    /// While the strip's lyrics are held to fix their timing (#643): the held line and what letting
+    /// go now would save, as the full window's highlight says it.
+    @MainActor
+    static func held(session: LyricsTimingHold.Session, rawPositionMs: Int) -> (line: String?, label: String) {
+        let line = session.lines[session.heldIndex]
+        let trimmed = line.words.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (
+            trimmed.isEmpty ? nil : trimmed,
+            LyricsTimingHold.label(forShiftMs: line.startTimeMs - rawPositionMs)
+        )
     }
 
     /// The line to show for this moment, or nil when there is none (loading, no lyrics, an intro).
