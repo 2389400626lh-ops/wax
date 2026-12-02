@@ -72,6 +72,13 @@ enum PlaybackTransportLayoutPolicy {
 /// One set of subviews at every width, each carrying its `Part`, so a layout
 /// pass only moves them and never rebuilds the scrubber (#394), and every
 /// choice is a pure function of the offered width.
+///
+/// That makes the frames for a width the same until a part changes, so they
+/// are worked out once per width and kept until SwiftUI says a part changed
+/// (#726). Before, every size query, placement and alignment query of one
+/// frame measured every part again, a dozen measurements each: on a play or
+/// pause the window asks several times, and that alone took most of the
+/// press's 50 ms.
 struct PlaybackTransportArrangementLayout: Layout {
     enum Part: Equatable {
         case summary, recovery, controls, device, volume, scrubber
@@ -87,12 +94,31 @@ struct PlaybackTransportArrangementLayout: Layout {
     /// The summary's share of an ideal-size query.
     static let summaryIdealWidth: CGFloat = 280
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        frames(forWidth: proposal.width, subviews: subviews).size
+    /// The frames worked out for each offered width since a part last changed.
+    struct Cache {
+        var frames: [CGFloat?: Frames] = [:]
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let frames = frames(forWidth: proposal.width ?? bounds.width, subviews: subviews)
+    /// How many widths the cache keeps before it starts over.
+    static let cachedWidthLimit = 8
+
+    func makeCache(subviews: Subviews) -> Cache { Cache() }
+
+    /// SwiftUI calls this when a part changed (a new song, the play state, a resize of a part):
+    /// every width is worked out again.
+    func updateCache(_ cache: inout Cache, subviews: Subviews) {
+        #if DEBUG
+            MainActor.assumeIsolated { ViewBodyTally.record("PlaybackTransportArrangementLayout.changed") }
+        #endif
+        cache = Cache()
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
+        frames(forWidth: proposal.width, subviews: subviews, cache: &cache).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
+        let frames = frames(forWidth: proposal.width ?? bounds.width, subviews: subviews, cache: &cache)
         for (subview, frame) in zip(subviews, frames.subviews) {
             subview.place(
                 at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
@@ -101,13 +127,47 @@ struct PlaybackTransportArrangementLayout: Layout {
         }
     }
 
-    private struct Frames {
+    /// The bar lines its parts up itself, so it has no guides of its own. Without this, SwiftUI
+    /// asks every part for its guides, measuring and placing each again, whenever the panel
+    /// around the bar centres it (#726).
+    func explicitAlignment(
+        of guide: HorizontalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews,
+        cache: inout Cache
+    ) -> CGFloat? {
+        nil
+    }
+
+    func explicitAlignment(
+        of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews,
+        cache: inout Cache
+    ) -> CGFloat? {
+        nil
+    }
+
+    struct Frames {
         var size: CGSize
         /// One frame per subview, in subview order, relative to the layout's origin.
         var subviews: [CGRect]
     }
 
+    private func frames(forWidth proposedWidth: CGFloat?, subviews: Subviews, cache: inout Cache) -> Frames {
+        if let frames = cache.frames[proposedWidth] { return frames }
+        let frames = frames(forWidth: proposedWidth, subviews: subviews)
+        // One update asks about a handful of widths. A window dragged wider while nothing in the
+        // bar changes would add one per step, so start over past that.
+        if cache.frames.count >= Self.cachedWidthLimit { cache.frames.removeAll(keepingCapacity: true) }
+        cache.frames[proposedWidth] = frames
+        return frames
+    }
+
     private func frames(forWidth proposedWidth: CGFloat?, subviews: Subviews) -> Frames {
+        #if DEBUG
+            // SwiftUI lays views out on the main thread.
+            MainActor.assumeIsolated {
+                ViewBodyTally.record(
+                    "PlaybackTransportArrangementLayout.frames:\(proposedWidth.map { "\($0)" } ?? "ideal")")
+            }
+        #endif
         func index(of part: Part) -> Int? { subviews.firstIndex { $0[PartKey.self] == part } }
         guard let summary = index(of: .summary),
             let controls = index(of: .controls),

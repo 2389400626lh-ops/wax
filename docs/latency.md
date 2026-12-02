@@ -83,8 +83,8 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 
 | Interaction | What you do | Median | Checked | Issue |
 |---|---|---|---|---|
-| `playback.toggle.key` | Space pauses or resumes | 40-48 → 31-34 | 43-50 → 32-36 | #678 |
-| `playback.toggle.click` | Click the play/pause button | 39-47 → 31-35 | 41-47 → 35-38 | #678 |
+| `playback.toggle.key` | Space pauses or resumes | 40-48 → 31-34 → 29-31 | 43-50 → 32-36 → 30-38 | #678, #726§ |
+| `playback.toggle.click` | Click the play/pause button | 39-47 → 31-35 → 32-34 | 41-47 → 35-38 → 33-42 | #678, #726§ |
 | `playback.next` | ⇧⌘→ skips to the next song | 37 | 39 | fixed in #687 (was never) |
 | `playback.previous` | ⇧⌘← goes back a song | 38 | 39-53 | #704 (was never; shows at once since #687) |
 | `playback.seek` | ⌘→ jumps ahead in the song | 24-30 | 30-46 | #730 (was never) |
@@ -99,7 +99,7 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `page.search` | ⌘F opens Search | 86 | 89 | #675 |
 | `page.back` | ⌘[ goes back a page | 41-62 | 45-63 | #730 (was never) |
 | `page.sidebarClick` | Click a playlist in the sidebar | 60 | 66 | #675 |
-| `playback.toggle.longList` | Space with the 1000-song playlist open | 40-52 → 30-36 | 44-63 → 31-48 | #678 |
+| `playback.toggle.longList` | Space with the 1000-song playlist open | 40-52 → 30-36 → 31-35 | 44-63 → 31-48 → 32-45 | #678, #726§ |
 | `list.scroll` | Scrolling a 1000-song playlist | 30 | 37 | |
 | `settings.open` | ⌘, opens Settings (Settings on screen) | 99 → 43-53 | 113 → 46-61 | #676 |
 | `menu.song` | Right-click a song in the 1000-song playlist (its menu opens) | 18-19 | 20-21 | |
@@ -114,6 +114,23 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `palette.pin` | ⌘↩ on a highlighted palette result (the pin is there) | 67-76 | 74-79 | #797 |
 | `settings.colorScheme` | Click Light or Dark in Settings (the main window has turned) | 158-164 | 168-178 | #796 |
 | `settings.language` | Click another language in Settings (the app speaks it) | 157-169 | 162-177 | #796 |
+
+§ Play/pause had crept up to 45-49 ms (#726), close to the line and over it in some runs with
+the long playlist open. Nothing after 0.8.68 made it slower. The table's 36-38 ms came from one
+night (2026-11-25) while this probe was still being written, and its first run that night, on
+0.8.62, gave 40 / 53 ms. 0.8.72 and 0.8.73 measured back to back on one afternoon gave 39-43 ms,
+and three runs of main (0.8.105) medians of 40-54 ms. Play/pause had always sat between the high
+30s and the low 50s, depending on how busy the Mac was.
+
+What kept it near the line was work the bar had done for weeks. It built its title and volume
+again on every press (#678). And on a play or pause SwiftUI asked its layout for its size, its
+placement and its alignment guides at the bar's width. Each answer measured every part of the bar
+again (the song, the buttons, the scrubber, the device menu, the volume), three times per update
+at that width plus once more for each of the window's size limits. The bar now works its frames
+out once per width until a part changes, and has no alignment guides of its own. Five runs in a
+row of this fix alone, on a Mac with a load average of 22-35, gave medians of 35-45 ms and checked
+times of 37-48 ms. The table's last times are five runs in a row with both #678 and this fix, on
+2026-12-02 under load 4-38: medians 29-35 ms, checked 30-45 ms.
 
 † After #673's first part (median 52, checked 61 on a busy Mac): closing takes 36-47 ms, opening
 50-61 ms. Opening still builds the queue's list in its first frame; the rest of the window no
@@ -146,8 +163,8 @@ German keyboard ⌘[ is ⌘ö. Once they did, shuffle and repeat took 65 ms and 
 change rebuilt the menu bar inside the frame that showed it and the next shortcut first brought
 the menu bar's items up to date. The menu bar now hears of a change once, right after that frame,
 and updates its items then. The lower times are from one run under load 5; on the final #677
-branch, three runs under load 3-7 gave the higher ones. Play/pause is at 45-47 ms on main too
-(#726), so that's not only load. Shuffle, repeat and ⌘[ stay on the `known` list until #730 gets
+branch, three runs under load 3-7 gave the higher ones. Play/pause was at 45-47 ms on main too
+(#726, fixed since: see § above), so that's not only load. Shuffle, repeat and ⌘[ stay on the `known` list until #730 gets
 them to 40 ms checked, and so does seek: it passes, but its checked time reached 45-46 ms in two
 runs, too close to 50 for the list's 40 ms rule (#678).
 
