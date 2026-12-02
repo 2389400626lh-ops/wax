@@ -100,6 +100,18 @@ extension AppleMusicContentSource {
     func cloudLibraryHasItems(_ part: MusicLibraryPart) async throws -> Bool { false }
 }
 
+/// The fields of a MusicKit request error that say what failed, without its request or response.
+/// MusicKit gives `MusicDataRequest.Error` no public initializer, so tests stand in for it here.
+protocol MusicRequestErrorFields: Error {
+    var status: Int { get }
+    var code: Int { get }
+    var id: String { get }
+    var title: String { get }
+    var detailText: String { get }
+}
+
+extension MusicDataRequest.Error: MusicRequestErrorFields {}
+
 /// Live MusicKit requests. Library reads use `MusicLibraryRequest` (read-only on macOS),
 /// catalog reads `MusicCatalogResourceRequest` / `MusicCatalogSearchRequest`.
 struct MusicKitContentSource: AppleMusicContentSource {
@@ -115,7 +127,7 @@ struct MusicKitContentSource: AppleMusicContentSource {
     /// MusicKit's error for the log: a `MusicDataRequest.Error` prints its whole response with
     /// the request's headers, so its fields go in one by one instead.
     static func describe(_ error: Error) -> String {
-        if let dataError = error as? MusicDataRequest.Error {
+        if let dataError = error as? MusicRequestErrorFields {
             return "MusicDataRequest.Error HTTP \(dataError.status) code \(dataError.code) id \(dataError.id): "
                 + "\(dataError.title); \(dataError.detailText)"
         }

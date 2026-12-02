@@ -154,6 +154,57 @@ final class FullLogTests: XCTestCase {
         XCTAssertFalse(lines.contains { $0.contains("[ERROR]") }, "\(lines)")
     }
 
+    /// MusicKit's request error prints its whole response, request URL, search text and headers
+    /// included. Its line has the status and code and none of the request (#636).
+    func testAMusicKitRequestErrorLeavesItsCodeAndNoneOfTheRequest() async throws {
+        struct RequestError: MusicRequestErrorFields, CustomStringConvertible {
+            let status = 403
+            let code = 40300
+            let id = "QWERTY"
+            let title = "Forbidden"
+            let detailText = "Forbidden"
+            var description: String {
+                #"GET https://api.music.apple.com/v1/catalog/ch/search?term=secret%20search ["Music-User-Token": "AmUserTok42"]"#
+            }
+        }
+        let marker = "read \(UUID().uuidString)"
+        do {
+            _ = try await MusicKitContentSource.logged("catalog search \(marker)") { () async throws -> Int in
+                throw RequestError()
+            }
+            XCTFail("The read must fail")
+        } catch {}
+
+        let failed = try SpotiglassLogReader.lines(containing: marker).filter { $0.contains("[ERROR]") }
+        XCTAssertEqual(failed.count, 1, "\(failed)")
+        let line = try XCTUnwrap(failed.first)
+        XCTAssertTrue(line.contains("HTTP 403 code 40300 id QWERTY: Forbidden"), line)
+        for request in ["api.music.apple.com", "secret", "AmUserTok42"] {
+            XCTAssertFalse(line.contains(request), "\(request) is in \(line)")
+        }
+    }
+
+    /// A read made inside another one (an album read loading its tracks) fails both: each read
+    /// gets one failure line with the code, not one per level for the same read (#636).
+    func testANestedReadThatFailsLeavesOneLinePerRead() async throws {
+        let marker = UUID().uuidString
+        let failure = NSError(domain: "MusicKit", code: 7, userInfo: [NSLocalizedDescriptionKey: "unavailable"])
+        do {
+            _ = try await MusicKitContentSource.logged("album \(marker)") { () async throws -> Int in
+                try await MusicKitContentSource.logged("album tracks \(marker)") { () async throws -> Int in
+                    throw failure
+                }
+            }
+            XCTFail("The read must fail")
+        } catch {}
+
+        let failed = try SpotiglassLogReader.lines(containing: marker).filter { $0.contains("[ERROR]") }
+        XCTAssertEqual(failed.count, 2, "\(failed)")
+        XCTAssertEqual(failed.filter { $0.contains("MusicKit album tracks \(marker) failed") }.count, 1, "\(failed)")
+        XCTAssertEqual(failed.filter { $0.contains("MusicKit album \(marker) failed") }.count, 1, "\(failed)")
+        XCTAssertTrue(failed.allSatisfy { $0.contains("MusicKit 7: unavailable") }, "\(failed)")
+    }
+
     // MARK: - Interactions
 
     /// What is typed into a password field never reaches the log, held keys included; other keys

@@ -268,6 +268,8 @@ final class FileLogSink {
     static let earlierFileName = "spotiglass.earlier.log"
     static let previousFileName = "spotiglass.previous.log"
     static let previousEarlierFileName = "spotiglass.previous.earlier.log"
+    /// The earlier part for the moment the full file takes its place.
+    static let replacedEarlierFileName = "spotiglass.earlier.replaced.log"
 
     private let queue = DispatchQueue(label: "com.isaaclins.spotiglass.filelog", qos: .utility)
     private let directory: () throws -> URL
@@ -314,6 +316,7 @@ final class FileLogSink {
                 return
             }
             let url = dir.appendingPathComponent(Self.currentFileName)
+            Self.settleReplacedEarlierPart(in: dir)
             // Keep the previous session's log: a crash followed by a relaunch must not wipe
             // the evidence users are asked to attach to bug reports.
             var rotationNote: String?
@@ -450,10 +453,7 @@ final class FileLogSink {
         let stamp = Self.formatter.string(from: Date())
         let header: String
         do {
-            if FileManager.default.fileExists(atPath: earlierURL.path) {
-                try FileManager.default.removeItem(at: earlierURL)
-            }
-            try moveItem(url, earlierURL)
+            try replaceEarlierPart(with: url, at: earlierURL)
             header = "=== Log continued \(stamp), earlier lines in \(Self.earlierFileName) ===\n"
         } catch {
             if holdsPreviousSession {
@@ -483,6 +483,47 @@ final class FileLogSink {
         }
         holdsPreviousSession = false
         _ = open(url, header: header)
+    }
+
+    /// A session that quit in the middle of ``replaceEarlierPart(with:at:)`` (or could not move
+    /// the earlier part back) left it under the temporary name, where nothing reads it. Before
+    /// the full file reached `earlierURL` it is still the earlier part and goes back; after,
+    /// it is the part the full file replaced and goes.
+    private static func settleReplacedEarlierPart(in dir: URL) {
+        let fileManager = FileManager.default
+        let replacedURL = dir.appendingPathComponent(replacedEarlierFileName)
+        guard fileManager.fileExists(atPath: replacedURL.path) else { return }
+        let earlierURL = dir.appendingPathComponent(earlierFileName)
+        if fileManager.fileExists(atPath: earlierURL.path) {
+            // try?: at worst the file waits for the next launch.
+            try? fileManager.removeItem(at: replacedURL)
+        } else {
+            // try?: at worst the file waits for the next launch.
+            try? fileManager.moveItem(at: replacedURL, to: earlierURL)
+        }
+    }
+
+    /// Moves the full file to `earlierURL`. The older earlier part is only deleted once that move
+    /// went through: deleting it first lost both parts of the session when the move then failed.
+    private func replaceEarlierPart(with url: URL, at earlierURL: URL) throws {
+        let fileManager = FileManager.default
+        guard fileManager.fileExists(atPath: earlierURL.path) else {
+            try moveItem(url, earlierURL)
+            return
+        }
+        let replacedURL = earlierURL.deletingLastPathComponent().appendingPathComponent(Self.replacedEarlierFileName)
+        // try?: a copy left by a session that quit between two steps, or none at all.
+        try? fileManager.removeItem(at: replacedURL)
+        try fileManager.moveItem(at: earlierURL, to: replacedURL)
+        do {
+            try moveItem(url, earlierURL)
+        } catch {
+            // try?: when even this fails the earlier part is still on disk under the other name.
+            try? fileManager.moveItem(at: replacedURL, to: earlierURL)
+            throw error
+        }
+        // try?: only space is at stake; the next rotation removes it.
+        try? fileManager.removeItem(at: replacedURL)
     }
 }
 

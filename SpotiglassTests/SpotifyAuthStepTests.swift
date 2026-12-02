@@ -1113,6 +1113,53 @@ extension SpotifyAuthStepTests {
         XCTAssertEqual(http.requestCount, 4)
     }
 
+    /// A paused sign-in that retries while still offline stays paused: its line says it kept the
+    /// pause, not that the refresh paused it, which only the first failure did (#636).
+    @MainActor
+    func testARetryOfAPausedSignInSaysItKeptThePause() async throws {
+        let store = InMemoryRefreshTokenStore()
+        try store.saveRefreshToken("good-refresh-token")
+        let first = "first-\(UUID().uuidString)"
+        let retry = "retry-\(UUID().uuidString)"
+        let http = ScriptedTokenHTTPClient()
+        http.enqueue(
+            .failure(URLError(.notConnectedToInternet, userInfo: [NSLocalizedDescriptionKey: first])), count: 3)
+        let (signals, network) = AsyncStream<Void>.makeStream()
+        var settings = makeSettings(clientID: "client-id")
+        settings.grantedScope = Self.browsingScope
+        let viewModel = AuthViewModel(
+            settings: settings,
+            tokenClient: SpotifyTokenClient(httpClient: http, random: { _ in 0 }, sleep: { _ in }),
+            refreshTokenStore: store,
+            signOutDataCleaner: {},
+            artworkCacheClearer: {},
+            sleep: { _ in try await Task.sleep(for: .seconds(3_600)) },
+            recoverySignals: signals
+        )
+        await viewModel.restoreSessionIfAvailable()
+        guard case .paused = viewModel.state else {
+            return XCTFail("Offline at launch must pause the sign-in, got \(viewModel.state)")
+        }
+
+        http.enqueue(
+            .failure(URLError(.notConnectedToInternet, userInfo: [NSLocalizedDescriptionKey: retry])), count: 3)
+        network.yield()
+        // The line is written before the failure settles the sign-in, which publishes.
+        await waitUntil("the retry's failure line", changes: viewModel.objectWillChange) {
+            (try? SpotiglassLogReader.lines(containing: retry).contains { $0.contains("[ERROR]") }) == true
+        }
+
+        let firstLines = try SpotiglassLogReader.lines(containing: first).filter { $0.contains("[ERROR]") }
+        XCTAssertEqual(firstLines.count, 1, "\(firstLines)")
+        XCTAssertTrue(firstLines[0].hasSuffix("; kept the sign-in and paused it"), firstLines[0])
+        let retryLines = try SpotiglassLogReader.lines(containing: retry).filter { $0.contains("[ERROR]") }
+        XCTAssertEqual(retryLines.count, 1, "\(retryLines)")
+        XCTAssertTrue(retryLines[0].hasSuffix("; kept the sign-in paused"), retryLines[0])
+        guard case .paused = viewModel.state else {
+            return XCTFail("The retry must keep the sign-in paused, got \(viewModel.state)")
+        }
+    }
+
     /// A paused sign-in that retries by itself reads the Keychain before its refresh starts, so a
     /// locked Keychain there was never logged: the refresh's own line doesn't cover it (#602).
     @MainActor

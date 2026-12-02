@@ -623,4 +623,32 @@ final class PlaybackSessionPlayAndDedupeTests: XCTestCase {
             ])
     }
 
+    /// Spotify's player refuses a volume change: one error line with the code and the volume
+    /// asked for, so a slider that snaps back can be explained (#636).
+    func testAFailedVolumeChangeLeavesOneLineWithTheCode() async throws {
+        let marker = UUID().uuidString
+        let commander = MockWebPlaybackCommander()
+        commander.failingCommands[.setVolume] = NSError(
+            domain: "WebPlaybackBridge", code: 12, userInfo: [NSLocalizedDescriptionKey: "player gone \(marker)"])
+        let connectSent = AsyncSignal()
+        commander.onSend = { command in
+            if command == .connect { connectSent.signal() }
+        }
+        let viewModel = PlaybackSessionViewModel(
+            provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI(), webCommander: commander))
+        viewModel.start()
+        await connectSent.wait()
+        viewModel.handle(.ready(deviceID: "device-1"))
+
+        viewModel.setPlaybackVolume(0.37)
+        let send = try XCTUnwrap(viewModel.playbackVolumeSendTask, "The volume change must be sent")
+        await send.value
+
+        let lines = try SpotiglassLogReader.lines(containing: marker).filter {
+            $0.contains("Setting the volume to 37 %")
+        }
+        XCTAssertEqual(lines.count, 1, "\(lines)")
+        XCTAssertTrue(lines.first?.contains("[ERROR] [playback]") == true, lines.first ?? "")
+        XCTAssertTrue(lines.first?.contains("WebPlaybackBridge 12") == true, lines.first ?? "")
+    }
 }

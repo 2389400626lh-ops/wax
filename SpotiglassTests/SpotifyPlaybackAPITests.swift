@@ -709,6 +709,121 @@ final class SpotifyPlaybackAPITests: XCTestCase {
     }
 }
 
+// MARK: - Log lines (#636)
+
+extension SpotifyPlaybackAPITests {
+    /// The player poll fails twice offline: one line says it retries, one says it gave up, each
+    /// with the error's code and neither with the token.
+    func testAFailingPlayerReadLogsTheRetryAndTheFailureWithTheCode() async throws {
+        let marker = UUID().uuidString
+        let http = FlakyThenJSONHTTPClient(
+            failures: [
+                URLError(.timedOut, userInfo: [NSLocalizedDescriptionKey: "first \(marker)"]),
+                URLError(.badServerResponse, userInfo: [NSLocalizedDescriptionKey: "second \(marker)"]),
+            ],
+            finalJSON: "{}"
+        )
+        let api = SpotifyPlaybackAPI(
+            tokenProvider: StaticPlaybackTokenProvider(token: "token-\(marker)"), httpClient: http)
+
+        do {
+            _ = try await api.fetchPlayerSnapshot()
+            XCTFail("expected throw")
+        } catch {}
+
+        let lines = try SpotiglassLogReader.lines(containing: marker)
+        let retry = try XCTUnwrap(lines.first { $0.contains("first \(marker)") }, "\(lines)")
+        XCTAssertTrue(retry.contains("[INFO] [api] Spotify GET /v1/me/player failed on attempt 1"), retry)
+        XCTAssertTrue(retry.contains("\(NSURLErrorDomain) \(URLError.timedOut.rawValue)"), retry)
+        XCTAssertTrue(retry.contains("retrying in"), retry)
+        let failed = lines.filter { $0.contains("[ERROR]") }
+        XCTAssertEqual(failed.count, 1, "\(failed)")
+        XCTAssertTrue(failed[0].contains("Spotify GET /v1/me/player failed on attempt 2"), failed[0])
+        XCTAssertTrue(failed[0].contains("\(NSURLErrorDomain) \(URLError.badServerResponse.rawValue)"), failed[0])
+        XCTAssertFalse(lines.joined().contains("token-"), "The token reached the log: \(lines)")
+    }
+
+    /// A player read Spotify answers with an error status: one line with the status and
+    /// Spotify's message.
+    func testAPlayerReadSpotifyRejectsLogsOneLineWithTheStatus() async throws {
+        let marker = UUID().uuidString
+        let (api, _, _) = makeAPI([
+            .json(#"{"error":{"status":404,"message":"no device \#(marker)"}}"#, statusCode: 404)
+        ])
+
+        do {
+            _ = try await api.fetchQueue()
+            XCTFail("expected throw")
+        } catch {}
+
+        let failed = try SpotiglassLogReader.lines(containing: marker).filter { $0.contains("[ERROR]") }
+        XCTAssertEqual(failed.count, 1, "\(failed)")
+        XCTAssertTrue(failed[0].contains("Spotify GET /v1/me/player/queue -> status=404"), failed[0])
+    }
+
+    /// A command that fails before any answer, with the error URLSession really gives: its
+    /// address (the device in the query) rides along. One error line with the code and without
+    /// the token; the Mac's log keeps the address (#734), the copy for a bug report hides the device.
+    func testAFailingSendLogsTheCodeWithoutTheTokenAndTheReportCopyHidesTheDevice() async throws {
+        let marker = UUID().uuidString
+        let http = TimingOutWithTheRequestsAddressHTTPClient(description: "timed out \(marker)")
+        let api = SpotifyPlaybackAPI(
+            tokenProvider: StaticPlaybackTokenProvider(token: "token-\(marker)"), httpClient: http)
+
+        do {
+            try await api.setShuffle(enabled: true, deviceID: "device-\(marker)")
+            XCTFail("expected throw")
+        } catch {}
+
+        let failed = try SpotiglassLogReader.lines(containing: marker).filter { $0.contains("[ERROR]") }
+        XCTAssertEqual(failed.count, 1, "\(failed)")
+        let line = failed[0]
+        XCTAssertTrue(line.contains("Spotify PUT /v1/me/player/shuffle failed"), line)
+        XCTAssertTrue(line.contains("\(NSURLErrorDomain) \(URLError.timedOut.rawValue)"), line)
+        XCTAssertTrue(line.contains("device_id=device-\(marker)"), "The fixture must carry the address: \(line)")
+        XCTAssertFalse(line.contains("token-"), line)
+        var cleaner = BugReportLogCopy.Cleaner(ownWords: [], salt: Data(count: 16))
+        let reported = cleaner.clean(line)
+        XCTAssertFalse(reported.contains("device-"), reported)
+        XCTAssertTrue(reported.contains("\(NSURLErrorDomain) \(URLError.timedOut.rawValue)"), reported)
+    }
+
+    /// A command a newer one replaced comes back as URLSession's "cancelled" (-999): nothing
+    /// failed, so it is no error line.
+    func testACancelledSendIsNotLoggedAsAnError() async throws {
+        let marker = UUID().uuidString
+        let http = AlwaysFailHTTPClient(
+            error: URLError(.cancelled, userInfo: [NSLocalizedDescriptionKey: "cancelled \(marker)"]))
+        let api = SpotifyPlaybackAPI(tokenProvider: StaticPlaybackTokenProvider(token: "t"), httpClient: http)
+
+        do {
+            try await api.setShuffle(enabled: true, deviceID: "device-1")
+            XCTFail("expected throw")
+        } catch {}
+
+        let lines = try SpotiglassLogReader.lines(containing: marker)
+        XCTAssertFalse(lines.contains { $0.contains("[ERROR]") }, "\(lines)")
+        XCTAssertTrue(
+            lines.contains { $0.contains("[INFO] [api] Spotify PUT /v1/me/player/shuffle cancelled") }, "\(lines)")
+    }
+
+    /// A player read URLSession cancels (-999) is not retried and leaves no error line.
+    func testACancelledPlayerReadIsNotLoggedAsAnError() async throws {
+        let marker = UUID().uuidString
+        let http = AlwaysFailHTTPClient(
+            error: URLError(.cancelled, userInfo: [NSLocalizedDescriptionKey: "cancelled \(marker)"]))
+        let api = SpotifyPlaybackAPI(tokenProvider: StaticPlaybackTokenProvider(token: "t"), httpClient: http)
+
+        do {
+            _ = try await api.fetchPlayerSnapshot()
+            XCTFail("expected throw")
+        } catch {}
+
+        let lines = try SpotiglassLogReader.lines(containing: marker)
+        XCTAssertFalse(lines.contains { $0.contains("[ERROR]") }, "\(lines)")
+    }
+}
+
 // MARK: - 401 refresh (#598)
 
 extension SpotifyPlaybackAPITests {
@@ -746,6 +861,30 @@ extension SpotifyPlaybackAPITests {
             http.requests.map { $0.value(forHTTPHeaderField: "Authorization") }, ["Bearer old", "Bearer new"])
     }
 
+    /// The token refresh after a 401 that URLSession cancels (-999, a newer command replaced
+    /// this one): the cancellation reaches the caller, nothing is sent again and no error line.
+    func testACancelledTokenRefreshAfterA401IsNotLoggedAsAnError() async throws {
+        let marker = UUID().uuidString
+        let http = QueueHTTPClient([
+            .json(#"{"error":{"status":401,"message":"The access token expired"}}"#, statusCode: 401)
+        ])
+        let api = SpotifyPlaybackAPI(
+            tokenProvider: CancelledRefreshTokenProvider(
+                error: URLError(.cancelled, userInfo: [NSLocalizedDescriptionKey: "cancelled \(marker)"])),
+            httpClient: http)
+
+        do {
+            try await api.pause(deviceID: "d")
+            XCTFail("expected throw")
+        } catch {
+            XCTAssertEqual((error as? URLError)?.code, .cancelled, "\(error)")
+        }
+
+        XCTAssertEqual(http.requests.count, 1)
+        let lines = try SpotiglassLogReader.lines(containing: marker)
+        XCTAssertFalse(lines.contains { $0.contains("[ERROR]") }, "\(lines)")
+    }
+
     /// A second 401 means the sign-in itself is gone: no third request, and the player hears
     /// "unauthorized" (shown as "sign in again").
     func testPlayerRead401TwiceThrowsUnauthorizedWithoutAThirdRequest() async {
@@ -769,6 +908,14 @@ private final class StaticPlaybackTokenProvider: PlaybackAccessTokenProviding {
     init(token: String) { self.token = token }
     func playbackAccessToken() async throws -> String { token }
     func refreshedPlaybackAccessToken() async throws -> String { token }
+}
+
+/// Hands out a token, then fails the refresh a 401 asks for.
+private final class CancelledRefreshTokenProvider: PlaybackAccessTokenProviding {
+    let error: Error
+    init(error: Error) { self.error = error }
+    func playbackAccessToken() async throws -> String { "t" }
+    func refreshedPlaybackAccessToken() async throws -> String { throw error }
 }
 
 /// Hands out "old" until a 401 asks for a refresh, then "new".
@@ -804,6 +951,20 @@ private final class FlakyThenJSONHTTPClient: HTTPClient, @unchecked Sendable {
         }
         let resp = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
         return (Data(finalJSON.utf8), resp)
+    }
+}
+
+/// Fails the way URLSession does: the error carries the address it was sent to.
+private struct TimingOutWithTheRequestsAddressHTTPClient: HTTPClient {
+    let description: String
+    func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        throw URLError(
+            .timedOut,
+            userInfo: [
+                NSLocalizedDescriptionKey: description,
+                NSURLErrorFailingURLErrorKey: request.url!,
+                NSURLErrorFailingURLStringErrorKey: request.url!.absoluteString,
+            ])
     }
 }
 
