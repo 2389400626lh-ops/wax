@@ -330,6 +330,103 @@ final class InteractionLatencyProbe {
                 prepare: { await $0.showLongPlaylist() },
                 start: { probe in probe.scrollTrackList() }
             ),
+            // The rest of a long list's interactions, as `LongListScrollCostTests` makes them
+            // (#655, #683), so CI holds them too (#749). Its right-click is `menu.song`.
+            Step(
+                id: "list.flick",
+                title: "A fast flick down a long playlist",
+                prepare: { await $0.showLongPlaylist() },
+                // As fast as the long-list test's flicks: 260 points in one frame.
+                start: { probe in probe.scrollTrackList(pixels: 260) }
+            ),
+            Step(
+                id: "list.firstClick",
+                title: "First click in a long playlist (the sidebar has the keyboard)",
+                // In the app the sidebar has the keyboard until a song is clicked, and that click
+                // also hands it to the list (#689).
+                prepare: { await $0.prepareListClick(keyboard: .sidebar) },
+                start: { probe in probe.clickSong(row: probe.middleSongRow(), expecting: 1) }
+            ),
+            Step(
+                id: "list.click",
+                title: "Click a song in a long playlist",
+                prepare: { await $0.prepareListClick(keyboard: .list) },
+                start: { probe in probe.clickSong(row: probe.middleSongRow(), expecting: 1) }
+            ),
+            Step(
+                id: "list.shiftClick",
+                title: "Shift-click 30 songs down a long playlist",
+                prepare: { probe in
+                    probe.shiftClickRows = nil
+                    guard await probe.prepareListClick(keyboard: .list),
+                        let first = probe.visibleSongRows()?.lowerBound,
+                        let table = probe.trackList(), first + 29 < table.numberOfRows - 1
+                    else { return false }
+                    let rows = first...(first + 29)
+                    // Untimed: a plain click on the song the range starts from, once the cleared
+                    // selection has reached the table (a click before that is undone by it).
+                    try? await Task.sleep(for: .seconds(Self.settleSeconds))  // try?: only cancelled when the app quits
+                    guard let clicked = probe.clickSong(row: rows.lowerBound, expecting: 1),
+                        await probe.waitUntil({ _ in clicked() })
+                    else { return false }
+                    // Scrolled to as someone would, the song it started from off screen: SwiftUI
+                    // once built every row a range added, on screen or not (#694).
+                    probe.scrollTrackList(centering: rows.upperBound)
+                    guard await probe.waitUntil({ $0.visibleSongRows()?.contains(rows.upperBound) == true }) else {
+                        return false
+                    }
+                    probe.shiftClickRows = rows
+                    return true
+                },
+                start: { probe in
+                    guard let rows = probe.shiftClickRows else { return nil }
+                    return probe.clickSong(row: rows.upperBound, modifiers: .shift, expecting: rows.count)
+                }
+            ),
+            // After a shift-click upwards, as the long-list test presses them (#718).
+            Step(
+                id: "list.shiftDown",
+                title: "Shift-↓ after a shift-click in a long playlist",
+                prepare: { await $0.prepareUpwardRange() },
+                // It shrinks the range from the top, as a plain table does (#718).
+                start: { probe in
+                    probe.pressInTrackList(.downArrow, [.shift], expecting: (probe.shiftClickRows?.count ?? 0) - 1)
+                }
+            ),
+            Step(
+                id: "list.down",
+                title: "↓ after a shift-click in a long playlist",
+                prepare: { await $0.prepareUpwardRange() },
+                // It selects the song below the clicked one alone (#718).
+                start: { probe in probe.pressInTrackList(.downArrow, expecting: 1) }
+            ),
+            Step(
+                id: "list.clickAfterRange",
+                title: "Click one song after a range in a long playlist",
+                prepare: { await $0.prepareUpwardRange() },
+                // Below the range: a posted click on a song already selected among others doesn't
+                // select it alone.
+                start: { probe in
+                    guard let range = probe.shiftClickRows, let shown = probe.visibleSongRows() else { return nil }
+                    return probe.clickSong(row: min(range.upperBound + 2, shown.upperBound - 1), expecting: 1)
+                }
+            ),
+            Step(
+                id: "list.selectAll",
+                title: "⌘A in a long playlist",
+                prepare: { await $0.prepareListClick(keyboard: .list) },
+                start: { probe in
+                    guard let table = probe.trackList() else { return nil }
+                    probe.press(.a, [.command])
+                    return { (probe.browser?.selectedDetailTrackIDs.count ?? 0) >= table.numberOfRows - 2 }
+                },
+                // `menu.song` right-clicks this playlist next: inside a whole-list selection its
+                // menu would be the one for every song.
+                done: { probe in
+                    probe.browser?.selectedDetailTrackIDs = []
+                    await probe.waitUntil { $0.browser?.selectedDetailTrackIDs.isEmpty != false }
+                }
+            ),
             Step(
                 id: "settings.open",
                 title: "⌘, opens Settings",
@@ -716,7 +813,9 @@ final class InteractionLatencyProbe {
             + "palette \(palette.isPresented ? "open" : "closed"), "
             + "player \(isPlaying ? "playing" : "not playing"), skip pending \(playback.isSkipCommandPending), "
             + "app active \(NSApp.isActive), focus \(Self.focusDescription(NSApp.keyWindow)), "
-            + "menu items off: \(Self.disabledMenuShortcuts())"
+            + "menu items off: \(Self.disabledMenuShortcuts()), "
+            + "songs selected \(browser?.selectedDetailTrackIDs.count ?? 0), "
+            + "songs on screen a click reaches \(visibleSongRows().map { "\($0.count)" } ?? "none")"
     }
 
     private var isReady: Bool {
@@ -752,9 +851,19 @@ final class InteractionLatencyProbe {
             await step.finish(self)
         }
         await step.done(self)
+        // Says in the report where the table made the selection a click would have made, for the
+        // click itself or for the range an arrow key starts from.
+        let selectedByTheTable =
+            clicksReachTheList == false
+            && [
+                "list.firstClick", "list.click", "list.shiftClick", "list.shiftDown", "list.down",
+                "list.clickAfterRange",
+            ]
+            .contains(step.id)
         return InteractionLatency.Measurement(
             id: step.id,
-            title: step.title,
+            title: step.title
+                + (selectedByTheTable ? " (the table made the selection: clicks don't reach the list here)" : ""),
             milliseconds: times,
             timedOut: problems.count,
             problems: problems
@@ -867,7 +976,7 @@ final class InteractionLatencyProbe {
     // MARK: - Input
 
     enum Key {
-        case space, escape, delete, `return`, rightArrow, leftArrow, comma, k, m, s, q, l, f, r
+        case space, escape, delete, `return`, rightArrow, leftArrow, downArrow, comma, a, k, m, s, q, l, f, r
 
         var code: UInt16 {
             switch self {
@@ -877,7 +986,9 @@ final class InteractionLatencyProbe {
             case .return: 36
             case .rightArrow: 124
             case .leftArrow: 123
+            case .downArrow: 125
             case .comma: 43
+            case .a: 0
             case .k: 40
             case .m: 46
             case .s: 1
@@ -896,7 +1007,9 @@ final class InteractionLatencyProbe {
             case .return: "\r"
             case .rightArrow: String(Character(UnicodeScalar(NSRightArrowFunctionKey)!))
             case .leftArrow: String(Character(UnicodeScalar(NSLeftArrowFunctionKey)!))
+            case .downArrow: String(Character(UnicodeScalar(NSDownArrowFunctionKey)!))
             case .comma: ","
+            case .a: "a"
             case .k: "k"
             case .m: "m"
             case .s: "s"
@@ -907,7 +1020,7 @@ final class InteractionLatencyProbe {
             }
         }
 
-        var isArrow: Bool { self == .rightArrow || self == .leftArrow }
+        var isArrow: Bool { self == .rightArrow || self == .leftArrow || self == .downArrow }
     }
 
     private func press(_ key: Key, _ modifiers: NSEvent.ModifierFlags = []) {
@@ -962,7 +1075,7 @@ final class InteractionLatencyProbe {
     /// everywhere), or its US key code for the keys every layout has in one place.
     static func keyCode(for key: Key) -> UInt16 {
         switch key {
-        case .space, .escape, .delete, .return, .rightArrow, .leftArrow: key.code
+        case .space, .escape, .delete, .return, .rightArrow, .leftArrow, .downArrow: key.code
         default: keyCode(typing: key.characters) ?? key.code
         }
     }
@@ -1115,7 +1228,10 @@ final class InteractionLatencyProbe {
 
     /// A click at `point` in `window`'s coordinates (the main window's when `nil`). `count` 2 is
     /// the second click of a double-click.
-    private func click(at point: NSPoint, in window: NSWindow? = nil, count: Int = 1, right: Bool = false) {
+    private func click(
+        at point: NSPoint, in window: NSWindow? = nil, count: Int = 1, right: Bool = false,
+        modifiers: NSEvent.ModifierFlags = []
+    ) {
         guard let window = window ?? self.window else { return }
         inputSentAt = inputSentAt ?? CACurrentMediaTime()
         let types: [NSEvent.EventType] = right ? [.rightMouseDown, .rightMouseUp] : [.leftMouseDown, .leftMouseUp]
@@ -1124,7 +1240,7 @@ final class InteractionLatencyProbe {
                 let event = NSEvent.mouseEvent(
                     with: type,
                     location: point,
-                    modifierFlags: [],
+                    modifierFlags: modifiers,
                     timestamp: ProcessInfo.processInfo.systemUptime,
                     windowNumber: window.windowNumber,
                     context: nil,
@@ -1517,11 +1633,11 @@ final class InteractionLatencyProbe {
 
     /// One trackpad-sized scroll step down the list; shown once the list has moved. Turns back
     /// to the top after it reaches the end, so every try moves.
-    private func scrollTrackList() -> (() -> Bool)? {
+    private func scrollTrackList(pixels: Int32 = 120) -> (() -> Bool)? {
         guard let window, let scroll = scrollViewUnderTrackList() else { return nil }
         let before = scroll.contentView.bounds.origin.y
         let maxY = (scroll.documentView?.frame.height ?? 0) - scroll.contentView.bounds.height
-        let down = before < maxY - 400
+        let down = before < maxY - 400 - Double(pixels)
         let windowPoint = scrollPoint(in: window)
         let screenPoint = window.convertPoint(toScreen: windowPoint)
         let mainHeight = NSScreen.screens.first?.frame.height ?? 0
@@ -1530,7 +1646,7 @@ final class InteractionLatencyProbe {
                 scrollWheelEvent2Source: nil,
                 units: .pixel,
                 wheelCount: 1,
-                wheel1: down ? -120 : 120 * 40,
+                wheel1: down ? -pixels : 120 * 40,
                 wheel2: 0,
                 wheel3: 0
             )
@@ -1545,5 +1661,154 @@ final class InteractionLatencyProbe {
         inputSentAt = CACurrentMediaTime()
         scroll.scrollWheel(with: event)
         return { scroll.contentView.bounds.origin.y != before }
+    }
+
+    // MARK: - Clicks in the long list
+
+    /// The songs on screen in the long playlist that a click reaches: the table's visible rect
+    /// runs on under the page's pinned header and the player bar, which take a click there
+    /// themselves.
+    private func visibleSongRows() -> Range<Int>? {
+        guard let table = trackList(), let frame = window?.contentView?.superview else { return nil }
+        let rows = table.rows(in: table.visibleRect)
+        let reachable = (rows.location..<(rows.location + rows.length)).filter { row in
+            // Past the header and footer rows, which aren't songs.
+            guard row > 0, row < table.numberOfRows - 1 else { return false }
+            // Where clicks don't reach the list the table selects the rows itself, any it shows.
+            if clicksReachTheList == false { return true }
+            let rect = table.rect(ofRow: row)
+            let point = table.convert(NSPoint(x: rect.minX + rect.width * 0.4, y: rect.midY), to: nil)
+            // That row's own view, not one pinned over it (the page's header) or beside it.
+            guard let hit = frame.hitTest(point), hit.isDescendant(of: table) else { return false }
+            return table.row(for: hit) == row
+        }
+        guard let first = reachable.first, let last = reachable.last else { return nil }
+        return first..<(last + 1)
+    }
+
+    /// Where the keyboard is before a click in the long list.
+    private enum ListKeyboard { case list, sidebar }
+
+    /// Untimed, before each click: the long playlist open somewhere in its middle, nothing
+    /// selected, and the keyboard in the list or, as in a freshly opened one, in the sidebar.
+    /// Where a machine won't move the keyboard there, the try goes ahead without it.
+    private func prepareListClick(keyboard place: ListKeyboard) async -> Bool {
+        guard await showLongPlaylist(), let browser, let table = trackList(), table.numberOfRows > 400 else {
+            return false
+        }
+        if visibleSongRows().map({ $0.lowerBound < 100 || $0.upperBound > table.numberOfRows - 100 }) ?? true {
+            table.scrollRowToVisible(table.numberOfRows / 2)
+        }
+        if !browser.selectedDetailTrackIDs.isEmpty { browser.selectedDetailTrackIDs = [] }
+        guard
+            await waitUntil(
+                timeout: 5, { $0.browser?.selectedDetailTrackIDs.isEmpty == true && $0.visibleSongRows() != nil })
+        else { return false }
+        if clicksReachTheList == nil { await findOutWhetherClicksReachTheList() }
+        let keyboard: NSResponder? =
+            switch place {
+            case .list: table
+            case .sidebar: sidebarPlaylistRow()?.list
+            }
+        if let keyboard {
+            // Right after the page opens SwiftUI can still move the keyboard, so it's handed over
+            // until it stays.
+            await waitUntil { probe in
+                if probe.window?.firstResponder !== keyboard { probe.window?.makeFirstResponder(keyboard) }
+                return probe.window?.firstResponder === keyboard
+            }
+        }
+        // The settle before the try lets a selection cleared here reach the table: a click before
+        // that is undone by it.
+        return true
+    }
+
+    /// Whether a click posted to the app's event queue reaches the long list. GitHub's macOS
+    /// runners don't hand it on, as `LongListScrollCostTests` found; there the table selects the
+    /// row itself instead, as a click makes it do, and that is what's timed. Shift-click goes
+    /// through the table's own selection then, not the list's (#694).
+    private var clicksReachTheList: Bool?
+
+    private func findOutWhetherClicksReachTheList() async {
+        guard let browser, let table = trackList(), let row = middleSongRow() else { return }
+        try? await Task.sleep(for: .seconds(Self.settleSeconds))  // try?: only cancelled when the app quits
+        let rect = table.rect(ofRow: row)
+        click(at: table.convert(NSPoint(x: rect.minX + rect.width * 0.4, y: rect.midY), to: nil))
+        clicksReachTheList = await waitUntil(timeout: 1.5) { _ in !browser.selectedDetailTrackIDs.isEmpty }
+        SpotiglassLog.info(.persistence, "latency: posted clicks reach the long list: \(clicksReachTheList == true)")
+        browser.selectedDetailTrackIDs = []
+        await waitUntil { _ in browser.selectedDetailTrackIDs.isEmpty }
+        try? await Task.sleep(for: .seconds(Self.settleSeconds))  // try?: only cancelled when the app quits
+    }
+
+    /// The rows a shift-click goes from and to, picked before each try.
+    private var shiftClickRows: ClosedRange<Int>?
+
+    /// The song in the middle of what's on screen.
+    private func middleSongRow() -> Int? {
+        visibleSongRows().map { $0.lowerBound + $0.count / 2 }
+    }
+
+    /// Untimed, before an arrow key or a click after a range: a song clicked, then a shift-click
+    /// up to the second song on screen, as `LongListScrollCostTests` does before its arrow keys
+    /// (#718). Up to 8 songs, with room below for the click after it. The range is in
+    /// `shiftClickRows`.
+    private func prepareUpwardRange() async -> Bool {
+        shiftClickRows = nil
+        guard await prepareListClick(keyboard: .list), let shown = visibleSongRows(), shown.count >= 6 else {
+            return false
+        }
+        let rows = (shown.lowerBound + 1)...(shown.lowerBound + min(8, shown.count - 3))
+        // Once the cleared selection has reached the table (a click before that is undone by it).
+        try? await Task.sleep(for: .seconds(Self.settleSeconds))  // try?: only cancelled when the app quits
+        guard let clicked = clickSong(row: rows.upperBound, expecting: 1), await waitUntil({ _ in clicked() }) else {
+            return false
+        }
+        shiftClickRows = rows
+        guard let ranged = clickSong(row: rows.lowerBound, modifiers: .shift, expecting: rows.count),
+            await waitUntil({ _ in ranged() })
+        else { return false }
+        return true
+    }
+
+    /// Presses `key` with the list holding the keyboard; shown once `count` songs are selected.
+    /// Where clicks don't reach the list the table made the range, and the key goes on from the
+    /// table's own idea of it: shown once the selection changed.
+    private func pressInTrackList(_ key: Key, _ modifiers: NSEvent.ModifierFlags = [], expecting count: Int)
+        -> (() -> Bool)?
+    {
+        guard let browser, let table = trackList(), window?.firstResponder === table else { return nil }
+        let before = browser.selectedDetailTrackIDs
+        press(key, modifiers)
+        if clicksReachTheList == false { return { browser.selectedDetailTrackIDs != before } }
+        return { browser.selectedDetailTrackIDs != before && browser.selectedDetailTrackIDs.count == count }
+    }
+
+    /// Scrolls the long list, untimed, so `row` is in the middle of what it shows.
+    private func scrollTrackList(centering row: Int) {
+        guard let table = trackList(), let scroll = scrollViewUnderTrackList() else { return }
+        let clip = scroll.contentView
+        let rect = clip.convert(table.rect(ofRow: row), from: table)
+        clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: rect.midY - clip.bounds.height / 2))
+        scroll.reflectScrolledClipView(clip)
+    }
+
+    /// Clicks the song in `row`; shown once `count` songs are selected.
+    private func clickSong(
+        row: Int?, modifiers: NSEvent.ModifierFlags = [], expecting count: Int
+    ) -> (() -> Bool)? {
+        guard let row, let browser, let table = trackList() else { return nil }
+        if clicksReachTheList == false {
+            inputSentAt = CACurrentMediaTime()
+            let rows = modifiers.contains(.shift) ? (shiftClickRows ?? row...row) : row...row
+            table.selectRowIndexes(IndexSet(integersIn: rows), byExtendingSelection: false)
+        } else {
+            let rect = table.rect(ofRow: row)
+            // On the title, clear of the cover and the hover play button.
+            click(
+                at: table.convert(NSPoint(x: rect.minX + rect.width * 0.4, y: rect.midY), to: nil), modifiers: modifiers
+            )
+        }
+        return { browser.selectedDetailTrackIDs.count == count }
     }
 }

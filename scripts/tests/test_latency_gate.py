@@ -7,6 +7,7 @@ and the play/pause times my work Mac logged before #645 was fixed.
 
 Run from the repository root:  python3 -m unittest discover -s scripts/tests
 """
+import json
 import os
 import sys
 import unittest
@@ -109,6 +110,46 @@ class MacGateTests(unittest.TestCase):
         lines, failed, _ = latency_gate.judge(r, BASELINE, "mac")
         self.assertTrue(failed)
         self.assertIn("setup failed: the library never loaded", lines)
+
+
+class LongListTests(unittest.TestCase):
+    """CI holds the long-list interactions of LongListScrollCostTests through the probe's `list.*`
+    steps (#749), checked here against the real baseline file. The slow times are #683's "before"
+    on my Mac mini, in an optimized build of the test."""
+
+    with open(os.path.join(os.path.dirname(__file__), "..", "latency-baseline.json")) as file:
+        REAL = json.load(file)
+    LONG_LIST = ["list.scroll", "list.flick", "list.firstClick", "list.click", "list.shiftClick",
+                 "list.shiftDown", "list.down", "list.clickAfterRange", "list.selectAll", "menu.song"]
+
+    def judge(self, mode, *measurements):
+        return latency_gate.judge(report(*measurements), self.REAL, mode)[1]
+
+    def test_every_long_list_interaction_has_a_time_on_the_runner(self):
+        for id in self.LONG_LIST:
+            self.assertIsInstance(self.REAL["ci"].get(id), (int, float), id)
+
+    def test_a_click_as_slow_as_before_683_fails_on_the_runner(self):
+        # Clicking another song went from 48.2 to 21.5 ms with #683; the same step back, on the
+        # runner's own time.
+        slow = self.REAL["ci"]["list.click"] * 48.2 / 21.5
+        failed = self.judge("ci", m("list.click", [slow] * 8))
+        self.assertEqual(len(failed), 1)
+        self.assertIn("median over twice", failed[0])
+
+    def test_a_click_over_50_ms_fails_on_a_mac(self):
+        # 55.3 ms: the test's click on one song after a range, before #683.
+        self.assertEqual(self.judge("mac", m("list.click", [55.3] * 8)), ["list.click"])
+
+    def test_a_click_after_a_range_twice_as_slow_as_listed_fails_on_a_mac(self):
+        # Listed with #837 at 71 ms; at twice that it's a new slowdown, not #837.
+        failed = self.judge("mac", m("list.clickAfterRange", [150] * 8))
+        self.assertEqual(failed, ["list.clickAfterRange (listed at 71 ms for #837)"])
+
+    def test_select_all_as_slow_as_694_found_it_fails(self):
+        # ⌘A took 7.7 s: it never shows within the probe's 3 s.
+        failed = self.judge("mac", m("list.selectAll", [], 8))
+        self.assertEqual(failed, ["list.selectAll (listed at 93 ms for #694)"])
 
 
 if __name__ == "__main__":
