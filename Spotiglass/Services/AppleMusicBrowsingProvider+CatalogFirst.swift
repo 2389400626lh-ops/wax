@@ -109,9 +109,9 @@ extension AppleMusicBrowsingProvider {
     static let catalogMatchSongs = 5
     /// Releases of a catalog artist of the same name read to tell them from a namesake (#691).
     static let catalogMatchReleases = 100
-    /// Saved albums an artist page's "In your library" section lists songs from.
-    static let maxLibrarySectionAlbums = 20
-    static let maxLibrarySectionTracks = 50
+    /// Saved albums an artist page's "In your library" section reads songs from at a time; its
+    /// "Show more" reads the next ones (#690).
+    static let librarySectionAlbumsPerRead = 20
 
     // MARK: - Artists
 
@@ -225,11 +225,23 @@ extension AppleMusicBrowsingProvider {
         async let topTracks = catalogItem { try await artistPageTopTracks(id: id) }
         async let library = catalogItem { try await artistLibrarySection(id: id) }
         let (top, saved) = try await (topTracks, library)
-        return MusicArtistPageExtras(
-            topTracks: top ?? [],
-            libraryTracks: saved?.0 ?? [],
-            libraryAlbums: saved?.1 ?? []
-        )
+        var extras = (saved ?? nil) ?? MusicArtistPageExtras()
+        extras.topTracks = top ?? []
+        return extras
+    }
+
+    func moreArtistLibrary(id: String, after continuation: MusicArtistLibraryContinuation) async throws
+        -> MusicArtistPageExtras
+    {
+        // Songs already read go first, without reading anything.
+        if continuation.hasUnshownTracks {
+            let (shown, rest) = MusicArtistLibraryContinuation.split(
+                continuation.unshownTracks, albumsRead: continuation.albumsRead,
+                hasMoreAlbums: continuation.hasMoreAlbums)
+            return MusicArtistPageExtras(libraryTracks: shown, libraryMore: rest)
+        }
+        guard continuation.hasMoreAlbums else { return MusicArtistPageExtras() }
+        return try await artistLibrarySection(id: id, albumsFrom: continuation.albumsRead) ?? MusicArtistPageExtras()
     }
 
     /// Apple Music's top songs of the artist, the page's Songs.
@@ -240,15 +252,20 @@ extension AppleMusicBrowsingProvider {
         return songs.map(AppleMusicItemMapping.track)
     }
 
-    /// The songs and albums saved from the artist, for the page's "In your library" section;
-    /// empty when nothing is saved.
-    private func artistLibrarySection(id: String) async throws -> ([MusicTrack], [MusicArtistAlbum]) {
+    /// The songs and albums saved from the artist, for the page's "In your library" section,
+    /// read from the saved album at `albumsFrom` on; `nil` when nothing is saved.
+    private func artistLibrarySection(id: String, albumsFrom: Int = 0) async throws -> MusicArtistPageExtras? {
         // A page that shows the saved artist itself (Apple Music has no copy) already lists what
         // was saved; the section would only repeat it.
         guard try await catalogArtistID(forPageID: id) != nil,
             let savedArtist = try await savedArtist(forPageID: id)
-        else { return ([], []) }
-        let albums = try await source.albums(of: savedArtist, limit: Self.maxLibrarySectionAlbums)
+        else { return nil }
+        // One album past the read tells whether there are more (#690).
+        let listed = try await source.albums(
+            of: savedArtist, limit: albumsFrom + Self.librarySectionAlbumsPerRead + 1)
+        let albums = Array(listed.dropFirst(albumsFrom).prefix(Self.librarySectionAlbumsPerRead))
+        let albumsRead = albumsFrom + albums.count
+        let hasMoreAlbums = listed.count > albumsRead
         // The saved albums' songs, read a few albums at a time and kept in the albums' order.
         var songsByAlbum = [(album: Album, tracks: [Track])?](repeating: nil, count: albums.count)
         try await withThrowingTaskGroup(of: (Int, Album, [Track])?.self) { group in
@@ -288,14 +305,16 @@ extension AppleMusicBrowsingProvider {
             if !saved.isEmpty { savedAlbumIDs.insert(album.id.rawValue) }
             for track in albumTracks
             where saved.contains(track.id.rawValue) && Self.credits(track, artist: savedArtist.name)
-                && shown.count < Self.maxLibrarySectionTracks && seen.insert(track.id.rawValue).inserted
+                && seen.insert(track.id.rawValue).inserted
             {
                 shown.append((track, album))
             }
         }
-        // One ratings lookup for the songs shown, so the section waits for it once, not per album.
+        // One ratings lookup for the songs read, so the section waits for it once, not per album.
         await lookUpRatings(shown.map(\.track))
         let tracks = shown.map { AppleMusicItemMapping.track($0.track, album: $0.album) }
+        let (listedTracks, more) = MusicArtistLibraryContinuation.split(
+            tracks, albumsRead: albumsRead, hasMoreAlbums: hasMoreAlbums)
         let savedAlbums = albums.filter { savedAlbumIDs.contains($0.id.rawValue) }
         // A card gives the count its page shows (#400): the whole album for one that names its
         // catalog album, which its page opens, else the saved songs (an upload, say).
@@ -304,7 +323,11 @@ extension AppleMusicBrowsingProvider {
         let withCatalogCopy = Set(savedAlbums.filter { Self.catalogID(of: $0) != nil }.map(\.id.rawValue))
         let counted = try await Self.libraryCounted(mapped.filter { !withCatalogCopy.contains($0.id) }, source: source)
         let countedByID = Dictionary(counted.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        return (tracks, Self.newestFirst(mapped.map { countedByID[$0.id] ?? $0 }, dates: savedAlbums))
+        return MusicArtistPageExtras(
+            libraryTracks: listedTracks,
+            libraryAlbums: Self.newestFirst(mapped.map { countedByID[$0.id] ?? $0 }, dates: savedAlbums),
+            libraryMore: more
+        )
     }
 
     /// The saved copy of the artist a page was opened with, by either ID, else by name.

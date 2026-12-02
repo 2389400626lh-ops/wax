@@ -204,7 +204,32 @@ struct ArtistDetailContent: View {
                 .padding(.horizontal, SpotiglassDesign.Layout.insetListContentInset)
             }
             albumStrip(title: nil, albums: detail.libraryAlbums, group: .album)
+            if detail.canShowMoreLibrary {
+                showMoreLibraryButton
+                    .padding(.horizontal, SpotiglassDesign.Layout.insetListContentInset)
+            }
         }
+    }
+
+    /// Lists the rest of what was saved from the artist, a part at a time (#690).
+    private var showMoreLibraryButton: some View {
+        Button {
+            Task { await browserViewModel.showMoreArtistLibrary() }
+        } label: {
+            HStack(spacing: SpotiglassDesign.spacingS) {
+                if detail.isLoadingMoreLibrary {
+                    ProgressView()
+                        .controlSize(.small)
+                }
+                Text(
+                    detail.isLoadingMoreLibrary
+                        ? SpotiglassL10n.string("browser.artist.library.loadingMore")
+                        : SpotiglassL10n.string("browser.artist.library.showMore"))
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.bordered)
+        .disabled(detail.isLoadingMoreLibrary)
     }
 
     private var header: some View {

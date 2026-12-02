@@ -43,10 +43,12 @@ struct ArtistDetailViewModel: Equatable {
     let isLoadingMoreAlbums: Bool
     /// The "In your library" section: what the listener saved from the artist (#658). Empty
     /// when nothing is saved, and always on Spotify.
-    let libraryTracks: [TrackRowViewModel]
-    let libraryAlbums: [ArtistAlbumRowViewModel]
+    private(set) var libraryTracks: [TrackRowViewModel]
+    private(set) var libraryAlbums: [ArtistAlbumRowViewModel]
+    /// The section reads its next part (#690).
+    private(set) var isLoadingMoreLibrary: Bool
     /// What the page was built from, so a page of more albums keeps the section.
-    let extras: MusicArtistPageExtras?
+    private(set) var extras: MusicArtistPageExtras?
 
     /// `extras` come from a service that lists releases in the order to show them (Apple Music,
     /// newest first), so they keep that order; without them releases go by name, as before.
@@ -56,7 +58,8 @@ struct ArtistDetailViewModel: Equatable {
         albums: [MusicArtistAlbum],
         canLoadMoreAlbums: Bool = false,
         isLoadingMoreAlbums: Bool = false,
-        extras: MusicArtistPageExtras? = nil
+        extras: MusicArtistPageExtras? = nil,
+        isLoadingMoreLibrary: Bool = false
     ) {
         self.artist = artist
         self.tracks = TrackRowViewModel.numberedTopTracks(tracks)
@@ -79,10 +82,26 @@ struct ArtistDetailViewModel: Equatable {
         self.libraryTracks = TrackRowViewModel.numberedTopTracks(extras?.libraryTracks ?? [])
         self.libraryAlbums = (extras?.libraryAlbums ?? []).map(ArtistAlbumRowViewModel.init)
         self.extras = extras
+        self.isLoadingMoreLibrary = isLoadingMoreLibrary
     }
 
     var hasLibrarySection: Bool {
         !libraryTracks.isEmpty || !libraryAlbums.isEmpty
+    }
+
+    /// The section has more saved songs or albums than it lists (#690).
+    var canShowMoreLibrary: Bool {
+        hasLibrarySection && extras?.libraryMore != nil
+    }
+
+    /// The same page with its library section as `extras` has it.
+    func with(extras: MusicArtistPageExtras?, isLoadingMoreLibrary: Bool = false) -> ArtistDetailViewModel {
+        var page = self
+        page.libraryTracks = TrackRowViewModel.numberedTopTracks(extras?.libraryTracks ?? [])
+        page.libraryAlbums = (extras?.libraryAlbums ?? []).map(ArtistAlbumRowViewModel.init)
+        page.extras = extras
+        page.isLoadingMoreLibrary = isLoadingMoreLibrary
+        return page
     }
 }
 

@@ -164,6 +164,10 @@ protocol MusicBrowsingProvider {
     /// songs and what the listener saved from them (#658). `nil` (the default, and Spotify) keeps
     /// the page as it was: songs found through search or the albums, and no library section.
     func artistPageExtras(id: String) async throws -> MusicArtistPageExtras?
+    /// The next part of an artist page's "In your library" section, after `continuation` (#690):
+    /// only its library fields are set. The default (Spotify, which has no section) has nothing.
+    func moreArtistLibrary(id: String, after continuation: MusicArtistLibraryContinuation) async throws
+        -> MusicArtistPageExtras
     // MARK: - Library write ops (mutating)
 
     func updatePlaylist(playlistID: String, name: String) async throws
@@ -218,6 +222,10 @@ extension MusicBrowsingProvider {
     }
 
     func artistPageExtras(id: String) async throws -> MusicArtistPageExtras? { nil }
+
+    func moreArtistLibrary(id: String, after continuation: MusicArtistLibraryContinuation) async throws
+        -> MusicArtistPageExtras
+    { MusicArtistPageExtras() }
 
     // Default empty home-feed implementations so preview/test mocks that don't
     // exercise the home surface compile without overrides. Real providers

@@ -160,6 +160,85 @@ final class PlaylistBrowserArtistSelectionCoverageTests: XCTestCase {
         XCTAssertFalse(detail.hasLibrarySection)
     }
 
+    /// "Show more" under "In your library" (#690): songs already read show at once without a
+    /// request, then the next saved albums are read and added under what is listed, until
+    /// everything saved is on the page and the button goes.
+    func testShowMoreListsTheRestOfTheArtistsLibrarySection() async {
+        let api = apiWithOneAlbum { _, _, _ in [] }
+        let song: (Int) -> MusicTrack = {
+            PlaylistBrowsingTestFixtures.fallbackTrack(id: "saved-\($0)", name: "Saved \($0)", artistId: "a1")
+        }
+        let album: (Int) -> MusicArtistAlbum = {
+            MusicArtistAlbum(
+                id: "lib-\($0)", name: "Saved album \($0)", imageURL: nil, releaseYear: "2024", totalTracks: 1,
+                group: .album, uri: "applemusic:album:lib-\($0)")
+        }
+        let top = PlaylistBrowsingTestFixtures.fallbackTrack(id: "top-1", name: "Top", artistId: "a1")
+        api.artistPageExtrasHandler = { _ in
+            MusicArtistPageExtras(
+                topTracks: [top],
+                libraryTracks: (0..<50).map(song),
+                libraryAlbums: (0..<20).map(album),
+                libraryMore: MusicArtistLibraryContinuation(
+                    albumsRead: 20, hasMoreAlbums: true, unshownTracks: (50..<60).map(song))
+            )
+        }
+        var reads: [MusicArtistLibraryContinuation] = []
+        api.moreArtistLibraryHandler = { _, after in
+            reads.append(after)
+            // The last saved album repeats a song already listed: it shows once.
+            return MusicArtistPageExtras(libraryTracks: [song(59), song(60)], libraryAlbums: [album(20)])
+        }
+        let vm = PlaylistBrowserViewModel(api: api, cache: MockBrowsingCache())
+        await vm.selectArtist(id: "a1")
+        guard case .loaded(.artist(let opened)) = vm.detailState else { return XCTFail("the page opens") }
+        XCTAssertEqual(opened.libraryTracks.count, 50)
+        XCTAssertTrue(opened.canShowMoreLibrary)
+
+        await vm.showMoreArtistLibrary()
+        guard case .loaded(.artist(let revealed)) = vm.detailState else { return XCTFail("the page stays") }
+        XCTAssertTrue(reads.isEmpty, "songs already read show without a request")
+        XCTAssertEqual(revealed.libraryTracks.count, 60)
+        XCTAssertEqual(revealed.libraryTracks.last?.listPosition, 60)
+        XCTAssertTrue(revealed.canShowMoreLibrary)
+
+        await vm.showMoreArtistLibrary()
+        guard case .loaded(.artist(let all)) = vm.detailState else { return XCTFail("the page stays") }
+        XCTAssertEqual(reads.map(\.albumsRead), [20])
+        XCTAssertEqual(all.libraryTracks.map(\.id).last, "saved-60")
+        XCTAssertEqual(all.libraryTracks.count, 61)
+        XCTAssertEqual(all.libraryAlbums.map(\.id).last, "lib-20")
+        XCTAssertFalse(all.canShowMoreLibrary)
+        XCTAssertEqual(all.tracks.map(\.id), ["top-1"])
+
+        // Coming back to the artist keeps what was shown.
+        XCTAssertEqual(vm.cachedArtistSnapshots["a1"]?.snapshot.extras?.libraryTracks.count, 61)
+    }
+
+    /// A part that can't be read keeps the section and its button, under a banner.
+    func testShowMoreThatFailsKeepsTheLibrarySection() async {
+        let api = apiWithOneAlbum { _, _, _ in [] }
+        let saved = PlaylistBrowsingTestFixtures.fallbackTrack(id: "saved-1", name: "Saved", artistId: "a1")
+        let top = PlaylistBrowsingTestFixtures.fallbackTrack(id: "top-1", name: "Top", artistId: "a1")
+        api.artistPageExtrasHandler = { _ in
+            MusicArtistPageExtras(
+                topTracks: [top], libraryTracks: [saved],
+                libraryMore: MusicArtistLibraryContinuation(albumsRead: 20, hasMoreAlbums: true))
+        }
+        api.moreArtistLibraryHandler = { _, _ in throw URLError(.notConnectedToInternet) }
+        let vm = PlaylistBrowserViewModel(api: api, cache: MockBrowsingCache())
+        await vm.selectArtist(id: "a1")
+
+        await vm.showMoreArtistLibrary()
+
+        guard case .staleCache(.artist(let detail), let banner) = vm.detailState, banner != nil else {
+            return XCTFail("the page stays under a banner, got \(vm.detailState)")
+        }
+        XCTAssertEqual(detail.libraryTracks.map(\.id), ["saved-1"])
+        XCTAssertTrue(detail.canShowMoreLibrary)
+        XCTAssertFalse(detail.isLoadingMoreLibrary)
+    }
+
     /// With no top songs and no stand-in songs either, an Apple Music page opens without songs,
     /// while Spotify's fails as before.
     func testAnAppleMusicArtistPageOpensWithoutSongsWhenNoneCanBeFound() async {
