@@ -170,8 +170,9 @@ final class SpotiglassPlaybackHosts: ObservableObject {
     }
 
     /// A reconnect that saved another account's sign-in stops the player of the account before
-    /// (#629). The stop starts before the new session is published, so the window's restart on
-    /// that session comes after it. A reconnect to the same account never gets here: the song
+    /// (#629) and, if it was running, starts it again on the new one once it has stopped: a start
+    /// that came first would find the old player still running and do nothing, and the stop would
+    /// then leave no player at all. A reconnect to the same account never gets here: the song
     /// plays on.
     func followSpotifyAccountSwitches<Switches: Publisher>(_ switches: Switches)
     where Switches.Output == Int, Switches.Failure == Never {
@@ -180,7 +181,16 @@ final class SpotiglassPlaybackHosts: ObservableObject {
             .dropFirst()
             .sink { [weak self] _ in
                 guard let self else { return }
-                spotifyStop = Self.stop(spotify.playbackViewModel)
+                let player = spotify.playbackViewModel
+                let wasRunning =
+                    switch player.connectionState {
+                    case .connecting, .ready, .transferring, .playing, .paused: true
+                    case .disconnected, .error, .unavailable: false
+                    }
+                spotifyStop = Task {
+                    await player.disconnect()
+                    if wasRunning { player.start(recoveryCause: .signInResumed) }
+                }
             }
             .store(in: &cancellables)
     }

@@ -317,10 +317,9 @@ final class AuthViewModel: ObservableObject {
             isCommittingSignIn = true
             defer { isCommittingSignIn = false }
             if switchesAccount {
-                // The old account's library and player stop before its caches go, so nothing of it
-                // is fetched again with its token and cached under the new one.
+                // Nothing of the old account is fetched again with its token while its caches go,
+                // so nothing of it is cached under the new one.
                 currentSession = nil
-                spotifyAccountSwitches += 1
             }
             // It may be a different account, so the library caches of the sign-in before go before
             // its session is shown (#233, #234).
@@ -337,6 +336,11 @@ final class AuthViewModel: ObservableObject {
             currentSession = session
             signInRetryCooldownUntil = nil
             SpotiglassLog.info(.auth, "Sign-in succeeded (scopes: \(session.scope ?? "none returned"))")
+            if switchesAccount {
+                // Only now, with the old caches gone and the new token in place: the library made
+                // afresh for the new account loads with it, instead of failing for want of a token.
+                spotifyAccountSwitches += 1
+            }
             state = .signedIn(session)
         } catch is AuthTransitionInvalidatedError {
             return

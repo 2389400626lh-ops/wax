@@ -1184,6 +1184,9 @@ extension SpotifyAuthStepTests {
 
     /// Another account (or one that can't be told apart) switches the player over, and only once
     /// its sign-in is saved: during the browser step and the account check the song still plays.
+    /// The switch is announced with the new token in place: the library made afresh for it loads
+    /// with that token (not "unauthorized" while the old caches go), and the player that was
+    /// playing starts again on the new account instead of staying stopped.
     @MainActor
     func testReconnectToAnotherAccountSwitchesThePlayerOnlyOnceItIsSaved() async throws {
         for lookup in [
@@ -1197,12 +1200,20 @@ extension SpotifyAuthStepTests {
             let lookups = AccountLookupLog()
             let viewModel = makeReconnectingViewModel(
                 store: store, http: http, cleaner: SignOutCacheCleanerSpy(),
+                // Like the real artwork store, clearing gives the main actor up for a while.
+                artworkCacheClearer: { for _ in 0..<20 { await Task.yield() } },
                 spotifyAccountID: { token in
                     lookups.record(savedRefreshToken: try? store.loadRefreshToken())
                     return try await lookup(token)
                 }
             )
             let hosts = playingHosts(following: viewModel)
+            // What the library the window makes afresh for the switch gets when it asks for a token.
+            var tokenForNewLibrary: Task<String?, Never>?
+            let switches = viewModel.$spotifyAccountSwitches.dropFirst().sink { _ in
+                tokenForNewLibrary = Task { try? await viewModel.accessToken() }
+            }
+            defer { switches.cancel() }
 
             await viewModel.signIn()
 
@@ -1214,9 +1225,14 @@ extension SpotifyAuthStepTests {
             }
             XCTAssertEqual(session.accessToken, "second-account")
             XCTAssertEqual(viewModel.spotifyAccountSwitches, 1)
+            let token = await tokenForNewLibrary?.value
+            XCTAssertEqual(token, "second-account", "the new library got no token when the switch was announced")
             let stop = try XCTUnwrap(hosts.spotifyStop, "the old account's player was not stopped")
             await stop.value
-            XCTAssertEqual(hosts.spotify.playbackViewModel.connectionState, .disconnected)
+            XCTAssertEqual(
+                hosts.spotify.playbackViewModel.connectionState, .connecting,
+                "the player that was playing starts again on the new account")
+            await hosts.spotify.playbackViewModel.disconnect()
         }
     }
 }
