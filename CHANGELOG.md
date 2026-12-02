@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.149] - 2026-12-02
+
+### Improved
+
+- While you hold the lyrics to fix their timing in the full pop-out, each line step took about 50 ms and briefly showed two highlight boxes, two labels and ghosted lines. Every visible line was rebuilt on each step. The highlight morphs from one line to the next, with no duplicate boxes, labels or ghosting, and the lines keep their look. ([#879](https://github.com/isaaclins/wax/issues/879), [#895](https://github.com/isaaclins/wax/pull/895))
+
 ## [0.8.148] - 2026-12-02
 
 ### Fixed
