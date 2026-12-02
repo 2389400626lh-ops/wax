@@ -113,6 +113,9 @@ final class SpotiglassPlaybackHosts: ObservableObject {
     /// a newer session connected and cut it off. Kept so tests can await it (`SpotiglassTests` only).
     // periphery:ignore
     private(set) var spotifyStop: Task<Void, Never>?
+    /// Counts the stops of Spotify's player: a restart after a stop only goes ahead while no
+    /// newer stop came.
+    private var spotifyStopSerial = 0
     /// The last stop of Apple Music's player that removing the service started, likewise.
     // periphery:ignore
     private(set) var appleMusicStop: Task<Void, Never>?
@@ -164,7 +167,38 @@ final class SpotiglassPlaybackHosts: ObservableObject {
             .filter { !$0 }
             .sink { [weak self] _ in
                 guard let self else { return }
+                spotifyStopSerial &+= 1
                 spotifyStop = Self.stop(spotify.playbackViewModel)
+            }
+            .store(in: &cancellables)
+    }
+
+    /// A reconnect that saved another account's sign-in stops the player of the account before
+    /// (#629) and, if it was running, starts it again on the new one once it has stopped: a start
+    /// that came first would find the old player still running and do nothing, and the stop would
+    /// then leave no player at all. A stop that came after it (signing out meanwhile) wins: the
+    /// player then stays stopped. A reconnect to the same account never gets here: the song
+    /// plays on.
+    func followSpotifyAccountSwitches<Switches: Publisher>(_ switches: Switches)
+    where Switches.Output == Int, Switches.Failure == Never {
+        switches
+            .removeDuplicates()
+            .dropFirst()
+            .sink { [weak self] _ in
+                guard let self else { return }
+                let player = spotify.playbackViewModel
+                let wasRunning =
+                    switch player.connectionState {
+                    case .connecting, .ready, .transferring, .playing, .paused: true
+                    case .disconnected, .error, .unavailable: false
+                    }
+                spotifyStopSerial &+= 1
+                let serial = spotifyStopSerial
+                spotifyStop = Task { [weak self] in
+                    await player.disconnect()
+                    guard wasRunning, let self, spotifyStopSerial == serial else { return }
+                    player.start(recoveryCause: .signInResumed)
+                }
             }
             .store(in: &cancellables)
     }

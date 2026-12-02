@@ -6,6 +6,10 @@ import Foundation
 enum AppConnectionState: Equatable {
     case signedOut
     case signingIn
+    /// Reconnect while signed in: the browser step runs, and the sign-in from before stays live
+    /// (library, player and the song playing) until the new one is saved (#629). Carries that
+    /// session, `nil` for a pause at a launch while offline.
+    case reconnecting(AuthenticatedSession?)
     case signedIn(AuthenticatedSession)
     case refreshing(AuthenticatedSession?)
     case failed(DisplayError)
@@ -16,8 +20,16 @@ enum AppConnectionState: Equatable {
     /// Whether a Spotify session is live: signed in, or refreshing one that exists.
     var hasSpotifySession: Bool {
         switch self {
-        case .signedIn, .refreshing(.some), .paused: true
+        case .signedIn, .refreshing(.some), .paused, .reconnecting: true
         case .signedOut, .signingIn, .failed, .refreshing(.none): false
+        }
+    }
+
+    /// Whether a browser sign-in is running, a first one or a reconnect: Connect waits, Cancel shows.
+    var isSigningIn: Bool {
+        switch self {
+        case .signingIn, .reconnecting: true
+        case .signedOut, .signedIn, .refreshing, .failed, .paused: false
         }
     }
 
@@ -25,7 +37,7 @@ enum AppConnectionState: Equatable {
         switch self {
         case .signedOut:
             SpotiglassL10n.string("app.connection.signedOut.title")
-        case .signingIn:
+        case .signingIn, .reconnecting:
             SpotiglassL10n.string("app.connection.signingIn.title")
         case .signedIn:
             SpotiglassL10n.string("app.connection.signedIn.title")
@@ -42,7 +54,7 @@ enum AppConnectionState: Equatable {
         switch self {
         case .signedOut:
             SpotiglassL10n.string("app.connection.signedOut.message")
-        case .signingIn:
+        case .signingIn, .reconnecting:
             SpotiglassL10n.string("app.connection.signingIn.message")
         // The expiry of the access token is a developer fact: it refreshes
         // silently, so a time close to now only made people think their
@@ -61,7 +73,7 @@ enum AppConnectionState: Equatable {
     /// Whether the user has an active signed-in session or an in-flight refresh that should keep Connect disabled / Disconnect enabled.
     var isConnectedOrRefreshing: Bool {
         switch self {
-        case .signedIn, .refreshing, .paused:
+        case .signedIn, .refreshing, .paused, .reconnecting:
             true
         case .signedOut, .signingIn, .failed:
             false

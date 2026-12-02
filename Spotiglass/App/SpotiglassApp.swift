@@ -89,10 +89,11 @@ struct SpotiglassApp: App {
             authVM = AuthViewModel(refreshTokenStore: MemoryOnlyRefreshTokenStore())
         } else if ScreenshotMode.isActive {
             authVM = AuthViewModel(
-                refreshTokenStore: MemoryOnlyRefreshTokenStore(refreshToken: ScreenshotMode.refreshToken)
+                refreshTokenStore: MemoryOnlyRefreshTokenStore(refreshToken: ScreenshotMode.refreshToken),
+                spotifyAccountID: AuthViewModel.liveSpotifyAccountID
             )
         } else {
-            authVM = AuthViewModel()
+            authVM = AuthViewModel(spotifyAccountID: AuthViewModel.liveSpotifyAccountID)
         }
         _authViewModel = StateObject(wrappedValue: authVM)
         let services = MusicServiceStore.live()
@@ -129,6 +130,7 @@ struct SpotiglassApp: App {
         // Signing out of a service stops its player, even with no window open (#396).
         playbackHosts.follow(addedServices: services.$services)
         playbackHosts.followSpotifySession(authVM.$state)
+        playbackHosts.followSpotifyAccountSwitches(authVM.$spotifyAccountSwitches)
         _playbackHosts = StateObject(wrappedValue: playbackHosts)
         SpotiglassL10n.settingsStore = store
     }
@@ -190,7 +192,7 @@ struct SpotiglassApp: App {
             break
         }
         switch spotifyState {
-        case .signedIn, .refreshing(.some), .paused:
+        case .signedIn, .refreshing(.some), .paused, .reconnecting:
             return true
         case .signedOut, .signingIn, .failed, .refreshing(.none):
             return false

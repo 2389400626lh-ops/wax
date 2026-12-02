@@ -46,6 +46,10 @@ struct SpotifyLocalCache {
     private let decoder: JSONDecoder
     private let fileManager: FileManager
     private let unknownPinKeys = UnknownJSONKeys()
+    /// Which account's library this cache writes for: the clear count of its folder when it was
+    /// opened. A library answer that arrives after the account's data was cleared (another
+    /// account signed in meanwhile, #629) is dropped instead of written back under the new one.
+    private let accountGeneration: UInt64
 
     init(rootDirectory: URL? = nil, fileManager: FileManager = .default) throws {
         self.fileManager = fileManager
@@ -70,9 +74,11 @@ struct SpotifyLocalCache {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         self.decoder = decoder
+        accountGeneration = AccountDataClears.count(for: self.rootDirectory)
     }
 
     func savePlaylists(_ playlists: [MusicPlaylistSummary], cachedAt: Date = Date()) throws {
+        guard isCurrentAccount else { return }
         try write(CachedPlaylists(playlists: playlists, cachedAt: cachedAt), to: playlistsURL)
     }
 
@@ -90,6 +96,7 @@ struct SpotifyLocalCache {
         snapshotID: String,
         cachedAt: Date = Date()
     ) throws {
+        guard isCurrentAccount else { return }
         try write(
             CachedPlaylistTracks(playlistID: playlistID, snapshotID: snapshotID, tracks: tracks, cachedAt: cachedAt),
             to: tracksURL(playlistID: playlistID)
@@ -132,6 +139,7 @@ struct SpotifyLocalCache {
         _ library: LibraryContinuationLibrary,
         cachedAt: Date = Date()
     ) throws {
+        guard isCurrentAccount else { return }
         try write(
             LibraryContinuationCacheEntry(library: library, cachedAt: cachedAt),
             to: libraryContinuationURL
@@ -267,6 +275,9 @@ struct SpotifyLocalCache {
     /// Clears account-bound library data while retaining public catalog GET
     /// responses and the separately persisted per-account pins.
     func clearPrivateAccountData() throws {
+        // First, so an answer still on its way for the account being cleared can't be written
+        // after its files are gone.
+        AccountDataClears.increment(for: rootDirectory)
         try removeIfPresent(playlistsURL)
         try removeIfPresent(settingsURL)
         try removeIfPresent(libraryContinuationURL)
@@ -274,6 +285,11 @@ struct SpotifyLocalCache {
         if fileManager.fileExists(atPath: tracksDirectory.path) {
             try fileManager.removeItem(at: tracksDirectory)
         }
+    }
+
+    /// Whether no account data was cleared since this cache was opened.
+    private var isCurrentAccount: Bool {
+        AccountDataClears.count(for: rootDirectory) == accountGeneration
     }
 
     private var playlistsURL: URL {
@@ -348,5 +364,19 @@ extension String {
         unicodeScalars.map { scalar in
             CharacterSet.alphanumerics.contains(scalar) ? String(scalar) : "_"
         }.joined()
+    }
+}
+
+/// How often each cache folder's account data was cleared in this run of the app.
+private enum AccountDataClears {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var counts: [String: UInt64] = [:]
+
+    static func count(for root: URL) -> UInt64 {
+        lock.withLock { counts[root.standardizedFileURL.path, default: 0] }
+    }
+
+    static func increment(for root: URL) {
+        lock.withLock { counts[root.standardizedFileURL.path, default: 0] &+= 1 }
     }
 }

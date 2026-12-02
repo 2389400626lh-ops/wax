@@ -1,3 +1,4 @@
+import Combine
 import Darwin
 import Security
 import XCTest
@@ -1053,6 +1054,246 @@ private final class InMemoryRefreshTokenStore: RefreshTokenStore {
     }
 }
 
+// MARK: - Reconnect leaves the music playing (#629)
+
+/// Each test replays Settings › Account › Reconnect while a song plays, through the app-wide
+/// player hosts as the app wires them up. Before #629 the browser step counted as having no
+/// Spotify session, so the player was stopped the moment Reconnect was pressed.
+extension SpotifyAuthStepTests {
+    /// The app-wide hosts with a Spotify player that is playing, following `viewModel` the way
+    /// `SpotiglassApp` wires them.
+    @MainActor
+    private func playingHosts(following viewModel: AuthViewModel) -> SpotiglassPlaybackHosts {
+        _ = NSApplication.shared
+        let host = SpotiglassPlaybackHost(
+            provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI(), webCommander: MockWebPlaybackCommander())
+        )
+        let playback = host.playbackViewModel
+        playback.deviceID = "device-1"
+        playback.hasTransferredPlaybackToCurrentDevice = true
+        playback.setTransportStateKnown(true)
+        playback.setConnectionState(
+            .playing(
+                PlaybackNowPlaying(
+                    name: "Midnight City", artists: [], albumName: nil, albumID: nil, albumArtURL: nil,
+                    durationMilliseconds: 240_000, positionMilliseconds: 1_000, uri: "spotify:track:1"
+                )))
+        let hosts = SpotiglassPlaybackHosts(spotify: host) {
+            SpotiglassPlaybackHost(provider: AppleMusicPlaybackProvider(player: ScriptedAppleMusicPlayer()))
+        }
+        hosts.followSpotifySession(viewModel.$state)
+        hosts.followSpotifyAccountSwitches(viewModel.$spotifyAccountSwitches)
+        return hosts
+    }
+
+    @MainActor
+    private func assertStillPlaying(_ hosts: SpotiglassPlaybackHosts, _ moment: String) {
+        XCTAssertNil(hosts.spotifyStop, "\(moment): the player was stopped")
+        guard case .playing = hosts.spotify.playbackViewModel.connectionState else {
+            return XCTFail(
+                "\(moment): expected the song still playing, got \(hosts.spotify.playbackViewModel.connectionState)")
+        }
+    }
+
+    /// The issue's replay: Reconnect while a song plays, the browser step open, then Cancel.
+    @MainActor
+    func testReconnectThenCancelNeverStopsTheSongPlaying() async throws {
+        let store = InMemoryRefreshTokenStore()
+        try store.saveRefreshToken("good-refresh-token")
+        let flow = HangUntilCancelledAuthorizationFlow()
+        let session = AuthenticatedSession(
+            accessToken: "working", tokenType: "Bearer", scope: Self.browsingScope,
+            expiresAt: Date().addingTimeInterval(3_600)
+        )
+        let viewModel = AuthViewModel(
+            settings: makeSettings(clientID: "client-id"),
+            authorizationFlow: flow,
+            tokenClient: SpotifyTokenClient(httpClient: ScriptedTokenHTTPClient()),
+            refreshTokenStore: store,
+            signOutDataCleaner: {},
+            artworkCacheClearer: {},
+            initialState: .signedIn(session),
+            recoverySignals: AsyncStream { _ in }
+        )
+        let hosts = playingHosts(following: viewModel)
+
+        let reconnect = await startSignIn(viewModel, untilLaunched: flow.launch.started)
+        guard reconnect.launched else { return XCTFail("signIn() returned without reaching the authorization flow") }
+        XCTAssertEqual(viewModel.state, .reconnecting(session))
+        XCTAssertTrue(viewModel.state.hasSpotifySession, "the sign-in from before is still live")
+        assertStillPlaying(hosts, "during the browser step")
+
+        viewModel.cancelSignIn()
+        await reconnect.finished.value
+
+        XCTAssertEqual(viewModel.state, .signedIn(session))
+        XCTAssertEqual(viewModel.spotifyAccountSwitches, 0)
+        assertStillPlaying(hosts, "after Cancel")
+    }
+
+    /// A reconnect whose browser step fails leaves the song playing too.
+    @MainActor
+    func testFailedReconnectNeverStopsTheSongPlaying() async throws {
+        let store = InMemoryRefreshTokenStore()
+        try store.saveRefreshToken("good-refresh-token")
+        let session = AuthenticatedSession(
+            accessToken: "working", tokenType: "Bearer", scope: Self.browsingScope,
+            expiresAt: Date().addingTimeInterval(3_600)
+        )
+        let viewModel = AuthViewModel(
+            settings: makeSettings(clientID: "client-id"),
+            authorizationFlow: FailingAuthorizationFlow(error: LoopbackOAuthCallbackError.socketSetupFailed("bind")),
+            tokenClient: SpotifyTokenClient(httpClient: ScriptedTokenHTTPClient()),
+            refreshTokenStore: store,
+            signOutDataCleaner: {},
+            artworkCacheClearer: {},
+            initialState: .signedIn(session),
+            recoverySignals: AsyncStream { _ in }
+        )
+        let hosts = playingHosts(following: viewModel)
+
+        await viewModel.signIn()
+
+        XCTAssertEqual(viewModel.state, .signedIn(session))
+        XCTAssertNotNil(viewModel.reconnectFailure)
+        assertStillPlaying(hosts, "after the failed reconnect")
+    }
+
+    /// Reconnecting the same account saves the new sign-in and the song plays on with it.
+    @MainActor
+    func testReconnectToTheSameAccountKeepsTheSongPlaying() async throws {
+        let store = InMemoryRefreshTokenStore()
+        try store.saveRefreshToken("good-refresh-token")
+        let http = ScriptedTokenHTTPClient()
+        http.enqueue(.json(Self.grantJSON("same-account", refreshToken: "same-account-token")))
+        let cleaner = SignOutCacheCleanerSpy()
+        let viewModel = makeReconnectingViewModel(
+            store: store, http: http, cleaner: cleaner,
+            spotifyAccountID: { _ in "my-user-id" }
+        )
+        let hosts = playingHosts(following: viewModel)
+
+        await viewModel.signIn()
+
+        guard case .signedIn(let session) = viewModel.state else {
+            return XCTFail("Expected signed in, got \(viewModel.state)")
+        }
+        XCTAssertEqual(session.accessToken, "same-account")
+        XCTAssertEqual(try store.loadRefreshToken(), "same-account-token")
+        XCTAssertEqual(viewModel.spotifyAccountSwitches, 0, "the same account is no switch")
+        XCTAssertEqual(cleaner.callCount, 0, "the library on screen keeps its own account's caches")
+        assertStillPlaying(hosts, "after reconnecting the same account")
+    }
+
+    /// Another account (or one that can't be told apart) switches the player over, and only once
+    /// its sign-in is saved: during the browser step and the account check the song still plays.
+    /// The switch is announced with the new token in place: the library made afresh for it loads
+    /// with that token (not "unauthorized" while the old caches go), and the player that was
+    /// playing starts again on the new account instead of staying stopped.
+    @MainActor
+    func testReconnectToAnotherAccountSwitchesThePlayerOnlyOnceItIsSaved() async throws {
+        for lookup in [
+            { (token: String) async throws -> String in token == "working" ? "first-user" : "second-user" },
+            { (_: String) async throws -> String in throw URLError(.notConnectedToInternet) },
+        ] {
+            let store = InMemoryRefreshTokenStore()
+            try store.saveRefreshToken("first-account-token")
+            let http = ScriptedTokenHTTPClient()
+            http.enqueue(.json(Self.grantJSON("second-account", refreshToken: "second-account-token")))
+            let lookups = AccountLookupLog()
+            let cleaner = SignOutCacheCleanerSpy()
+            let viewModel = makeReconnectingViewModel(
+                store: store, http: http, cleaner: cleaner,
+                // Like the real artwork store, clearing gives the main actor up for a while.
+                artworkCacheClearer: { for _ in 0..<20 { await Task.yield() } },
+                spotifyAccountID: { token in
+                    lookups.record(savedRefreshToken: try? store.loadRefreshToken())
+                    return try await lookup(token)
+                }
+            )
+            let hosts = playingHosts(following: viewModel)
+            // What the library the window makes afresh for the switch gets when it asks for a token.
+            var tokenForNewLibrary: Task<String?, Never>?
+            let switches = viewModel.$spotifyAccountSwitches.dropFirst().sink { _ in
+                tokenForNewLibrary = Task { try? await viewModel.accessToken() }
+            }
+            defer { switches.cancel() }
+
+            await viewModel.signIn()
+
+            XCTAssertEqual(
+                lookups.savedRefreshTokens, ["first-account-token", "first-account-token"],
+                "both sign-ins' accounts are asked for before the new sign-in is saved")
+            guard case .signedIn(let session) = viewModel.state else {
+                return XCTFail("Expected signed in, got \(viewModel.state)")
+            }
+            XCTAssertEqual(session.accessToken, "second-account")
+            XCTAssertEqual(viewModel.spotifyAccountSwitches, 1)
+            XCTAssertEqual(cleaner.callCount, 1, "the old account's library caches go")
+            let token = await tokenForNewLibrary?.value
+            XCTAssertEqual(token, "second-account", "the new library got no token when the switch was announced")
+            let stop = try XCTUnwrap(hosts.spotifyStop, "the old account's player was not stopped")
+            await stop.value
+            XCTAssertEqual(
+                hosts.spotify.playbackViewModel.connectionState, .connecting,
+                "the player that was playing starts again on the new account")
+            await hosts.spotify.playbackViewModel.disconnect()
+        }
+    }
+}
+
+extension SpotifyAuthStepTests {
+    /// Signing out right after a reconnect switched accounts, while the old player is still
+    /// stopping: the player stays stopped instead of starting again on a session that's gone.
+    @MainActor
+    func testSigningOutWhileTheAccountSwitchStopsThePlayerKeepsItStopped() async throws {
+        _ = NSApplication.shared
+        let host = SpotiglassPlaybackHost(
+            provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI(), webCommander: MockWebPlaybackCommander())
+        )
+        let playback = host.playbackViewModel
+        playback.deviceID = "device-1"
+        playback.setConnectionState(
+            .playing(
+                PlaybackNowPlaying(
+                    name: "Midnight City", artists: [], albumName: nil, albumID: nil, albumArtURL: nil,
+                    durationMilliseconds: 240_000, positionMilliseconds: 1_000, uri: "spotify:track:1"
+                )))
+        let hosts = SpotiglassPlaybackHosts(spotify: host) {
+            SpotiglassPlaybackHost(provider: AppleMusicPlaybackProvider(player: ScriptedAppleMusicPlayer()))
+        }
+        let sessions = CurrentValueSubject<AppConnectionState, Never>(
+            .signedIn(
+                AuthenticatedSession(
+                    accessToken: "second-account", tokenType: "Bearer", scope: Self.browsingScope,
+                    expiresAt: Date().addingTimeInterval(3_600))))
+        let switches = CurrentValueSubject<Int, Never>(0)
+        hosts.followSpotifySession(sessions)
+        hosts.followSpotifyAccountSwitches(switches)
+
+        switches.send(1)
+        let switchStop = try XCTUnwrap(hosts.spotifyStop)
+        sessions.send(.signedOut)
+        let signOutStop = try XCTUnwrap(hosts.spotifyStop)
+        await switchStop.value
+        await signOutStop.value
+
+        XCTAssertEqual(playback.connectionState, .disconnected)
+    }
+}
+
+/// Which refresh token was saved each time a reconnect asked whose account a token is.
+private final class AccountLookupLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var tokens: [String?] = []
+
+    var savedRefreshTokens: [String?] { lock.withLock { tokens } }
+
+    func record(savedRefreshToken: String?) {
+        lock.withLock { tokens.append(savedRefreshToken) }
+    }
+}
+
 // MARK: - A temporary problem never signs me out (#593)
 
 /// Each test replays one way a temporary problem used to end in being signed out, and fails on
@@ -1522,7 +1763,8 @@ extension SpotifyAuthStepTests {
         store: InMemoryRefreshTokenStore,
         http: ScriptedTokenHTTPClient,
         cleaner: SignOutCacheCleanerSpy,
-        artworkCacheClearer: @escaping () async -> Void = {}
+        artworkCacheClearer: @escaping () async -> Void = {},
+        spotifyAccountID: (@Sendable (String) async throws -> String)? = nil
     ) -> AuthViewModel {
         let redirect = URL(string: "http://127.0.0.1:43824/callback")!
         let codeVerifier = (try? PKCE.makeCodeVerifier()) ?? "verifier"
@@ -1542,7 +1784,8 @@ extension SpotifyAuthStepTests {
             signOutDataCleaner: cleaner.invoke,
             artworkCacheClearer: artworkCacheClearer,
             initialState: .signedIn(session),
-            recoverySignals: AsyncStream { _ in }
+            recoverySignals: AsyncStream { _ in },
+            spotifyAccountID: spotifyAccountID
         )
     }
 
@@ -1693,7 +1936,7 @@ extension SpotifyAuthStepTests {
             guard case .unauthorized = error else { return XCTFail("Expected unauthorized, got \(error)") }
         }
         XCTAssertEqual(http.requestCount, 0, "The old grant is not refreshed while the sign-in runs.")
-        XCTAssertEqual(viewModel.state, .signingIn)
+        XCTAssertEqual(viewModel.state, .reconnecting(expiring))
 
         viewModel.cancelSignIn()
         await reconnect.finished.value
