@@ -85,8 +85,15 @@ struct AppleMusicBrowserRoot: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             // Access is changed in System Settings, the sign-in in Music; pick it up when the user
-            // comes back.
-            Task { await session.refresh() }
+            // comes back. A sign-in Apple confirmed moments ago isn't asked for again (#666).
+            Task { await session.refreshOnReturn() }
+        }
+        .onReceive(
+            NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didActivateApplicationNotification)
+        ) { note in
+            // A visit to Music or System Settings may have signed in or out there (#666).
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            session.otherAppCameToTheFront(bundleID: app?.bundleIdentifier)
         }
         .onChange(of: session.state, initial: true) { old, state in
             commandPaletteManager.isSignedIn = state == .authorized
