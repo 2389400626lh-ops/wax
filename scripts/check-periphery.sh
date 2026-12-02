@@ -75,9 +75,9 @@ root = os.path.realpath(os.getcwd()) + "/"
 def identity(finding):
     """File, kind and name. Line numbers move with every unrelated edit, so
     including them would make the baseline expire on contact."""
-    location = finding.get("location", "")
+    path = finding.get("location", "").split(":")[0]
     return {
-        "file": os.path.realpath(location.split(":")[0]).replace(root, ""),
+        "file": os.path.realpath(path).replace(root, "") if path else "",
         "kind": finding.get("kind", ""),
         "name": finding.get("name", ""),
         "hints": sorted(finding.get("hints", [])),

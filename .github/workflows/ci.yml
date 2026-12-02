@@ -239,8 +239,8 @@ jobs:
         # `make scan` existed for a long time and CI never ran it, so dead
         # declarations were found by hand instead. Gates on new findings only;
         # the existing backlog lives in scripts/periphery-baseline.json (#107).
-        # Runs after the tests because it needs the same Xcode index, and is
-        # not allowed to mask a test failure.
+        # Runs only once the unit tests passed, so it never masks a test
+        # failure. It builds its own index in build/DerivedData-periphery (#899).
         if: always() && steps.unit_tests.outcome == 'success'
         run: |
           set -euo pipefail
