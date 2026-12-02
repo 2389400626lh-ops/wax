@@ -119,6 +119,9 @@ final class PinRenderScopeTests: XCTestCase {
         let counts = await bodiesAfterPinning(Self.playlists[2], palette: palette, store: store)
 
         XCTAssertEqual(counts["PlaylistListRow:p3"], 1, "the pinned playlist's sidebar row shows its badge, once")
+        let p2Pin = PinnedItem.playlist(Self.playlists[1]).id
+        XCTAssertEqual(
+            counts["PinnedSidebarLibraryRow:\(p2Pin)"] ?? 0, 0, "the pin that was already there rendered again")
         for view in [
             "PlaylistBrowserView", "PlaylistBrowserSidebar", "PlaylistsSidebarSectionContent", "PlaylistListRow:p1",
             "PlaylistListRow:p2", "PlaylistBrowserMainDetailColumn", "PlaylistDetailContent", "TrackListView",

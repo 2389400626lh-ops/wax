@@ -205,10 +205,10 @@ the recording run right after that frame is committed.
 Two more Release runs of 0.8.120 with only that step (2026-12-02, load 65-81): median 20.3 ms in
 both, checked 20.9 and 34.5 ms.
 § After #797, run with `palette.pick` on 2026-12-02, Release 0.8.119, at a load of 26-36 (Return on
-a result, in the same run: median 46, checked 47). A pin used to render the app's menu bar, the window from its root, the whole
-browser twice, the open page and every visible song row before it showed. Now it renders the new
-pin's row in the Library and the pinned item's own row: the views that show pins read them
-themselves, and the root and the browser only act on them.
+a result, in the same run: median 46, checked 47). A pin used to render the app's menu bar, the
+window from its root, the whole browser twice, the open page and every visible song row before it
+showed. Now it renders the new pin's row in the Library and the pinned item's own row: the views
+that show pins read them themselves, and the root and the browser only act on them.
 \* Run on its own; after the palette had been opened and closed 8 times, the letters never reached
 the field: ⌘K while the panel was still fading out brought that panel back without focusing its
 field. "→" is the time after #671, measured on 2026-11-25 in the same full run.

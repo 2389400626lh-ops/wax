@@ -108,7 +108,9 @@ struct LibraryHomeSidebarRow: View {
 struct PinnedSidebarLibraryRow: View {
     let item: PinnedItem
     let isSelected: Bool
-    @EnvironmentObject private var pinnedStore: PinnedItemsStore
+    /// Not observed: the row shows `item` and only acts on the pins, so a new pin elsewhere
+    /// doesn't render every pinned row again (#797).
+    @Environment(\.pinnedItemsStoreReference) private var pinnedStore
     @Environment(\.spotiglassLocale) private var spotiglassLocale
 
     var body: some View {
@@ -118,11 +120,11 @@ struct PinnedSidebarLibraryRow: View {
         PinnedRowView(
             item: item,
             isSelected: isSelected,
-            onUnpin: { pinnedStore.unpin(id: item.id) }
+            onUnpin: { pinnedStore?.unpin(id: item.id) }
         )
         .contextMenu {
             Button(SpotiglassL10n.string("browser.unpin.short", locale: spotiglassLocale)) {
-                pinnedStore.unpin(id: item.id)
+                pinnedStore?.unpin(id: item.id)
             }
         }
     }
