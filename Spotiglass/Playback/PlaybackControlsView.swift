@@ -72,6 +72,13 @@ enum PlaybackTransportLayoutPolicy {
 /// One set of subviews at every width, each carrying its `Part`, so a layout
 /// pass only moves them and never rebuilds the scrubber (#394), and every
 /// choice is a pure function of the offered width.
+///
+/// That makes the frames for a width the same until a part changes, so they
+/// are worked out once per width and kept until SwiftUI says a part changed
+/// (#726). Before, every size query, placement and alignment query of one
+/// frame measured every part again, a dozen measurements each: on a play or
+/// pause the window asks several times, and that alone took most of the
+/// press's 50 ms.
 struct PlaybackTransportArrangementLayout: Layout {
     enum Part: Equatable {
         case summary, recovery, controls, device, volume, scrubber
@@ -87,12 +94,31 @@ struct PlaybackTransportArrangementLayout: Layout {
     /// The summary's share of an ideal-size query.
     static let summaryIdealWidth: CGFloat = 280
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        frames(forWidth: proposal.width, subviews: subviews).size
+    /// The frames worked out for each offered width since a part last changed.
+    struct Cache {
+        var frames: [CGFloat?: Frames] = [:]
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let frames = frames(forWidth: proposal.width ?? bounds.width, subviews: subviews)
+    /// How many widths the cache keeps before it starts over.
+    static let cachedWidthLimit = 8
+
+    func makeCache(subviews: Subviews) -> Cache { Cache() }
+
+    /// SwiftUI calls this when a part changed (a new song, the play state, a resize of a part):
+    /// every width is worked out again.
+    func updateCache(_ cache: inout Cache, subviews: Subviews) {
+        #if DEBUG
+            MainActor.assumeIsolated { ViewBodyTally.record("PlaybackTransportArrangementLayout.changed") }
+        #endif
+        cache = Cache()
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
+        frames(forWidth: proposal.width, subviews: subviews, cache: &cache).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
+        let frames = frames(forWidth: proposal.width ?? bounds.width, subviews: subviews, cache: &cache)
         for (subview, frame) in zip(subviews, frames.subviews) {
             subview.place(
                 at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
@@ -101,13 +127,47 @@ struct PlaybackTransportArrangementLayout: Layout {
         }
     }
 
-    private struct Frames {
+    /// The bar lines its parts up itself, so it has no guides of its own. Without this, SwiftUI
+    /// asks every part for its guides, measuring and placing each again, whenever the panel
+    /// around the bar centres it (#726).
+    func explicitAlignment(
+        of guide: HorizontalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews,
+        cache: inout Cache
+    ) -> CGFloat? {
+        nil
+    }
+
+    func explicitAlignment(
+        of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews,
+        cache: inout Cache
+    ) -> CGFloat? {
+        nil
+    }
+
+    struct Frames {
         var size: CGSize
         /// One frame per subview, in subview order, relative to the layout's origin.
         var subviews: [CGRect]
     }
 
+    private func frames(forWidth proposedWidth: CGFloat?, subviews: Subviews, cache: inout Cache) -> Frames {
+        if let frames = cache.frames[proposedWidth] { return frames }
+        let frames = frames(forWidth: proposedWidth, subviews: subviews)
+        // One update asks about a handful of widths. A window dragged wider while nothing in the
+        // bar changes would add one per step, so start over past that.
+        if cache.frames.count >= Self.cachedWidthLimit { cache.frames.removeAll(keepingCapacity: true) }
+        cache.frames[proposedWidth] = frames
+        return frames
+    }
+
     private func frames(forWidth proposedWidth: CGFloat?, subviews: Subviews) -> Frames {
+        #if DEBUG
+            // SwiftUI lays views out on the main thread.
+            MainActor.assumeIsolated {
+                ViewBodyTally.record(
+                    "PlaybackTransportArrangementLayout.frames:\(proposedWidth.map { "\($0)" } ?? "ideal")")
+            }
+        #endif
         func index(of part: Part) -> Int? { subviews.firstIndex { $0[PartKey.self] == part } }
         guard let summary = index(of: .summary),
             let controls = index(of: .controls),
@@ -123,8 +183,13 @@ struct PlaybackTransportArrangementLayout: Layout {
             guard let index else { return 0 }
             return subviews[index].sizeThatFits(ProposedViewSize(width: offer, height: nil)).width
         }
+        // The compact volume button isn't measured either (see `compactVolume`).
+        var volumeIsCompact = false
         func height(_ index: Int, _ width: CGFloat) -> CGFloat {
-            subviews[index].sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+            if index == volume, volumeIsCompact {
+                return PlaybackTransportVolumeSlot<EmptyView, EmptyView>.compactHeight
+            }
+            return subviews[index].sizeThatFits(ProposedViewSize(width: width, height: nil)).height
         }
         /// The gap before a part that takes room; a part with nothing to show takes none.
         func gap(_ width: CGFloat) -> CGFloat { width > 0 ? spacing : 0 }
@@ -134,7 +199,10 @@ struct PlaybackTransportArrangementLayout: Layout {
         // volume shows the slider at its narrowest: that is the slider's floor.
         let sliderMinimum = measuredWidth(volume, PlaybackTransportVolumeSlot<EmptyView, EmptyView>.switchOverWidth)
         let sliderMaximum = measuredWidth(volume, .infinity)
-        let compactVolume = measuredWidth(volume, 0)
+        // The compact button's width is fixed. Measured instead, the slot's
+        // `ViewThatFits` built the button anew to size it on every pass while
+        // the slider showed, and the other way round (#678).
+        let compactVolume = volume == nil ? 0 : PlaybackTransportVolumeSlot<EmptyView, EmptyView>.compactWidth
         let deviceMinimum = measuredWidth(device, 0)
         let deviceIdeal = measuredWidth(device, nil)
 
@@ -199,6 +267,7 @@ struct PlaybackTransportArrangementLayout: Layout {
         // narrowest, the compact volume button otherwise.
         if let volume {
             let sliderFits = side >= deviceMinimum + spacing + sliderMinimum
+            volumeIsCompact = !sliderFits
             widths[volume] =
                 sliderFits
                 ? measuredWidth(volume, min(max(side - deviceIdeal - spacing, sliderMinimum), sliderMaximum))
@@ -278,6 +347,109 @@ struct PlaybackTransportArrangementLayout: Layout {
     }
 }
 
+/// The bar's volume: the slider where it fits, a button with the slider in a
+/// popover otherwise. Its own view, run again only when the volume or whether
+/// it can be changed does: given new closures on every run of the bar, the
+/// slot's `ViewThatFits` built the slider and the button again and measured
+/// both on every play/pause press (#678).
+struct PlaybackVolumeControl: View, Equatable {
+    let viewModel: PlaybackSessionViewModel
+    let volume: Double
+    let isReady: Bool
+    @State private var isVolumePopoverPresented = false
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.viewModel === rhs.viewModel && lhs.volume == rhs.volume && lhs.isReady == rhs.isReady
+    }
+
+    var body: some View {
+        #if DEBUG
+            let _ = ViewBodyTally.record("PlaybackVolumeControl")
+        #endif
+        PlaybackTransportVolumeSlot {
+            volumeGroup
+        } compact: {
+            compactVolumeGroup
+        }
+    }
+
+    private var compactVolumeGroup: some View {
+        PlaybackTransportButton(
+            accessibilityLabel: SpotiglassL10n.string("playback.controls.volume"),
+            accessibilityHint: SpotiglassL10n.string("playback.controls.volume.hint"),
+            size: SpotiglassDesign.Layout.iconButtonFrame,
+            isEnabled: isReady,
+            action: { isVolumePopoverPresented.toggle() }
+        ) {
+            Image(systemName: "speaker.wave.2")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .frame(
+            width: PlaybackTransportVolumeSlot<EmptyView, EmptyView>.compactWidth,
+            height: PlaybackTransportVolumeSlot<EmptyView, EmptyView>.compactHeight
+        )
+        .popover(isPresented: $isVolumePopoverPresented) {
+            Slider(value: playbackVolumeBinding, in: 0...1)
+                .controlSize(.small)
+                .frame(width: PlaybackTransportLayoutPolicy.volumeSliderWidths.maximum)
+                .padding()
+        }
+        .help(SpotiglassL10n.string("playback.controls.volume"))
+        .accessibilityLabel(SpotiglassL10n.string("playback.controls.volume"))
+        .accessibilityValue(
+            volume.formatted(.percent.precision(.fractionLength(0)))
+        )
+        .accessibilityHint(SpotiglassL10n.string("playback.controls.volume.hint"))
+    }
+
+    private var volumeGroup: some View {
+        HStack(spacing: SpotiglassDesign.spacingS) {
+            Image(systemName: "speaker.wave.2")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+
+            Slider(value: playbackVolumeBinding, in: 0...1)
+                .controlSize(.small)
+                .frame(
+                    minWidth: PlaybackTransportLayoutPolicy.volumeSliderWidths.minimum,
+                    idealWidth: PlaybackTransportLayoutPolicy.volumeSliderWidths.ideal,
+                    maxWidth: PlaybackTransportLayoutPolicy.volumeSliderWidths.maximum
+                )
+                .disabled(!isReady)
+        }
+        .disabled(!isReady)
+        .accessibilityElement(children: .combine)
+        .help(SpotiglassL10n.string("playback.controls.volume"))
+        .accessibilityLabel(SpotiglassL10n.string("playback.controls.volume"))
+        // Combining the group swallowed the Slider's own value, so VoiceOver
+        // named the control but never said how loud it was (#116).
+        .accessibilityValue(
+            volume.formatted(.percent.precision(.fractionLength(0)))
+        )
+        .accessibilityHint(SpotiglassL10n.string("playback.controls.volume.hint"))
+        .accessibilityAdjustableAction { direction in
+            let step = 0.05
+            switch direction {
+            case .increment:
+                viewModel.setPlaybackVolume(min(volume + step, 1))
+            case .decrement:
+                viewModel.setPlaybackVolume(max(volume - step, 0))
+            @unknown default:
+                break
+            }
+        }
+    }
+
+    private var playbackVolumeBinding: Binding<Double> {
+        Binding(
+            get: { volume },
+            set: { viewModel.setPlaybackVolume($0) }
+        )
+    }
+}
+
 /// The volume as one part of `PlaybackTransportArrangementLayout`: the slider
 /// whenever it is offered at least `switchOverWidth`, the compact button
 /// otherwise.
@@ -292,6 +464,10 @@ struct PlaybackTransportVolumeSlot<Full: View, Compact: View>: View {
         PlaybackTransportLayoutPolicy.volumeSliderWidths.minimum + SpotiglassDesign.spacingS
     }
 
+    /// The compact button's size: the arrangement uses it without measuring.
+    static var compactWidth: CGFloat { SpotiglassDesign.Layout.iconButtonSize }
+    static var compactHeight: CGFloat { SpotiglassDesign.Layout.iconButtonSize }
+
     @ViewBuilder var full: Full
     @ViewBuilder var compact: Compact
 
@@ -300,6 +476,109 @@ struct PlaybackTransportVolumeSlot<Full: View, Compact: View>: View {
             full.frame(idealWidth: Self.switchOverWidth)
             compact
         }
+    }
+}
+
+/// The player bar's title with Paused after it (#496, #678): the title at the
+/// width its text needs and Paused right after it, once the whole title fits
+/// beside it; a long title cut to the room beside it, once that room is at
+/// least `titleMinimumBesideBadge`; otherwise the title alone with all the
+/// room. Its subviews are
+/// the title and the badge, and the badge is offered no width when it doesn't
+/// show. Both stay in place playing or paused, so play/pause only moves them.
+struct PlaybackTitleRowLayout: Layout {
+    var showsBadge: Bool
+    var spacing: CGFloat
+    var titleMinimumBesideBadge: CGFloat
+
+    private struct Arrangement {
+        var titleSize: CGSize
+        var titleBaseline: CGFloat
+        /// `nil` when Paused doesn't show.
+        var badge: (size: CGSize, baseline: CGFloat)?
+
+        var height: CGFloat {
+            guard let badge else { return titleSize.height }
+            let ascent = max(titleBaseline, badge.baseline)
+            return max(ascent - titleBaseline + titleSize.height, ascent - badge.baseline + badge.size.height)
+        }
+
+        var usedWidth: CGFloat {
+            titleSize.width + (badge.map { spacingBefore + $0.size.width } ?? 0)
+        }
+
+        var spacingBefore: CGFloat = 0
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let arrangement = arrange(width: proposal.width, subviews: subviews)
+        // The free room goes after the title and Paused, as a spacer's would.
+        let width = proposal.width.map { max($0, arrangement.usedWidth) } ?? arrangement.usedWidth
+        return CGSize(width: width, height: arrangement.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 2 else { return }
+        let arrangement = arrange(width: proposal.width ?? bounds.width, subviews: subviews)
+        // Title and Paused share their first baseline.
+        let ascent = max(arrangement.titleBaseline, arrangement.badge?.baseline ?? 0)
+        subviews[0].place(
+            at: CGPoint(x: bounds.minX, y: bounds.minY + ascent - arrangement.titleBaseline),
+            proposal: ProposedViewSize(arrangement.titleSize)
+        )
+        if let badge = arrangement.badge {
+            subviews[1].place(
+                at: CGPoint(
+                    x: bounds.minX + arrangement.titleSize.width + spacing,
+                    y: bounds.minY + ascent - badge.baseline
+                ),
+                proposal: ProposedViewSize(badge.size)
+            )
+        } else {
+            subviews[1].place(
+                at: CGPoint(x: bounds.minX + arrangement.titleSize.width, y: bounds.minY),
+                proposal: ProposedViewSize(width: 0, height: 0)
+            )
+        }
+    }
+
+    private func arrange(width: CGFloat?, subviews: Subviews) -> Arrangement {
+        guard subviews.count == 2 else {
+            return Arrangement(titleSize: .zero, titleBaseline: 0, badge: nil)
+        }
+        let title = subviews[0]
+        let badge = subviews[1]
+        // The title is as wide as its text, cut or whole, so Paused follows its last letter.
+        // Widened to `titleMinimumBesideBadge`, a title cut a little shorter than that left a
+        // gap before Paused.
+        func titleArrangement(_ offer: CGFloat?) -> (CGSize, CGFloat) {
+            let size = title.sizeThatFits(ProposedViewSize(width: offer, height: nil))
+            return (size, title.dimensions(in: ProposedViewSize(size))[.firstTextBaseline])
+        }
+        if showsBadge {
+            let badgeSize = badge.sizeThatFits(.unspecified)
+            let badgeBaseline = badge.dimensions(in: ProposedViewSize(badgeSize))[.firstTextBaseline]
+            let idealTitle = title.sizeThatFits(.unspecified).width
+            let besideBadge = width.map { $0 - spacing - badgeSize.width }
+            let titleOffer: CGFloat?? =
+                switch besideBadge {
+                case nil: .some(nil)
+                case let room? where idealTitle <= room: .some(nil)
+                case let room? where titleMinimumBesideBadge <= room: .some(room)
+                default: .none
+                }
+            if let titleOffer {
+                let (size, baseline) = titleArrangement(titleOffer)
+                return Arrangement(
+                    titleSize: size,
+                    titleBaseline: baseline,
+                    badge: (badgeSize, badgeBaseline),
+                    spacingBefore: spacing
+                )
+            }
+        }
+        let (size, baseline) = titleArrangement(width)
+        return Arrangement(titleSize: size, titleBaseline: baseline, badge: nil)
     }
 }
 
@@ -379,8 +658,6 @@ struct PlaybackControlsView: View {
         self.otherService = otherService
         self.trace = trace
     }
-    @State private var isVolumePopoverPresented = false
-
     var body: some View {
         #if DEBUG
             let _ = ViewBodyTally.record("PlaybackControlsView")
@@ -425,11 +702,12 @@ struct PlaybackControlsView: View {
                 .layoutValue(key: PlaybackTransportArrangementLayout.PartKey.self, value: .device)
             // A player without its own volume (Apple Music) follows the Mac's volume.
             if viewModel.supportsPlayerVolume {
-                PlaybackTransportVolumeSlot {
-                    volumeGroup
-                } compact: {
-                    compactVolumeGroup
-                }
+                PlaybackVolumeControl(
+                    viewModel: viewModel,
+                    volume: viewModel.playbackVolume,
+                    isReady: isPlaybackVolumeReady
+                )
+                .equatable()
                 .layoutValue(key: PlaybackTransportArrangementLayout.PartKey.self, value: .volume)
             }
 
@@ -469,36 +747,24 @@ struct PlaybackControlsView: View {
                 // towards the play controls. Paused shows once the title fits whole
                 // beside it, or a long title keeps its floor (the play button shows
                 // the state either way), so a narrow bar never trades the song's
-                // name for the badge (#496).
-                if shouldShowPausedIndicator {
-                    // The whole title with Paused, then a long title cut to the floor
-                    // it had beside Paused before #496, then the title alone.
+                // name for the badge (#496). Both are there playing or paused and
+                // the layout only places them: swapping the row for another one on
+                // every press built the title three times over and measured it
+                // again, about a third of the time play/pause took to show (#678).
+                PlaybackTitleRowLayout(
+                    showsBadge: shouldShowPausedIndicator,
+                    spacing: SpotiglassDesign.spacingXS,
+                    titleMinimumBesideBadge: PlaybackTransportLayoutPolicy.titleBesidePausedMinimumWidth
+                ) {
+                    titleText
+                        #if DEBUG
+                            .onAppear { ViewBodyTally.record("PlaybackControlsView.title.appeared") }
+                        #endif
+                    // Offered no room (playing, or a bar too narrow for it), it
+                    // shows nothing and VoiceOver doesn't read it.
                     ViewThatFits(in: .horizontal) {
-                        HStack(alignment: .firstTextBaseline, spacing: SpotiglassDesign.spacingXS) {
-                            titleText
-                                .fixedSize()
-                            pausedBadge
-                            Spacer(minLength: 0)
-                        }
-                        HStack(alignment: .firstTextBaseline, spacing: SpotiglassDesign.spacingXS) {
-                            titleText
-                                .frame(
-                                    minWidth: PlaybackTransportLayoutPolicy.titleBesidePausedMinimumWidth,
-                                    idealWidth: PlaybackTransportLayoutPolicy.titleBesidePausedMinimumWidth,
-                                    alignment: .leading
-                                )
-                            pausedBadge
-                            Spacer(minLength: 0)
-                        }
-                        HStack(spacing: 0) {
-                            titleText
-                            Spacer(minLength: 0)
-                        }
-                    }
-                } else {
-                    HStack(spacing: 0) {
-                        titleText
-                        Spacer(minLength: 0)
+                        pausedBadge
+                        Color.clear.frame(width: 0, height: 0)
                     }
                 }
 
@@ -884,79 +1150,6 @@ struct PlaybackControlsView: View {
 
     private func macAudioOutputRowSymbol(for device: MacAudioOutputDevice) -> String {
         PlaybackOutputSFResolver.symbolName(deviceName: device.name, spotifyDeviceType: nil)
-    }
-
-    private var compactVolumeGroup: some View {
-        PlaybackTransportButton(
-            accessibilityLabel: SpotiglassL10n.string("playback.controls.volume"),
-            accessibilityHint: SpotiglassL10n.string("playback.controls.volume.hint"),
-            size: SpotiglassDesign.Layout.iconButtonFrame,
-            isEnabled: isPlaybackVolumeReady,
-            action: { isVolumePopoverPresented.toggle() }
-        ) {
-            Image(systemName: "speaker.wave.2")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        .frame(width: SpotiglassDesign.Layout.iconButtonSize, height: SpotiglassDesign.Layout.iconButtonSize)
-        .popover(isPresented: $isVolumePopoverPresented) {
-            Slider(value: playbackVolumeBinding, in: 0...1)
-                .controlSize(.small)
-                .frame(width: PlaybackTransportLayoutPolicy.volumeSliderWidths.maximum)
-                .padding()
-        }
-        .help(SpotiglassL10n.string("playback.controls.volume"))
-        .accessibilityLabel(SpotiglassL10n.string("playback.controls.volume"))
-        .accessibilityValue(
-            (viewModel.playbackVolume).formatted(.percent.precision(.fractionLength(0)))
-        )
-        .accessibilityHint(SpotiglassL10n.string("playback.controls.volume.hint"))
-    }
-
-    private var volumeGroup: some View {
-        HStack(spacing: SpotiglassDesign.spacingS) {
-            Image(systemName: "speaker.wave.2")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
-
-            Slider(value: playbackVolumeBinding, in: 0...1)
-                .controlSize(.small)
-                .frame(
-                    minWidth: PlaybackTransportLayoutPolicy.volumeSliderWidths.minimum,
-                    idealWidth: PlaybackTransportLayoutPolicy.volumeSliderWidths.ideal,
-                    maxWidth: PlaybackTransportLayoutPolicy.volumeSliderWidths.maximum
-                )
-                .disabled(!isPlaybackVolumeReady)
-        }
-        .disabled(!isPlaybackVolumeReady)
-        .accessibilityElement(children: .combine)
-        .help(SpotiglassL10n.string("playback.controls.volume"))
-        .accessibilityLabel(SpotiglassL10n.string("playback.controls.volume"))
-        // Combining the group swallowed the Slider's own value, so VoiceOver
-        // named the control but never said how loud it was (#116).
-        .accessibilityValue(
-            (viewModel.playbackVolume).formatted(.percent.precision(.fractionLength(0)))
-        )
-        .accessibilityHint(SpotiglassL10n.string("playback.controls.volume.hint"))
-        .accessibilityAdjustableAction { direction in
-            let step = 0.05
-            switch direction {
-            case .increment:
-                viewModel.setPlaybackVolume(min(viewModel.playbackVolume + step, 1))
-            case .decrement:
-                viewModel.setPlaybackVolume(max(viewModel.playbackVolume - step, 0))
-            @unknown default:
-                break
-            }
-        }
-    }
-
-    private var playbackVolumeBinding: Binding<Double> {
-        Binding(
-            get: { viewModel.playbackVolume },
-            set: { viewModel.setPlaybackVolume($0) }
-        )
     }
 
     /// Reconnect or Retry beside the line that says what went wrong, or the

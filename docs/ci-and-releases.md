@@ -20,7 +20,7 @@ The workflow **CI** lives at [.github/workflows/ci.yml](../.github/workflows/ci.
 | `static-checks` job | `ubuntu-latest`: microphone / process-tap audit, then the four-part localization audit |
 | `format` job | `ubuntu-latest` in the `swift:6.4.3-noble` image (pinned by digest): `make lint`, so a pull request that adds a format violation fails |
 | `test` job | `macos-26`: resolve packages, full unit test suite with coverage, per-file coverage gate |
-| `latency` job | `macos-26`, Xcode 26.6: times every interaction in a Release build and fails when one gets clearly slower than its time on that runner or stops showing ([latency.md](latency.md)) |
+| `latency` job | `macos-26`, Xcode 26.6: times every interaction in a Release build and fails when one gets clearly slower than its time on that runner or stops showing ([latency.md](latency.md)), then builds the Release test bundle `make test-speed` runs, which can fail to link while the Debug one is fine (#782) |
 | On failure | The `.xcresult` bundle is uploaded as an artifact for 14 days; the latency job always uploads its report |
 | Concurrency | Superseded runs are cancelled per branch, except on `main` |
 
@@ -99,20 +99,58 @@ The app checks the feed automatically about once per day, or via **Wax → Check
    the installer with dmgbuild, which it installs before the build into
    `build/dmg-tools` from the hash-pinned wheels in `scripts/dmg/requirements.txt`.
    The system Python 3.9 is too old for it.
-3. Validate the version and release notes without building or writing files:
+3. Write the release notes (see [Release notes](#release-notes) below). This writes
+   `docs/release-notes/v0.5.0.md` and the `CHANGELOG.md` entry, and the plain text for
+   the update window to `build/release-notes.txt`.
+4. Validate the version and release notes without building or writing files:
    ```sh
-   SPARKLE_RELEASE_VALIDATE_ONLY=1 ./scripts/sparkle-release.sh 0.5.0 7 docs/release-notes/v0.5.0.md
+   SPARKLE_RELEASE_VALIDATE_ONLY=1 ./scripts/sparkle-release.sh 0.5.0 7 build/release-notes.txt
    ```
-4. Run the local release:
+5. Run the local release:
    ```sh
-   ./scripts/sparkle-release.sh 0.5.0 7 docs/release-notes/v0.5.0.md
+   ./scripts/sparkle-release.sh 0.5.0 7 build/release-notes.txt
    ```
-5. The script builds and embeds the EQ driver, signs the privileged helper and
+6. The script builds and embeds the EQ driver, signs the privileged helper and
    other nested code from the inside out, notarizes and staples the app, creates
    and notarizes the disk image,
    signs the Sparkle archive with EdDSA, regenerates `docs/appcast.xml`, and bumps
    the project version last. Publish the generated zip and dmg in GitHub Release
-   `v0.5.0`, then commit and push the appcast, release notes, and version bump.
+   `v0.5.0` with `--notes-file docs/release-notes/v0.5.0.md`, then commit and push the
+   appcast, release notes, `CHANGELOG.md` and version bump.
+
+### Release notes
+
+Every release has two readers, and `scripts/release_notes.py` writes for both from one source:
+
+- **GitHub and `CHANGELOG.md`**: each change says what was wrong (what you would have noticed), what is
+  different now, and links its issues and pull request. Changes are grouped under Fixed, New, Improved and
+  Behind the scenes (tests, CI, docs, tooling). The same text is the GitHub release's description.
+- **The update window in the app**: Sparkle shows the notes as plain text, so it gets one plain sentence per
+  change you could notice in the app, without Markdown, numbers or links. (0.8.1 once showed
+  `## Fixed and changed / - null (#392)` there.)
+
+```sh
+python3 scripts/release_notes.py gather 779 780 > build/facts.json      # merged PRs since the last tag
+python3 scripts/release_notes.py prompt build/facts.json > build/prompt.txt
+# give build/prompt.txt to the writer, save its JSON answer as build/writer.json
+python3 scripts/release_notes.py render --facts build/facts.json --writer build/writer.json \
+  --version 0.5.0 --date "$(date +%F)" --plain-out build/release-notes.txt
+```
+
+The links come from the pull requests themselves (the issues they close or name with "Fixes", "Part of",
+"Refs"), never from the writer. If the writer's answer is missing, leaves out a pull request, or has Markdown,
+`null` or numbers in the update window's text, `render` falls back to the pull request titles, still linked,
+and a neutral line for the update window.
+
+**No update for changes you can't notice.** `render` exits with code 3 and writes nothing when every change is
+behind the scenes, or touches nothing under `Spotiglass/`, `SpotiglassEQDriver/` or
+`SpotiglassEQPrivilegedHelper/`. No release is cut then, so installed copies aren't offered an update that
+changes nothing; those pull requests are listed with the next release that does change the app.
+
+To rewrite the notes of a release that is already out, run `render` with `--history` (it replaces that
+version's `CHANGELOG.md` entry and keeps its date), then
+`python3 scripts/release_notes.py sync-github --since 0.8.76` to bring the GitHub releases in line with
+`docs/release-notes/`.
 
 The **Release artifact** workflow remains useful for an unsigned preview build.
 It does not publish an end-user release.

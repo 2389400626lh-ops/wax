@@ -61,6 +61,9 @@ struct MusicServiceSwitcher: View {
     static let logoSize: CGFloat = SpotiglassDesign.Layout.thumbnailSize
 
     @State private var anchor = MusicServiceMenuAnchor()
+
+    /// The identifier of the view behind the switcher, which has its frame.
+    static let anchorIdentifier = NSUserInterfaceItemIdentifier("MusicServiceSwitcher")
     @State private var isHovering = false
 
     var body: some View {
@@ -224,6 +227,8 @@ private struct MusicServiceMenuAnchorView: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSView {
         let view = NSView(frame: .zero)
+        // It has the switcher's frame, so the latency probe clicks the switcher through it (#680).
+        view.identifier = MusicServiceSwitcher.anchorIdentifier
         anchor.view = view
         return view
     }

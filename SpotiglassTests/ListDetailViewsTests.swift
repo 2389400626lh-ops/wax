@@ -100,6 +100,18 @@ final class ListDetailViewsTests: XCTestCase {
         XCTAssertNoThrow(try ErrorToast(message: done).inspect().find(text: "Added 2 songs"))
     }
 
+    /// A shown toast clears its message by itself once it has been up for its time, so the next
+    /// action can show one again (`ToastPresenter`, #782).
+    func testToastClearsItsMessageOnceShown() async {
+        final class Shown { var message: ToastMessage? = .done(LocalizedText("Added 2 songs")) }
+        let shown = Shown()
+        let message = Binding(get: { shown.message }, set: { shown.message = $0 })
+        ViewTestHost.host(Color.clear.frame(width: 400, height: 200).toast(message))
+
+        let cleared = await AppKitTestSupport.settle(until: { shown.message == nil })
+        XCTAssertTrue(cleared, "the toast never cleared its message")
+    }
+
     func testTrackRowPlaybackActionUsesCurrentTransportState() {
         XCTAssertEqual(
             TrackListRow.playbackAction(isCurrent: true, isPlaying: true),

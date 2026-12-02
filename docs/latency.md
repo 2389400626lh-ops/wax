@@ -16,7 +16,9 @@ scripts/latency-test.sh --only palette.open,list.scroll # just these
 ```
 
 The script builds the Release app and starts it in [screenshot mode](screenshots.md) on the sample
-library, with a 1000-song playlist added for scrolling. No account and no sound are involved. The app
+library, with a 1000-song playlist added for scrolling. No account and no sound are involved. The
+window is 1320 by 860 points; when the script can't place it (System Events refused, as over ssh),
+the probe makes it that size, since a smaller window lays the player bar out differently. The app
 then runs its own probe
 ([`InteractionLatencyProbe`](../Spotiglass/Infrastructure/InteractionLatencyProbe.swift)): it
 presses each shortcut and clicks each control 8 times. Keys and clicks are real events posted to
@@ -28,11 +30,26 @@ hand (#677), and macOS moves a shortcut the layout can't type to another key (�
 German keyboard), so Back is pressed with the key its menu item shows. A scroll goes straight to
 the list's scroll view, where a real one ends up. The clock starts when the first event goes out.
 
+Clicks are found by place in the window's views, since SwiftUI's own controls aren't in the app's
+accessibility tree unless an assistive app asks for it: play/pause by its label in the player bar
+only (a Home card's Play button never takes the click), the scrubber by its track, the artist under
+the song as the bar's one scrolling line, the volume slider at the bar's right end. A right-click
+goes straight to the list under the pointer (every page, the sidebar and Home are lists), which asks
+the clicked row or card for its menu and opens it: posted to the window, SwiftUI's rows open their
+menu only for the real mouse button. A menu runs its own loop while it's open, in which the probe
+doesn't run, so a menu's try ends when it starts showing and the menu closes itself right away. Play
+Now in the queue is the item of a queue song's menu, chosen from that menu.
+
 A try ends at the first frame Core Animation commits after the state the screen draws from has
 changed (the player says paused, the palette is open, the list has moved). One display refresh
 (16.7 ms at 60 Hz) is added for that frame to reach the screen. A main thread that is busy after
 the input delays that frame, so it counts in full. This rests on SwiftUI updating the views from
 that state before the same commit, which is how it draws; the probe doesn't read pixels back.
+
+The script waits as long as the steps keep coming: the app writes the step it starts to
+`build/latency/report.json.progress`, and a step that runs over 5 minutes stops the run with its
+name (`scripts/latency-wait.sh`). There's no limit for the whole run, so more steps never turn a
+slow run into "no report".
 
 The time checked against 50 ms drops the single slowest try, since a busy machine now and then
 stalls for a frame; a try that never showed within 3 s counts as the slowest. The report lands in
@@ -66,8 +83,8 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 
 | Interaction | What you do | Median | Checked | Issue |
 |---|---|---|---|---|
-| `playback.toggle.key` | Space pauses or resumes | 38 | 40 | |
-| `playback.toggle.click` | Click the play/pause button | 36 | 38 | |
+| `playback.toggle.key` | Space pauses or resumes | 40-48 → 31-34 → 29-31 | 43-50 → 32-36 → 30-38 | #678, #726§ |
+| `playback.toggle.click` | Click the play/pause button | 39-47 → 31-35 → 32-34 | 41-47 → 35-38 → 33-42 | #678, #726§ |
 | `playback.next` | ⇧⌘→ skips to the next song | 37 | 39 | fixed in #687 (was never) |
 | `playback.previous` | ⇧⌘← goes back a song | 38 | 39-53 | #704 (was never; shows at once since #687) |
 | `playback.seek` | ⌘→ jumps ahead in the song | 24-30 | 30-46 | #730 (was never) |
@@ -82,9 +99,38 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `page.search` | ⌘F opens Search | 86 | 89 | #675 |
 | `page.back` | ⌘[ goes back a page | 41-62 | 45-63 | #730 (was never) |
 | `page.sidebarClick` | Click a playlist in the sidebar | 60 | 66 | #675 |
-| `playback.toggle.longList` | Space with the 1000-song playlist open | 36 | 37 | |
+| `playback.toggle.longList` | Space with the 1000-song playlist open | 40-52 → 30-36 → 31-35 | 44-63 → 31-48 → 32-45 | #678, #726§ |
 | `list.scroll` | Scrolling a 1000-song playlist | 30 | 37 | |
 | `settings.open` | ⌘, opens Settings (Settings on screen) | 99 → 43-53 | 113 → 46-61 | #676 |
+| `menu.song` | Right-click a song in the 1000-song playlist (its menu opens) | 18-19 | 20-21 | |
+| `menu.playlist` | Right-click a playlist in the sidebar | 18 | 19-27 | |
+| `menu.album` | Right-click an album on Home | 18-19 | 18-21 | |
+| `player.scrub` | Click in the scrubber (the song is there) | 48-57 | 55-61 | #798 |
+| `player.volume` | Click in the volume slider (the volume is set) | 48-55 | 55-62 | #798 |
+| `page.artistFromSong` | Click the artist under the song in the player bar (the artist's page opens) | 52-55 | 59-64 | #798 |
+| `queue.playNow` | Play Now on a song in the queue (the bar shows it starting) | 29 | 33-36 | |
+| `switcher.open` | Click the service switcher (its list opens) | 21-22 | 26-27 | |
+| `palette.pick` | Return on a highlighted palette result (palette closed, page open) | 48-50 | 50-60 | #799 |
+| `palette.pin` | ⌘↩ on a highlighted palette result (the pin is there) | 67-76 | 74-79 | #797 |
+| `settings.colorScheme` | Click Light or Dark in Settings (the main window has turned) | 158-164 | 168-178 | #796 |
+| `settings.language` | Click another language in Settings (the app speaks it) | 157-169 | 162-177 | #796 |
+
+§ Play/pause had crept up to 45-49 ms (#726), close to the line and over it in some runs with
+the long playlist open. Nothing after 0.8.68 made it slower. The table's 36-38 ms came from one
+night (2026-11-25) while this probe was still being written, and its first run that night, on
+0.8.62, gave 40 / 53 ms. 0.8.72 and 0.8.73 measured back to back on one afternoon gave 39-43 ms,
+and three runs of main (0.8.105) medians of 40-54 ms. Play/pause had always sat between the high
+30s and the low 50s, depending on how busy the Mac was.
+
+What kept it near the line was work the bar had done for weeks. It built its title and volume
+again on every press (#678). And on a play or pause SwiftUI asked its layout for its size, its
+placement and its alignment guides at the bar's width. Each answer measured every part of the bar
+again (the song, the buttons, the scrubber, the device menu, the volume), three times per update
+at that width plus once more for each of the window's size limits. The bar now works its frames
+out once per width until a part changes, and has no alignment guides of its own. Five runs in a
+row of this fix alone, on a Mac with a load average of 22-35, gave medians of 35-45 ms and checked
+times of 37-48 ms. The table's last times are five runs in a row with both #678 and this fix, on
+2026-12-02 under load 4-38: medians 29-35 ms, checked 30-45 ms.
 
 † After #673's first part (median 52, checked 61 on a busy Mac): closing takes 36-47 ms, opening
 50-61 ms. Opening still builds the queue's list in its first frame; the rest of the window no
@@ -92,6 +138,10 @@ longer redraws.
 ‡ The middle of five runs at a load average of 3-7 (medians 34-39 ms, checked 36-48 ms). Opening
 takes 33-52 ms, the first one too: the lyrics are built a second after the window shows and kept,
 hidden and paused, while they are closed. Closing takes 28-52 ms.
+The last twelve rows (#680) are from three full runs on 2026-12-01, Release 0.8.104, on the same
+Mac mini while it was busy (load 8-46); the other rows ran a few ms slower than above in those runs
+too. A menu counts until it starts showing (see above). The language step checks a word every page
+shows, in the app's language.
 \* Run on its own; after the palette had been opened and closed 8 times, the letters never reached
 the field: ⌘K while the panel was still fading out brought that panel back without focusing its
 field. "→" is the time after #671, measured on 2026-11-25 in the same full run.
@@ -113,10 +163,19 @@ German keyboard ⌘[ is ⌘ö. Once they did, shuffle and repeat took 65 ms and 
 change rebuilt the menu bar inside the frame that showed it and the next shortcut first brought
 the menu bar's items up to date. The menu bar now hears of a change once, right after that frame,
 and updates its items then. The lower times are from one run under load 5; on the final #677
-branch, three runs under load 3-7 gave the higher ones. Play/pause is at 45-47 ms on main too
-(#726), so that's not only load. Shuffle, repeat and ⌘[ stay on the `known` list until #730 gets
+branch, three runs under load 3-7 gave the higher ones. Play/pause was at 45-47 ms on main too
+(#726, fixed since: see § above), so that's not only load. Shuffle, repeat and ⌘[ stay on the `known` list until #730 gets
 them to 40 ms checked, and so does seek: it passes, but its checked time reached 45-46 ms in two
 runs, too close to 50 for the list's 40 ms rule (#678).
+
+Play/pause after #678 (2026-12-01, three runs each of the old and the new bar taking turns, on a
+Mac mini under load 9-51): about 10 ms less per press. The bar built views again on every press:
+the title swapped between a row with Paused and one without, which built the title three times
+over inside a `ViewThatFits` and measured it again, and the volume control ran again with the bar
+and built its slider and its compact button anew to measure them. The title row now keeps the
+title and Paused and only places them, and the volume runs again only when the volume changes. The
+old bar went over 50 ms in one of the three runs; the new one's highest checked time was 48 ms,
+once, with the long playlist open while the Mac was under load 22.
 
 After #675 (same Mac, with other builds running beside it, so all four times are higher than the
 table's): ⌘F to Search went from 94 / 110 to 36 / 39 ms, a sidebar click from 82 / 88 to 51 / 54.
@@ -124,6 +183,11 @@ A page change set some twenty of the palette's and the lyrics' values to what th
 and each set re-rendered the window from its root and rebuilt the menus; the player bar was also
 built again on every page change. What's left of a sidebar click is SwiftUI's sidebar list: it
 updates the browser twice for one selection.
+A sidebar click never showed on CI's runner (#688): its window is too narrow for the sidebar and
+the queue side by side, so the queue step before it left the sidebar folded away, and the probe
+clicked a row of the page's list instead. The probe now brings the sidebar back (untimed) before it
+clicks. On the runner it then showed in all 8 tries of two runs, medians 73 and 86 ms; its `ci`
+time is the slower one with half again on top, 129 ms.
 On CI's runner ⌘F to Search went from 370 ms to 46-69 ms (median of three runs). The runner's
 speed swings between runs (the lyrics toggle's median went from 351 to 793 ms with the same code),
 so its `ci` time is the slowest of those medians with half again on top, 104 ms.
@@ -192,11 +256,18 @@ So 50 ms can't be reached for resume and skips with Apple Music. What Wax does i
 
 - **Apple Music's screens.** The probe runs on screenshot mode's Spotify stand-in, because CI has
   no Apple Music account. The views are the same for both services; the data behind them isn't.
-- **A sidebar click on CI's runner.** There, clicking a sidebar playlist never shows, while it
-  works on a Mac, so CI can't yet tell when it gets slower (#688). Next and previous have no CI
-  time yet, since they only show since #687. Seek, shuffle, repeat and ⌘[ have shown there since
-  #677; their CI times are the slower median of two runs each (seek 27 and 41 ms, ⌘[ 59 and 79),
-  as one run is a thin base for a 2x check.
-- Drag and drop, context menus, the queue's own buttons, Settings changes, the service switcher,
-  the scrubber and volume aren't in the list yet (#680). Add a `Step` to
-  `InteractionLatencyProbe.steps` with what to press and how to tell it showed.
+- **Next and previous on CI's runner** have no CI time yet, since they only show since #687.
+  Seek, shuffle, repeat and ⌘[ have shown there since #677; their CI times are the slower median
+  of two runs each (seek 27 and 41 ms, ⌘[ 59 and 79), as one run is a thin base for a 2x check.
+- **Drags, ⌃1 / ⌃2, Remove in the queue, changing a shortcut and double-clicking a queue song**
+  (#800). A drag is run by the window server with the real pointer, which the probe can't move on a
+  Mac someone is using. Screenshot mode has only Spotify, so there's no other service to switch
+  to, and Spotify's queue has no Remove (#628). A double-click the app posts to itself doesn't start
+  a queue song, so Play Now in its menu is timed instead. Changing a shortcut has no such blocker,
+  it just isn't written yet: the probe has to click the Keyboard page's field, press a new key and
+  put the old one back.
+- **The new interactions on CI's runner** (#680) have no `ci` time yet: the first CI run's report
+  sets them.
+
+To add an interaction, add a `Step` to `InteractionLatencyProbe.steps` with what to press and how
+to tell it showed.

@@ -2,194 +2,327 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.115] - 2026-12-02
+
+### Fixed
+
+- Play and pause respond faster, even with a 1000-song playlist open.
+
+## [0.8.114] - 2026-12-02
+
+### Fixed
+
+- Small fixes behind the scenes.
+
+## [0.8.113] - 2026-12-02
+
+### Fixed
+
+- Small fixes behind the scenes.
+
+## [0.8.112] - 2026-12-02
+
+### Fixed
+
+- Small fixes behind the scenes.
+
+## [0.8.111] - 2026-12-02
+
+### Fixed
+
+- Small fixes behind the scenes.
+
+## [0.8.110] - 2026-12-02
+
+### Fixed
+
+- Library playlists show the right cover even when the library finishes loading after the list appears.
+
+## [0.8.109] - 2026-12-02
+
+### Fixed
+
+- Pressing Space or the play/pause button took close to 50 ms to show the new state. Some presses took longer, and in one test run one press in 8 never showed at all. The player bar shows the new play or pause state about 10 ms sooner, well under 50 ms, and no press goes missing anymore. ([#678](https://github.com/isaaclins/wax/issues/678), [#788](https://github.com/isaaclins/wax/pull/788))
+- When a song was paused, a long title stopped short even when the whole title fit beside the Paused label, and sometimes left a gap before Paused. The title now uses all the room up to the Paused label, and Paused sits right after the last letter of the title. ([#678](https://github.com/isaaclins/wax/issues/678), [#788](https://github.com/isaaclins/wax/pull/788))
+
+## [0.8.108] - 2026-12-01
+
+### Fixed
+
+- After a ⇧-click upwards, the arrow keys carried on from the bottom of the selection instead of the song you clicked. After clicking song 10 and ⇧-clicking song 5, ⇧↓ selected 5 to 11 and ↓ jumped to 11. The arrow keys now carry on from the song you clicked, the way they do in a standard Mac list. ([#718](https://github.com/isaaclins/wax/issues/718), [#789](https://github.com/isaaclins/wax/pull/789))
+
+## [0.8.107] - 2026-12-01
+
+### Behind the scenes
+
+- The latency test's sidebar-click step failed on GitHub's macOS runner in all 8 tries. The narrow runner window hid the sidebar, so the probe clicked a row in the page's own list instead. The step brings the sidebar back with ⌘S before it clicks, and a failed try now reports the window size and which panels are showing. ([#688](https://github.com/isaaclins/wax/issues/688), [#793](https://github.com/isaaclins/wax/pull/793))
+- The sidebar-click step had no CI time in the latency baseline, so CI could not tell when it got slower. The step has a CI baseline time of 129 ms, and the latency docs explain where that number comes from. ([#688](https://github.com/isaaclins/wax/issues/688), [#793](https://github.com/isaaclins/wax/pull/793))
+
 ## [0.8.106] - 2026-12-01
 
 ### Fixed
 
-- Artist names with a comma, like Tyler, The Creator, now show in full in the queue, even past the first 25 songs.
+- In Apple Music mode, queue rows past the first 25 songs cut the artist credit at every comma. A row credited "Tyler, The Creator & Kali Uchis" got a link called "Tyler", and clicking it searched for and opened a different artist who is just called Tyler. Each artist credit stays whole, so the link for "Tyler, The Creator" opens Tyler, The Creator, and the queue and the lyrics view's Next in Queue both behave this way. ([#639](https://github.com/isaaclins/wax/issues/639), [#779](https://github.com/isaaclins/wax/pull/779))
 
 ## [0.8.105] - 2026-12-01
 
 ### Fixed
 
-- Small fixes behind the scenes.
+- In German and Spanish, when a newer queue edit replaced a pending Apple Music request, the cancelled request could still pop up an error banner. A replaced Apple Music request now stays quiet in every language the app supports. ([#365](https://github.com/isaaclins/wax/issues/365), [#780](https://github.com/isaaclins/wax/pull/780))
+
+### Behind the scenes
+
+- The lint target reported thousands of formatting errors on main, and CI never checked formatting, so a clean checkout always failed lint. The formatting check passes on main and CI runs it on every pull request, so new violations fail the build. ([#365](https://github.com/isaaclins/wax/issues/365), [#780](https://github.com/isaaclins/wax/pull/780))
 
 ## [0.8.104] - 2026-12-01
 
 ### Fixed
 
-- Pressing ⌘A or shift-clicking in a long playlist no longer slows the app down.
+- Pressing ⌘A in a playlist of 2,000 songs froze Wax for several seconds. Shift-clicking a range of songs was also slow. Select All and shift-click are much faster, and they select the same songs as before. ([#694](https://github.com/isaaclins/wax/issues/694), [#710](https://github.com/isaaclins/wax/pull/710))
+- With many songs selected, opening the right-click menu repeated the same work for every selected row. The menu works out its details once per row, so it is much lighter with big selections. ([#694](https://github.com/isaaclins/wax/issues/694), [#710](https://github.com/isaaclins/wax/pull/710))
 
 ## [0.8.103] - 2026-11-26
 
 ### Fixed
 
-- Opening and closing the lyrics with ⌥⌘L now happens almost instantly.
+- Opening or closing the lyrics with ⌥⌘L was sluggish, taking about 140 ms before the screen changed. Closing was the slower of the two, and the whole window redrew on every press. Opening and closing the lyrics now takes about 40 ms, because only the lyrics area changes and the page underneath stays put. ([#674](https://github.com/isaaclins/wax/issues/674), [#715](https://github.com/isaaclins/wax/pull/715))
 
 ## [0.8.102] - 2026-11-26
 
-### Fixed
+### New
 
-- Autoplay on Spotify now keeps playing music from the artists in your queue and your playlists when the queue runs out.
+- In Spotify mode there was no infinity button, so the queue could not keep adding similar songs on its own the way it does with Apple Music. Autoplay now works on Spotify too. It picks songs from the artists in your queue and from artists who share your playlists, and the queue panel says what it is using. ([#617](https://github.com/isaaclins/wax/issues/617), [#769](https://github.com/isaaclins/wax/pull/769))
 
 ## [0.8.101] - 2026-11-26
 
 ### Fixed
 
-- Small fixes behind the scenes.
+- When Autoplay's suggestions failed to load, the app wrote the full raw error into the log file. That dump included the artist it had searched for and the Apple Music user token, so the token ended up in the log. A failed Autoplay suggestion load is logged once with a short status, the Apple Music token is kept out of the log, and Autoplay's message says it added nothing and will try again with the next song. ([#631](https://github.com/isaaclins/wax/issues/631), [#775](https://github.com/isaaclins/wax/pull/775))
 
 ## [0.8.100] - 2026-11-26
 
 ### Fixed
 
-- Settings saved by a newer version of Wax are no longer lost when an older version saves them.
+- After rolling back an update, or when a second Mac on a newer build shared the same settings, saving a change here silently deleted any setting or pin detail this version didn't recognize. Nothing was kept or warned about. Settings and pin details written by a newer version are kept unchanged when you save here. ([#627](https://github.com/isaaclins/wax/issues/627), [#773](https://github.com/isaaclins/wax/pull/773))
 
 ## [0.8.99] - 2026-11-26
 
 ### Fixed
 
-- Small fixes behind the scenes.
+- When a Home section failed to load, it showed a line saying so but offered no way to try again. A failed Home section says why and has a Retry button. ([#608](https://github.com/isaaclins/wax/issues/608), [#770](https://github.com/isaaclins/wax/pull/770))
+- When the queue could not be read, the orange card gave no way to retry. The queue panel shows one line with the title first, a Retry button when reading failed, and a Dismiss button. ([#608](https://github.com/isaaclins/wax/issues/608), [#770](https://github.com/isaaclins/wax/pull/770))
+- Messages after a library edit, such as adding a track to a playlist, only appeared on some screens and often showed up late. They appear right away on every screen, failures carry a warning sign, and VoiceOver reads them out. ([#608](https://github.com/isaaclins/wax/issues/608), [#770](https://github.com/isaaclins/wax/pull/770))
+- An artist page whose songs or extra sections failed to load looked like an artist with nothing on it. The page opens with whatever did load, under a banner that says what failed. ([#608](https://github.com/isaaclins/wax/issues/608), [#770](https://github.com/isaaclins/wax/pull/770))
+
+### Improved
+
+- Errors in Settings for keyboard shortcuts, the equalizer and the save-preset sheet were plain orange text. They use the same calm message line as the settings-file notices, with a warning sign and action buttons. ([#608](https://github.com/isaaclins/wax/issues/608), [#770](https://github.com/isaaclins/wax/pull/770))
+- Cached-data notices had no Retry button, the sidebar repeated the same error above its list, and the sign-in error looked different from other errors. Cached-data notices can be retried, the sidebar shows each error once, and the sign-in error uses the same message line as the rest of the app. ([#608](https://github.com/isaaclins/wax/issues/608), [#770](https://github.com/isaaclins/wax/pull/770))
+
+### Behind the scenes
+
+- Errors were shown and logged through about 14 separate paths, so a failure could reach the screen without a log line, or the reverse. Every failure goes through one shared path that writes the log line and returns what to show. ([#608](https://github.com/isaaclins/wax/issues/608), [#770](https://github.com/isaaclins/wax/pull/770))
 
 ## [0.8.98] - 2026-11-26
 
 ### Fixed
 
-- Small fixes behind the scenes.
+- Spotify sign-in could stall for minutes. If a connection to the local sign-in callback opened and sent nothing, as a browser's speculative connection can, the wait had no time limit, so sign-in sat there until the browser gave up. A silent connection is dropped after 5 seconds and the sign-in callback still gets through, so sign-in finishes promptly. ([#771](https://github.com/isaaclins/wax/issues/771), [#774](https://github.com/isaaclins/wax/pull/774))
+
+### Behind the scenes
+
+- The Spotify sign-in loopback test could hang a whole test run for minutes when another test run was going on at the same time, and it could mark an unrelated presenter test as failed. The test waits on an explicit signal with a 30 second bound and fails with the name of the step that stalled, so a test run can no longer hang on it. ([#771](https://github.com/isaaclins/wax/issues/771), [#774](https://github.com/isaaclins/wax/pull/774))
 
 ## [0.8.97] - 2026-11-26
 
 ### Fixed
 
-- Search opens almost instantly now.
-- When a page updates, screen readers announce only what changed.
+- Opening Search with ⌘F took about 105 ms, and clicking a playlist in the sidebar about 78 ms, so page changes felt sluggish next to a 50 ms target. The app was redrawing the whole window and menus on every page change. Opening Search with ⌘F now takes about 40 ms, and a sidebar click about 50 ms, because only what changed is redrawn. ([#675](https://github.com/isaaclins/wax/issues/675), [#701](https://github.com/isaaclins/wax/pull/701))
 
 ## [0.8.96] - 2026-11-26
 
 ### Fixed
 
-- Autoplay now skips a song that keeps failing to add, instead of stopping.
+- When Autoplay's top suggestion failed to add the same way every time, it kept picking that same song first, failed again, and never added anything. The queue header could sit on "failed". A song that fails to add the same way twice is skipped for the rest of the session, and Autoplay moves on to the next suggestion so the queue keeps filling. A network outage still doesn't count against any song. ([#626](https://github.com/isaaclins/wax/issues/626), [#767](https://github.com/isaaclins/wax/pull/767))
 
 ## [0.8.95] - 2026-11-26
 
 ### Fixed
 
-- On macOS 26, opening or closing the queue no longer makes the player controls and song rows redraw.
+- On macOS 26, opening or closing the queue redrew the player controls and every song row on screen, even though nothing on them had changed. On a long playlist that meant hundreds of rows being redrawn for every press. Opening or closing the queue no longer redraws the player controls or the song rows on macOS 26. ([#751](https://github.com/isaaclins/wax/issues/751), [#761](https://github.com/isaaclins/wax/pull/761))
+
+### Behind the scenes
+
+- The redraw test skipped the player controls on macOS 26 and didn't count the song rows, so the problem could slip past CI. The redraw test checks the player controls and song rows strictly on every macOS version. ([#751](https://github.com/isaaclins/wax/issues/751), [#761](https://github.com/isaaclins/wax/pull/761))
 
 ## [0.8.94] - 2026-11-26
 
-### Fixed
+### Behind the scenes
 
-- Small fixes behind the scenes.
+- The security policy sent people to a private reporting form that was switched off, and no security checklist asked contributors about privileged code, file handling, outside data, secrets or dependencies in their pull requests. Some docs also linked to the old repo name. Private vulnerability reporting is on, and the policy, contributing guide and pull request template now ask the security questions for every change. ([#609](https://github.com/isaaclins/wax/issues/609), [#765](https://github.com/isaaclins/wax/pull/765))
 
 ## [0.8.93] - 2026-11-26
 
 ### Fixed
 
-- The log you attach to bug reports no longer includes your searches, songs or device IDs.
+- Opening Settings with ⌘, lagged noticeably, taking about a tenth of a second before the window showed. Settings now appears in roughly 40 to 60 milliseconds on a quiet Mac, about two and a half times faster. ([#676](https://github.com/isaaclins/wax/issues/676), [#723](https://github.com/isaaclins/wax/pull/723))
+- Every log line was also sent to the macOS system log marked as public, so any app that reads system logs could see searches, song names and device IDs. Wax's lines in the system log are marked private, so they no longer show these details there. ([#603](https://github.com/isaaclins/wax/issues/603), [#762](https://github.com/isaaclins/wax/pull/762))
+
+### New
+
+- There was no safe way to send a log with a bug report. The raw log files held searches, song and playlist IDs, device names and web addresses that people should not post publicly, yet Settings told people to attach them. Account, then Diagnostics, has a Save Copy of the Log option that writes one cleaned file, with personal details swapped for stand-ins, and the footer asks people to attach that copy instead of the raw files. ([#603](https://github.com/isaaclins/wax/issues/603), [#762](https://github.com/isaaclins/wax/pull/762))
+
+### Behind the scenes
+
+- Text from outside, such as an error message or a server response, could contain line breaks that wrote fake lines into the log file, making it hard to read or trust. Every log entry is now exactly one line, with line breaks and control characters escaped. ([#603](https://github.com/isaaclins/wax/issues/603), [#762](https://github.com/isaaclins/wax/pull/762))
 
 ## [0.8.92] - 2026-11-26
 
-### Fixed
+### Improved
 
-- Menu bar shortcuts ⌥⌘S, ⌥⌘R, ⌘→ and ⌘[ now show up reliably, and the menu bar refreshes after a window closes.
+- Shuffle, repeat, Back and seek forward, the menu-bar shortcuts ⌥⌘S, ⌥⌘R, ⌘[ and ⌘→, were slower to update the screen than other keys. Every change rebuilt the menu bar in the same frame that showed it, so shuffle took about 65 ms. The menu bar now updates after the screen has changed, so these shortcuts respond faster. ([#677](https://github.com/isaaclins/wax/issues/677), [#730](https://github.com/isaaclins/wax/issues/730), [#722](https://github.com/isaaclins/wax/pull/722))
+
+### Behind the scenes
+
+- The latency test sent these four menu-bar shortcuts in a way the menu bar never received, so they never showed a result and could not be timed. The latency test now presses these shortcuts the way a user does and times how long each one takes to show. ([#677](https://github.com/isaaclins/wax/issues/677), [#730](https://github.com/isaaclins/wax/issues/730), [#722](https://github.com/isaaclins/wax/pull/722))
 
 ## [0.8.91] - 2026-11-26
 
 ### Fixed
 
-- Long playlists scroll smoothly and respond to clicks without stalling.
+- Long playlists stuttered while scrolling, especially with a fast trackpad flick and album covers still loading. In a playlist of about 2,000 songs, clicking or selecting a song also made the whole window redraw, so the response lagged. Scrolling a long playlist is much smoother, and clicking or selecting songs in it no longer redraws the whole window. ([#655](https://github.com/isaaclins/wax/issues/655), [#683](https://github.com/isaaclins/wax/pull/683))
 
 ## [0.8.90] - 2026-11-26
 
 ### Fixed
 
-- Switching the equalizer on no longer freezes the app, and the window shows right away at launch even with the equalizer on.
+- Switching the equalizer on froze the whole app with a spinning beachball for up to about a minute and a half, especially right after an install. Changing the output device from the player's menu or Control Center could also hang for a moment. The app stays responsive while the equalizer starts, and the Equalizer page shows "Starting…" until it is ready. ([#604](https://github.com/isaaclins/wax/issues/604), [#755](https://github.com/isaaclins/wax/pull/755))
+- With the equalizer on, the app showed no window at launch until the equalizer driver was ready, which could take a long time. The window appears right away at launch, and the equalizer starts in the background. ([#604](https://github.com/isaaclins/wax/issues/604), [#755](https://github.com/isaaclins/wax/pull/755))
 
 ## [0.8.89] - 2026-11-26
 
 ### Fixed
 
-- If an edit fails partway through, the app now shows which changes already went through, so your library and the screen match.
+- When an edit to a playlist or your likes stopped part way, Spotiglass only said it had failed. Adding 101 songs where the second batch failed left 100 in the playlist while the screen showed none, and trying again could add the first songs twice. A failed edit now says how many songs went through, and the playlist on screen matches your library. ([#596](https://github.com/isaaclins/wax/issues/596), [#702](https://github.com/isaaclins/wax/pull/702))
+- When moving songs to another playlist stopped part way, the destination could get some of the songs while the source playlist still showed all of them, and the screen did not reflect either change. If adding to the destination stops part way, nothing is removed from the source, and the note says how many songs were added. ([#596](https://github.com/isaaclins/wax/issues/596), [#702](https://github.com/isaaclins/wax/pull/702))
+- If adding songs to a new playlist failed, the playlist was still created, but Spotiglass didn't show it and it appeared as an empty playlist on the next refresh. The new playlist shows up right away, with a note saying how many songs could be added. ([#596](https://github.com/isaaclins/wax/issues/596), [#702](https://github.com/isaaclins/wax/pull/702))
 
 ## [0.8.88] - 2026-11-26
 
 ### Fixed
 
-- Opening or closing the queue no longer makes the sidebar and page redraw.
+- Opening and closing the queue with ⌥⌘Q, or the toolbar button, was slow. Every press redrew the whole window, including the sidebar, the song list and the player bar, even though only the queue and the page width change. Closing the queue now takes under 50 ms. Opening it is faster too, though still a little over 50 ms. ([#673](https://github.com/isaaclins/wax/issues/673), [#705](https://github.com/isaaclins/wax/pull/705))
 
 ## [0.8.87] - 2026-11-26
 
 ### Fixed
 
-- Volume keys now change the loudness with the equalizer on, even on USB DAC and HDMI outputs.
+- With the equalizer on and the sound going to a USB DAC or to a monitor over HDMI or DisplayPort, the volume keys and the menu bar slider moved, but the music stayed at full volume. The volume keys and slider now change the level on those outputs too, with a short smooth fade instead of a click. ([#605](https://github.com/isaaclins/wax/issues/605), [#756](https://github.com/isaaclins/wax/pull/756))
+
+### Improved
+
+- The volume slider's decibel readout did not match how loud a level actually sounds, so the same slider position could play much louder on a DAC than on speakers. The same slider position now gives about the same loudness on every output. ([#605](https://github.com/isaaclins/wax/issues/605), [#756](https://github.com/isaaclins/wax/pull/756))
 
 ## [0.8.86] - 2026-11-26
 
 ### Fixed
 
-- You can remove the equalizer driver now, and your Mac's sound no longer gets stuck on a device that plays nothing.
+- If the equalizer was on during a restart, the Mac's sound output could stay on Spotiglass EQ, a device that plays nothing. No app made any sound until someone picked another output by hand. Deleting Wax with the equalizer on could leave the Mac silent in the same way. When the equalizer driver has nowhere to send sound, it plays through the built-in speakers or the first other output available, so the Mac always has a working sound device. ([#606](https://github.com/isaaclins/wax/issues/606), [#757](https://github.com/isaaclins/wax/pull/757))
+- Quitting Wax with the equalizer on could leave the Mac's sound on the equalizer device, which played nothing until the next launch. Quitting Wax puts the sound back on your real speakers or headphones. The equalizer stays switched on, so it comes back the next time you open Wax. ([#606](https://github.com/isaaclins/wax/issues/606), [#757](https://github.com/isaaclins/wax/pull/757))
+
+### New
+
+- There was no way in the app to remove the equalizer's audio driver once it was installed. Removing it meant digging into the system files by hand. Settings, Equalizer has a Remove Equalizer Driver button. It first moves your sound back to your previous output, then deletes the driver and restarts the Mac's audio. ([#606](https://github.com/isaaclins/wax/issues/606), [#757](https://github.com/isaaclins/wax/pull/757))
+
+### Behind the scenes
+
+- The written instructions had nothing on removing the equalizer driver by hand. The equalizer doc has a section on removing the driver, both from the app and by hand. ([#606](https://github.com/isaaclins/wax/issues/606), [#757](https://github.com/isaaclins/wax/pull/757))
 
 ## [0.8.85] - 2026-11-26
 
-### Fixed
+### Behind the scenes
 
-- Small fixes behind the scenes.
+- A Settings window test that checks the title bar failed on the build server from time to time, because it looked for the toolbar before the app had finished adding it. The app itself was fine. The test now waits for the toolbar to appear before checking it, so it passes reliably on slow build machines. ([#714](https://github.com/isaaclins/wax/issues/714), [#750](https://github.com/isaaclins/wax/pull/750))
 
 ## [0.8.84] - 2026-11-26
 
 ### Fixed
 
-- Hiding or showing the sidebar with ⌘S now responds almost instantly.
+- Pressing ⌘S to hide or show the sidebar took about 80 to 100 milliseconds. The whole window redrew several times for each press before the sidebar changed. The sidebar switches within one or two frames of the key press, and nothing else on screen redraws. ([#672](https://github.com/isaaclins/wax/issues/672), [#656](https://github.com/isaaclins/wax/issues/656), [#706](https://github.com/isaaclins/wax/pull/706))
+
+### Behind the scenes
+
+- Nothing checked how many times the browser, sidebar, page and track rows redraw when the sidebar toggles, so a slowdown could return unnoticed. A test toggles the sidebar with a 20-song playlist open and fails if any of those views redraw more than once per toggle. ([#672](https://github.com/isaaclins/wax/issues/672), [#656](https://github.com/isaaclins/wax/issues/656), [#706](https://github.com/isaaclins/wax/pull/706))
 
 ## [0.8.83] - 2026-11-26
 
 ### Fixed
 
-- Clicking a song in an album keeps the rest of the album queued, even when Apple Music won't start that first song.
+- Clicking a song in an album, such as song 13 of a 20-song album, could leave the player holding only that song. Autoplay then took over after it instead of playing the rest of the album. Clicking a song plays it and then the songs after it in the album or playlist. If Apple Music refuses the start, Wax puts the missing songs back into the queue. ([#736](https://github.com/isaaclins/wax/issues/736), [#738](https://github.com/isaaclins/wax/pull/738))
+- The queue on screen could show 20 songs while the player only held one. When Apple Music refused a start, Wax reported success and gave no reason. The queue on screen shows the songs the player really holds, and each refused start is logged with its error and what Wax tried next. ([#736](https://github.com/isaaclins/wax/issues/736), [#738](https://github.com/isaaclins/wax/pull/738))
 
 ## [0.8.82] - 2026-11-26
 
 ### Fixed
 
-- Saved songs now show their proper album cover instead of the library artwork.
-- Covers no longer show as a black and white diagonal tile.
-- Covers load faster.
+- Some saved songs in long lists, such as Liked Songs on Apple Music, showed a black and white diagonal tile instead of their cover. Saved songs show their real album cover again, not the broken tile. ([#737](https://github.com/isaaclins/wax/issues/737), [#754](https://github.com/isaaclins/wax/issues/754), [#741](https://github.com/isaaclins/wax/pull/741))
+
+### Improved
+
+- Covers took a long time to appear in long lists, because every row decoded a full-size image even though it was drawn small. Covers download at the size they are drawn, so they appear faster while you scroll. ([#737](https://github.com/isaaclins/wax/issues/737), [#754](https://github.com/isaaclins/wax/issues/754), [#741](https://github.com/isaaclins/wax/pull/741))
+
+### Behind the scenes
+
+- A cover that failed to load left no line in the log, so these failures could not be traced. Every failed cover download writes one log line with its source, the error and how long it took. ([#737](https://github.com/isaaclins/wax/issues/737), [#754](https://github.com/isaaclins/wax/issues/754), [#741](https://github.com/isaaclins/wax/pull/741))
+- A lyrics test failed on slower CI runners because it checked the result after one fixed wait. The test waits for an explicit signal instead of a fixed delay, so runner speed no longer affects it. ([#737](https://github.com/isaaclins/wax/issues/737), [#754](https://github.com/isaaclins/wax/issues/754), [#741](https://github.com/isaaclins/wax/pull/741))
 
 ## [0.8.81] - 2026-11-25
 
-### Fixed
+### Behind the scenes
 
-- Small fixes behind the scenes.
+- The play/pause test for long song lists failed when background work ran between presses. Its scripted player never had a song started, so presses were refused or drew rows twice. The test starts a song in the scripted player, waits like the other async view tests, and passes reliably even with every core busy. ([#693](https://github.com/isaaclins/wax/issues/693), [#746](https://github.com/isaaclins/wax/pull/746))
 
 ## [0.8.80] - 2026-11-25
 
 ### Fixed
 
-- The command palette opens, closes and shows what you type without the lag.
+- The command palette took 70 to 100 ms to open, close and show each typed letter, so it felt laggy. Every change inside it made the whole main window redraw first. The palette now opens, closes and shows typed letters in about 25 to 45 ms. ([#671](https://github.com/isaaclins/wax/issues/671), [#720](https://github.com/isaaclins/wax/pull/720))
+- Pressing ⌘K right after esc, while the app was busy, could leave the search field without a cursor, so typed letters went nowhere. ⌘K right after esc puts the cursor straight into the search field. ([#671](https://github.com/isaaclins/wax/issues/671), [#720](https://github.com/isaaclins/wax/pull/720))
 
 ## [0.8.79] - 2026-11-25
 
 ### Fixed
 
-- Small fixes behind the scenes.
+- While Wax was in the background, the log gave the wrong reason for song changes. Every song that ended there was logged as if Apple Music had moved on by itself. The log gives the right reason for song changes in the background and says when the song position is only an estimate. ([#734](https://github.com/isaaclins/wax/issues/734), [#740](https://github.com/isaaclins/wax/pull/740))
+
+### New
+
+- The log only showed part of what Wax did. Failed Apple Music calls were swallowed, and nothing was recorded about covers, audio quality, the audio device, or what the app was busy with while you waited. The log now records every click, key and window change, every call Wax makes with its full error, every song change with its reason, audio device changes, slow moments, and cover loads. ([#734](https://github.com/isaaclins/wax/issues/734), [#740](https://github.com/isaaclins/wax/pull/740))
 
 ## [0.8.78] - 2026-11-25
 
 ### Fixed
 
-- Autoplay no longer jumps from song to song through a long playlist on its own.
+- With Autoplay on, starting a song in a long playlist made the player jump from song to song by itself. Autoplay kept adding one song to the end of the queue for every new song, even with hundreds of songs still queued ahead, so 15 songs went by in about 18 seconds. Autoplay only adds songs when the queue is nearly empty, so a long playlist plays through in order. If the player still keeps jumping ahead, Autoplay stops adding and says so in the queue. ([#735](https://github.com/isaaclins/wax/issues/735), [#739](https://github.com/isaaclins/wax/pull/739))
+
+### Behind the scenes
+
+- The log did not say why the player moved to another song, and no test covered the case where the player jumps after each Autoplay add. Each song change in the log gives its reason, and a test replays the jump sequence so it fails if the bug comes back. ([#735](https://github.com/isaaclins/wax/issues/735), [#739](https://github.com/isaaclins/wax/pull/739))
 
 ## [0.8.77] - 2026-11-25
 
 ### Fixed
 
-- The Spotify player bar now recovers on its own when it gets stuck on "connecting", loses its device list, or keeps showing an old song.
+- After a failed Spotify connect, pressing Retry with no device selected could leave the player bar spinning on "connecting" forever, with no button and no error. Retry uses the same connect timeout as the first connect, so a failed attempt shows an error with a Retry button instead of spinning. ([#598](https://github.com/isaaclins/wax/issues/598), [#716](https://github.com/isaaclins/wax/pull/716))
+- When the Spotify device list failed to refresh, the Connect devices menu went empty, and playback could not move back to the last device. A failed refresh keeps the last device list and marks it as possibly out of date, and auto-resume asks again after 2 seconds. ([#598](https://github.com/isaaclins/wax/issues/598), [#716](https://github.com/isaaclins/wax/pull/716))
+- An expired Spotify login on the player endpoints was ignored, so the bar kept checking every 2 seconds with the same old login and never recovered. The login is renewed once and the request is sent again, and if that still fails the bar asks you to sign in again and stops checking. ([#598](https://github.com/isaaclins/wax/issues/598), [#716](https://github.com/isaaclins/wax/pull/716))
+- When Spotify did not answer a play or pause press, the play/pause icon could stay wrong and nothing explained it. The controls go back to the last state Spotify confirmed and say the press didn't happen, and a late answer is shown or sent again so the icon matches what is playing. ([#598](https://github.com/isaaclins/wax/issues/598), [#716](https://github.com/isaaclins/wax/pull/716))
 
 ## [0.8.76] - 2026-11-25
 
-### Fixed
+### Behind the scenes
 
-- Small fixes behind the scenes.
+- The macOS checks ran on every push to a pull request. Their runners are shared and few, so jobs waited about 50 minutes in the queue for about 11 minutes of work, and most runs were cancelled by the next push before finishing. The macOS checks run once per pull request, right before it merges, and the merge waits for that run to pass. ([#733](https://github.com/isaaclins/wax/pull/733))
 
 ## [0.8.75] - 2026-11-25
 

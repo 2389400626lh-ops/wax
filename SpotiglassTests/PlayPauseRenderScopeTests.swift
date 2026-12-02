@@ -163,6 +163,44 @@ final class PlayPauseRenderScopeTests: XCTestCase {
         assertOnlyTheRowsChanged(resumed, tracks: ["t3"], playlists: ["p1"])
     }
 
+    /// Play/pause changes the bar's views, it doesn't build them again (#678). The title used to
+    /// swap between a row with Paused and one without, building the title anew (three times over,
+    /// inside a `ViewThatFits`) on every press, and the volume control ran again with the bar and
+    /// built its slider and its button anew to measure them: together about a third of the time a
+    /// press took to show.
+    func testPlayPauseKeepsThePlayerBarsViews() async throws {
+        let playback = try await hostBrowserPlaying()
+        // Without a volume of its own the bar has no volume control to keep.
+        XCTAssertTrue(playback.supportsPlayerVolume, "the bar shows no volume")
+        for state: PlaybackConnectionState in [.paused(Self.nowPlaying("t3")), .playing(Self.nowPlaying("t3"))] {
+            let counts = await bodies { playback.setConnectionState(state) }
+            XCTAssertNotNil(counts["PlaybackControlsView"], "the bar didn't show \(state)")
+            XCTAssertNil(counts["PlaybackControlsView.title.appeared"], "the bar built its title again for \(state)")
+            XCTAssertNil(counts["PlaybackVolumeControl"], "the volume ran again for \(state)")
+        }
+    }
+
+    /// A press lays the player bar out once for each width the window asks about (#726): the
+    /// bar's own width, and its narrowest, widest and ideal width for the window's size limits.
+    /// Before, every size query, placement and alignment query of a frame measured all its parts
+    /// again, twice as often, and that took most of a press's 50 ms.
+    func testPlayPauseLaysThePlayerBarOutOncePerWidthAsked() async throws {
+        let playback = try await hostBrowserPlaying()
+        for state: PlaybackConnectionState in [.paused(Self.nowPlaying("t3")), .playing(Self.nowPlaying("t3"))] {
+            let counts = await bodies { playback.setConnectionState(state) }
+            let prefix = "PlaybackTransportArrangementLayout.frames:"
+            let layoutsPerWidth = counts.filter { $0.key.hasPrefix(prefix) }
+            let changes = counts["PlaybackTransportArrangementLayout.changed"] ?? 0
+            XCTAssertFalse(layoutsPerWidth.isEmpty, "the bar wasn't laid out again for \(state)")
+            for (key, layouts) in layoutsPerWidth {
+                XCTAssertLessThanOrEqual(
+                    layouts, changes,
+                    "the bar was laid out \(layouts) times for width \(key.dropFirst(prefix.count)) in \(changes) updates"
+                )
+            }
+        }
+    }
+
     func testANewTrackRerendersOnlyTheOldAndTheNewPlayingRow() async throws {
         let playback = try await hostBrowserPlaying()
 

@@ -3,14 +3,14 @@
     <channel>
         <title>Wax</title>
         <item>
-            <title>0.8.106</title>
-            <pubDate>Tue, 01 Dec 2026 21:14:05 +0100</pubDate>
-            <sparkle:version>117</sparkle:version>
-            <sparkle:shortVersionString>0.8.106</sparkle:shortVersionString>
+            <title>0.8.115</title>
+            <pubDate>Wed, 02 Dec 2026 03:01:34 +0100</pubDate>
+            <sparkle:version>126</sparkle:version>
+            <sparkle:shortVersionString>0.8.115</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="plain-text"><![CDATA[• Artist names with a comma, like Tyler, The Creator, now show in full in the queue, even past the first 25 songs.
+            <description sparkle:format="plain-text"><![CDATA[• Play and pause respond faster, even with a 1000-song playlist open.
 ]]></description>
-            <enclosure url="https://github.com/isaaclins/spotiglass/releases/download/v0.8.106/Wax-0.8.106.zip" length="18547432" type="application/octet-stream" sparkle:edSignature="CJ5wymbEqGoDYjr2ipysV7nkcW/+FDFMl84yNetxIa8M6jzkNnRPMJvucYPrd4elXn4I2AAvPsEY9yt+S4BuAg=="/>
+            <enclosure url="https://github.com/isaaclins/spotiglass/releases/download/v0.8.115/Wax-0.8.115.zip" length="18713999" type="application/octet-stream" sparkle:edSignature="FiEei/z5KSCBnxufxXMyGBqF4cIPZ5St7grF7ygz4GI2FUpfzidtnWc/ajwhOBXYRbGSv5Nudnx3s5hS+QDLCA=="/>
         </item>
     </channel>
 </rss>

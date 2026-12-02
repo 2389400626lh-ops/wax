@@ -2866,8 +2866,12 @@ private final class MockAppleMusicSource: AppleMusicContentSource, @unchecked Se
     /// The library's songs as given, in place of `librarySongCount` generated ones.
     var savedSongs: [Song]?
 
+    /// Awaited before a page of the library answers: a library read slower than the list's wait.
+    var librarySongsHold: (@Sendable () async -> Void)?
+
     func librarySongs(limit: Int, offset: Int) async throws -> [Song] {
         record("librarySongs(\(limit),\(offset))")
+        if let librarySongsHold { await librarySongsHold() }
         if let savedSongs {
             return Array(savedSongs.dropFirst(offset).prefix(limit))
         }
@@ -3184,6 +3188,72 @@ final class AppleMusicSavedSongRatingTests: XCTestCase {
 
         XCTAssertEqual(
             requested(), ["https://example.com/art/catalog-9737011/120x120bb.jpg", covers[1].absoluteString])
+        XCTAssertEqual(source.ratingLookups.count, 1)
+    }
+
+    /// A library playlist's rows get their release from a library read. When Liked Songs had
+    /// already looked that release up, the read started no lookup, so no notice went out, and rows
+    /// drawn before a read slower than the list's wait stayed on MusicKit's library artwork, the
+    /// path that drew the tile in #737 (#745). They swap in the catalog cover once the read maps
+    /// them, without the list being read again; an upload keeps its library cover.
+    func testPlaylistRowsMappedAfterTheListsWaitShowTheCatalogCoverLikedSongsAlreadyFound() async throws {
+        let source = MockAppleMusicSource()
+        let ratings = AppleMusicContentRatings.shared
+        // Liked Songs looked the release up, from a form of the song that names no persistent ID.
+        let liked = try AppleMusicFixtures.song(
+            id: "i.7450001", title: "Nota Loca", libraryArtwork: true, catalogID: "9745001")
+        source.catalogRatings = ["9745001": false]
+        source.catalogArtwork = ["9745001": try AppleMusicFixtures.catalogArtwork("9745001")]
+        await ratings.resolve([liked], lookup: source.catalogSongReleases, library: nil)
+        XCTAssertNotNil(ratings.catalogArtwork(of: liked))
+        XCTAssertEqual(source.ratingLookups.count, 1)
+
+        source.savedSongs = [
+            try AppleMusicFixtures.song(
+                id: "i.7450001", title: "Nota Loca", libraryArtwork: true, catalogID: "9745001",
+                persistentID: "7450000000000000001"),
+            // Uploaded: in the library, with no release.
+            try AppleMusicFixtures.song(
+                id: "i.7450002", title: "Voice Memo Demo", libraryArtwork: true, persistentID: "7450000000000000002"),
+        ]
+        source.playlistTracksByID["p.7450001"] = try [
+            .song(
+                AppleMusicFixtures.song(
+                    id: "7450000000000000001", title: "Nota Loca", libraryArtwork: true,
+                    persistentID: "7450000000000000001")),
+            .song(
+                AppleMusicFixtures.song(
+                    id: "7450000000000000002", title: "Voice Memo Demo", libraryArtwork: true,
+                    persistentID: "7450000000000000002")),
+        ]
+        // The library read outlasts the list's wait.
+        let (held, release) = AsyncStream<Void>.makeStream()
+        source.librarySongsHold = { for await _ in held {} }
+        var provider = AppleMusicBrowsingProvider(source: source)
+        provider.ratingsDeadline = {}
+
+        let rows = try await provider.playlistTracks(playlistID: "p.7450001", limit: 100, maxPages: 1)
+        let covers = rows.compactMap { item -> URL? in
+            guard case .track(let track) = item.content else { return nil }
+            return track.albumArtworkURL
+        }
+        XCTAssertEqual(covers.count, 2)
+        func requested() -> [String] {
+            covers.map { ArtworkRequest.url($0, points: TrackRowMetrics.artworkSize, scale: 2).absoluteString }
+        }
+        XCTAssertEqual(
+            covers.map { $0.scheme?.lowercased() }, ["musickit", "musickit"], "shown before the library read answered")
+        XCTAssertEqual(requested(), covers.map(\.absoluteString), "nothing to swap in yet")
+
+        // Covers already on screen hear that they can ask again.
+        let arrived = expectation(forNotification: AppleMusicContentRatings.catalogCoversArrived, object: ratings)
+        release.finish()
+        await fulfillment(of: [arrived], timeout: 5)
+
+        XCTAssertEqual(
+            requested(), ["https://example.com/art/catalog-9745001/120x120bb.jpg", covers[1].absoluteString])
+        // Neither the list nor the catalog was asked again.
+        XCTAssertEqual(source.calls.filter { $0.hasPrefix("playlistTracks") }.count, 1)
         XCTAssertEqual(source.ratingLookups.count, 1)
     }
 

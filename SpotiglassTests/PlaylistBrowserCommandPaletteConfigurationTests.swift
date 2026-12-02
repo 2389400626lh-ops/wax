@@ -310,4 +310,53 @@ final class PlaylistBrowserCommandPaletteConfigurationTests: XCTestCase {
         )
         XCTAssertTrue(results.tracks.isEmpty)
     }
+
+    /// #707: the palette's skip forward worked out where the song is from the wall clock, so a
+    /// main thread that got to it late (a busy machine) seeked from the wrong place. It times the
+    /// position with the session's clock, as previous does: a report 2 s in whose anchor lies 5 s
+    /// in the past, with the clock not moved, still seeks to 2 s + 10 s.
+    func testPaletteSeekTimesThePositionWithTheSessionsClock() async {
+        let clock = ManualPlaybackClock()
+        let playback = PlaybackSessionViewModel(
+            provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI(), webCommander: MockWebPlaybackCommander()),
+            clock: clock
+        )
+        playback.handle(.ready(deviceID: "device-1"))
+        playback.handle(
+            .stateChanged(
+                PlaybackNowPlaying(
+                    name: "Song", artists: ["Artist"], albumName: nil, albumID: nil, albumArtURL: nil,
+                    durationMilliseconds: 180_000, positionMilliseconds: 2_000, uri: "spotify:track:b"),
+                isPaused: false, nextTracks: [], previousTracks: []
+            ))
+        if let anchor = playback.progressAnchor {
+            playback.progressAnchor = PlaybackProgressAnchor(
+                positionMilliseconds: anchor.positionMilliseconds,
+                anchorDate: anchor.anchorDate.addingTimeInterval(-5),
+                durationMilliseconds: anchor.durationMilliseconds,
+                isAdvancing: anchor.isAdvancing
+            )
+        }
+        let manager = CommandPaletteManager()
+        PlaylistBrowserCommandPaletteConfiguration.apply(
+            to: manager,
+            dependencies: .init(
+                viewModel: PlaylistBrowserViewModel(
+                    api: MockBrowsingAPI(playlistResults: [], trackResults: [:]), cache: MockBrowsingCache()),
+                playbackViewModel: playback,
+                queueViewModel: QueueViewModel(
+                    provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI()), playbackSession: playback),
+                commandPaletteManager: manager,
+                pinnedStore: PinnedItemsStore(cache: InMemoryPinnedItemsCache()),
+                catalogProvider: MockBrowsingAPI(playlistResults: [], trackResults: [:]),
+                signOut: {},
+                syncUnifiedRefreshRouting: {}
+            ),
+            queueVisible: .constant(false),
+            lyricsPresented: .constant(false)
+        )
+
+        await manager.seekBy?(10_000)
+        XCTAssertEqual(playback.pendingSeek?.milliseconds, 12_000)
+    }
 }
