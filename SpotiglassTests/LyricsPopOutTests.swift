@@ -644,6 +644,54 @@ final class LyricsPopOutTests: XCTestCase {
         XCTAssertFalse(store.hasShift(for: songID))
     }
 
+    /// #867: letting go of the strip's hold saved the song's timing in the shared store, and the
+    /// whole pop-out followed that store: its header, controls and background were built again
+    /// with the strip, which took the release over 50 ms. Only the lyrics follow the timing now.
+    func testLettingGoOfTheStripsHoldBuildsOnlyTheLyricsAgain() throws {
+        let (_, keymap) = makeManager()
+        let (playback, _, _, lyrics) = playingWithLyrics()
+        let songID = try XCTUnwrap(playback.connectionState.currentTrack?.uri)
+        let store = LyricsTimingStore.shared
+        defer {
+            store.reset(for: songID)
+            ViewBodyTally.counts = nil
+            ViewTestHost.tearDownAll()
+        }
+        let window = try hostPopOut(
+            LyricsPopOutView(player: playback, keymapStore: keymap, makeLyricsModel: { lyrics }),
+            size: LyricsPopOutWindow.minimumSize
+        )
+        waitUntilReady(lyrics)
+        // Paused at 5 s, so nothing moves but the hold.
+        let track = try XCTUnwrap(playback.connectionState.currentTrack)
+        playback.setConnectionState(.paused(track))
+        AppKitTestSupport.settle()
+        let surface = try XCTUnwrap(window.contentView?.firstDescendant(of: LyricsTimingHoldView.self))
+        let center = surface.convert(NSPoint(x: surface.bounds.midX, y: surface.bounds.midY), to: nil)
+        func mouse(_ type: NSEvent.EventType, at point: NSPoint) -> NSEvent {
+            NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: [], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+            )!
+        }
+        let up = NSPoint(x: center.x, y: center.y + LyricsPopOutStripLine.holdLinePitch + 1)
+        XCTAssertNil(surface.route(mouse(.rightMouseDown, at: center)))
+        XCTAssertNil(surface.route(mouse(.rightMouseDragged, at: up)))
+        AppKitTestSupport.settle()
+
+        ViewBodyTally.counts = [:]
+        XCTAssertNil(surface.route(mouse(.rightMouseUp, at: up)))
+        AppKitTestSupport.settle()
+        let counts = ViewBodyTally.counts ?? [:]
+
+        // The second line (30 s) is now sung at 5 s.
+        XCTAssertEqual(store.offsetMs(for: songID), 25_000)
+        // Counted per song: windows earlier tests left open follow the same shared store.
+        XCTAssertNotNil(counts["LyricsPositionReader:\(songID)"], "the strip didn't follow the saved timing")
+        XCTAssertNil(
+            counts["LyricsPopOutChrome:\(songID)"], "letting go built the window's header and controls again")
+    }
+
     /// While held, the strip shows the held line and what letting go would save, like the full
     /// window's highlight.
     func testTheHeldStripShowsTheHeldLineAndTheShift() {

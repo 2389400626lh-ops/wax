@@ -46,16 +46,12 @@
       "measuredMs": 60
     },
     "popOut.holdLine": {
-      "issue": 867,
-      "measuredMs": 52
+      "issue": 879,
+      "measuredMs": 53
     },
     "popOut.holdRelease": {
-      "issue": 867,
-      "measuredMs": 50
-    },
-    "popOut.strip.holdRelease": {
-      "issue": 867,
-      "measuredMs": 62
+      "issue": 879,
+      "measuredMs": 44
     },
     "playback.previous": {
       "issue": 704,

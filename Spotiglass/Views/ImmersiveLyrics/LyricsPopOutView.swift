@@ -5,15 +5,38 @@ import SwiftUI
 /// content re-renders on a new position (#409).
 struct LyricsPositionReader<Content: View>: View {
     @ObservedObject var playbackViewModel: PlaybackSessionViewModel
-    /// The song's lyric timing shift, in milliseconds.
-    let offsetMs: Int
+    /// The song whose lyric timing shift (#640) the position follows.
+    let songID: String?
+    var timingStore: LyricsTimingStore = .shared
     @ViewBuilder let content: (_ positionMs: Int) -> Content
     /// Closed lyrics stay built (#674) but stop following the song: a frame each 1/60 s for
     /// nobody to see.
     @Environment(\.lyricsAreShowing) private var isShowing
+    /// Counts the saved timing changing while the lyrics show. Only this view follows the store,
+    /// not the window around it: letting go of a hold rebuilt the whole pop-out, its header and
+    /// controls too, and the main window's closed lyrics with it (#867). Closed lyrics read the
+    /// timing again when they open.
+    @State private var timingRevision = 0
+
+    private var offsetMs: Int {
+        _ = timingRevision
+        return timingStore.offsetMs(for: songID)
+    }
 
     var body: some View {
-        PlaybackProgressReader(progress: playbackViewModel.progress) { anchor in
+        #if DEBUG
+            let _ = ViewBodyTally.record("LyricsPositionReader:\(songID ?? "-")")
+        #endif
+        positionTimeline
+            .onReceive(timingStore.objectWillChange) { _ in
+                if isShowing { timingRevision &+= 1 }
+            }
+    }
+
+    private var positionTimeline: some View {
+        // Read here, in this view's own update, so a new timing updates it.
+        let offsetMs = offsetMs
+        return PlaybackProgressReader(progress: playbackViewModel.progress) { anchor in
             let advancing = anchor?.isAdvancing == true
             // One timeline, paused while the song is or the lyrics are closed, rather than a
             // timeline only while the song plays: switching between the two built everything
@@ -154,8 +177,10 @@ private struct LyricsPopOutPlayerView: View {
     /// are app-wide, so the main lyrics view and this window never fetch the same song twice.
     @StateObject private var lyricsModel: ImmersiveLyricsViewModel
     @EnvironmentObject private var settingsStore: SpotiglassSettingsStore
-    /// Each song's own lyric timing, fixed by holding the lyrics (#640).
-    @ObservedObject private var timingStore = LyricsTimingStore.shared
+    /// Each song's own lyric timing, fixed by holding the lyrics (#640). Not observed here: only
+    /// the lyrics' ``LyricsPositionReader`` follows it, so saving a timing leaves the rest of the
+    /// window alone (#867).
+    private let timingStore = LyricsTimingStore.shared
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -214,7 +239,8 @@ private struct LyricsPopOutPlayerView: View {
             if let track {
                 LyricsPositionReader(
                     playbackViewModel: playbackViewModel,
-                    offsetMs: timingStore.offsetMs(for: lyricTrack?.uri)
+                    songID: lyricTrack?.uri,
+                    timingStore: timingStore
                 ) { positionMs in
                     LyricsPopOutStripLine(
                         // Without lyrics there's no line to show, whatever the last song left.
@@ -251,7 +277,8 @@ private struct LyricsPopOutPlayerView: View {
         GeometryReader { geo in
             LyricsPositionReader(
                 playbackViewModel: playbackViewModel,
-                offsetMs: timingStore.offsetMs(for: lyricTrack?.uri)
+                songID: lyricTrack?.uri,
+                timingStore: timingStore
             ) { positionMs in
                 ImmersiveLyricsLyricsPhaseColumn(
                     lyricsModel: lyricsModel,
@@ -328,6 +355,9 @@ private struct LyricsPopOutChrome<Body: View, StripLine: View>: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
+        #if DEBUG
+            let _ = ViewBodyTally.record("LyricsPopOutChrome:\(track?.uri ?? "-")")
+        #endif
         GeometryReader { geo in
             let layout = LyricsPopOutLayout.layout(for: geo.size)
             let showsSkip = LyricsPopOutLayout.showsSkipButtons(width: geo.size.width)
