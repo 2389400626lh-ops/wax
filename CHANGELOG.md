@@ -2,6 +2,21 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.137] - 2026-12-02
+
+### Fixed
+
+- When Autoplay added a song to the Apple Music queue right after you added one yourself, the two could land back to back and stop the song that was playing. Each queue add now waits until the previous one has been taken in, so the playing song keeps playing. ([#625](https://github.com/isaaclins/wax/issues/625), [#844](https://github.com/isaaclins/wax/pull/844))
+- When a new album started while an Autoplay add was still pending, the next Add to Queue could wait up to two seconds behind it. Adds no longer wait behind a pending Autoplay add from before a new album started. ([#625](https://github.com/isaaclins/wax/issues/625), [#844](https://github.com/isaaclins/wax/pull/844))
+
+### New
+
+- In the one-line lyrics strip of the pop-out window, right-click and hold did nothing, so the timing of a song could not be fixed there, and Reset timing was missing. Right-click and hold in the strip moves through the lines to fix timing, and a short right-click offers Reset timing. ([#643](https://github.com/isaaclins/wax/issues/643), [#856](https://github.com/isaaclins/wax/pull/856))
+
+### Behind the scenes
+
+- The GitHub Actions build checks used an outdated actions/checkout (4.4.0) and an older upload-artifact. The workflows use actions/checkout 7.0.1 and the newer upload-artifact. ([#871](https://github.com/isaaclins/wax/pull/871))
+
 ## [0.8.136] - 2026-12-02
 
 ### Improved
