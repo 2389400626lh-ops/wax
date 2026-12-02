@@ -85,13 +85,15 @@ struct ArtistDetailViewModel: Equatable {
         self.isLoadingMoreLibrary = isLoadingMoreLibrary
     }
 
+    /// Also with nothing listed yet when more can be read: the first saved albums may hold only
+    /// songs that are in a playlist, and "Show more" is the way to the rest (#690).
     var hasLibrarySection: Bool {
-        !libraryTracks.isEmpty || !libraryAlbums.isEmpty
+        !libraryTracks.isEmpty || !libraryAlbums.isEmpty || canShowMoreLibrary
     }
 
     /// The section has more saved songs or albums than it lists (#690).
     var canShowMoreLibrary: Bool {
-        hasLibrarySection && extras?.libraryMore != nil
+        extras?.libraryMore != nil
     }
 
     /// The same page with its library section as `extras` has it.

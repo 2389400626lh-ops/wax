@@ -178,12 +178,9 @@ extension PlaylistBrowserViewModel {
         session == detailSession && currentArtistAlbumsPaging?.artistID == artistID
     }
 
+    /// The page on screen is still this artist's, also under a banner: a "Show more" of the
+    /// library section that failed meanwhile mustn't leave the releases' button spinning (#690).
     private func ownsArtistDetailSurface(session: Int, artistID: String) -> Bool {
-        guard ownsArtistPagination(session: session, artistID: artistID),
-            case .loaded(.artist(let detail)) = detailState
-        else {
-            return false
-        }
-        return detail.artist.id == artistID
+        ownsArtistPagination(session: session, artistID: artistID) && shownArtistDetail(artistID: artistID) != nil
     }
 }

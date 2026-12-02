@@ -249,6 +249,77 @@ final class PlaylistBrowserArtistSelectionCoverageTests: XCTestCase {
         XCTAssertFalse(recovered.canShowMoreLibrary)
     }
 
+    /// Saved albums that so far hold only songs that are in a playlist (#690): nothing is listed
+    /// yet, but the section shows its "Show more", the way to the albums after them.
+    func testASectionWithNothingListedYetStillOffersShowMore() {
+        let artist = MusicArtistDetail(
+            id: "a1", name: "Artist", imageURL: nil, followersTotal: nil, genres: [], uri: "applemusic:artist:a1")
+        let page = ArtistDetailViewModel(
+            artist: artist, tracks: [], albums: [],
+            extras: MusicArtistPageExtras(
+                libraryMore: MusicArtistLibraryContinuation(albumsRead: 20, hasMoreAlbums: true)))
+        XCTAssertTrue(page.hasLibrarySection)
+        XCTAssertTrue(page.canShowMoreLibrary)
+
+        let nothingSaved = ArtistDetailViewModel(
+            artist: artist, tracks: [], albums: [], extras: MusicArtistPageExtras())
+        XCTAssertFalse(nothingSaved.hasLibrarySection)
+    }
+
+    /// "Show more" that fails while "Load more releases" reads (#690): the releases still land
+    /// and their button stops spinning.
+    func testShowMoreThatFailsDuringLoadMoreReleasesLeavesTheReleasesWorking() async {
+        let releasesStarted = LibraryEditsGate()
+        let releasesAnswer = LibraryEditsGate()
+        let nextURL = URL(string: "spotiglass-apple-music://artist-albums?offset=1")!
+        let album: (String) -> MusicArtistAlbum = {
+            MusicArtistAlbum(
+                id: $0, name: "Album \($0)", imageURL: nil, releaseYear: "2024", totalTracks: 3, group: .album,
+                uri: "applemusic:album:\($0)")
+        }
+        let api = MockBrowsingAPI(
+            playlistResults: [.success([])],
+            trackResults: [:],
+            artistAlbumsPageHandler: { _, _, _, offset, _ in
+                if offset == 0 { return MusicArtistAlbumsPage(items: [album("al1")], next: nextURL) }
+                releasesStarted.open()
+                await releasesAnswer.wait()
+                return MusicArtistAlbumsPage(items: [album("al2")], next: nil)
+            },
+            albumTracksHandler: { _, _, _ in [] }
+        )
+        let saved = PlaylistBrowsingTestFixtures.fallbackTrack(id: "saved-1", name: "Saved", artistId: "a1")
+        let top = PlaylistBrowsingTestFixtures.fallbackTrack(id: "top-1", name: "Top", artistId: "a1")
+        api.artistPageExtrasHandler = { _ in
+            MusicArtistPageExtras(
+                topTracks: [top], libraryTracks: [saved],
+                libraryMore: MusicArtistLibraryContinuation(albumsRead: 20, hasMoreAlbums: true))
+        }
+        api.moreArtistLibraryHandler = { _, _ in throw URLError(.notConnectedToInternet) }
+        let vm = PlaylistBrowserViewModel(api: api, cache: MockBrowsingCache(), initialArtistAlbumPageCount: 1)
+        await vm.selectArtist(id: "a1")
+
+        let loadingReleases = Task { await vm.loadMoreArtistAlbums() }
+        await releasesStarted.wait()
+        await vm.showMoreArtistLibrary()
+        guard case .staleCache(.artist(let failed), _) = vm.detailState else {
+            return XCTFail("the failed Show more shows its banner, got \(vm.detailState)")
+        }
+        XCTAssertTrue(failed.isLoadingMoreAlbums)
+        releasesAnswer.open()
+        await loadingReleases.value
+
+        let shown: ArtistDetailViewModel
+        switch vm.detailState {
+        case .loaded(.artist(let detail)), .staleCache(.artist(let detail), _): shown = detail
+        default: return XCTFail("the artist page stays, got \(vm.detailState)")
+        }
+        XCTAssertFalse(shown.isLoadingMoreAlbums, "the releases' button stops spinning")
+        XCTAssertEqual(shown.albums.map(\.id), ["al1", "al2"])
+        XCTAssertEqual(shown.libraryTracks.map(\.id), ["saved-1"])
+        XCTAssertTrue(shown.canShowMoreLibrary)
+    }
+
     /// "Load more releases" pressed while "Show more" reads (#690): the section keeps its
     /// spinner, a second press of Show more doesn't read the same part again, and releases that
     /// fail don't take back the songs the section added meanwhile.

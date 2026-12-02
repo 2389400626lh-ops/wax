@@ -4869,6 +4869,47 @@ final class AppleMusicCatalogFirstPageTests: XCTestCase {
         XCTAssertEqual(extras.libraryTracks.last?.name, "Song 44.2")
     }
 
+    /// A "Show more" that can read none of its saved albums (#690) fails, so the section keeps
+    /// its button and the next press reads the same albums instead of passing over them.
+    func testShowMoreThatCanReadNoneOfItsAlbumsFailsAndAsksAgain() async throws {
+        let source = try tainy(savedUnderCatalogIDs: true)
+        var saved: [Album] = []
+        for albumIndex in 0..<25 {
+            let id = "-77\(String(format: "%017d", albumIndex))"
+            let album = try AppleMusicFixtures.album(id: id, title: "Saved album \(albumIndex)", trackCount: 1)
+            saved.append(album)
+            source.albumsByID[id] = album
+            source.libraryAlbumsByID[id] = album
+            source.extraTracksByAlbumID[id] = [
+                Track.song(
+                    try AppleMusicFixtures.song(
+                        id: "-88\(String(format: "%015d", albumIndex))",
+                        title: "Song \(albumIndex)",
+                        artist: "Tainy",
+                        album: "Saved album \(albumIndex)"
+                    ))
+            ]
+        }
+        source.extraAlbumsByArtistID[Self.savedArtistID] = saved
+        let provider = provider(source)
+        let opened = try await provider.artistPageExtras(id: Self.catalogArtistID)
+        let more = try XCTUnwrap(try XCTUnwrap(opened).libraryMore)
+        XCTAssertFalse(more.hasUnshownTracks)
+
+        let later = saved.dropFirst(AppleMusicBrowsingProvider.librarySectionAlbumsPerRead).map(\.id.rawValue)
+        for id in later { source.albumErrorsByID[id] = URLError(.notConnectedToInternet) }
+        do {
+            _ = try await provider.moreArtistLibrary(id: Self.catalogArtistID, after: more)
+            XCTFail("a read of none of its albums fails")
+        } catch {}
+
+        for id in later { source.albumErrorsByID[id] = nil }
+        let page = try await provider.moreArtistLibrary(id: Self.catalogArtistID, after: more)
+        XCTAssertEqual(page.libraryAlbums.count, 5)
+        XCTAssertTrue(page.libraryTracks.contains { $0.name == "Song 24" })
+        XCTAssertNil(page.libraryMore)
+    }
+
     /// An artist with no more saved than fits shows no "Show more".
     func testASmallLibrarySectionHasNothingMoreToShow() async throws {
         let read = try await provider(try tainy()).artistPageExtras(id: Self.savedArtistID)

@@ -104,6 +104,14 @@ final class AppleMusicCatalogMatches: @unchecked Sendable {
 /// copy instead, found from the saved copy; only when Apple Music has none does it show the
 /// library's. What was saved shows in the artist page's own section (`artistPageExtras`) and as
 /// a mark on the album page's songs.
+/// One saved album read for an artist's "In your library" section.
+private enum LibraryAlbumRead {
+    case read(Int, Album, [Track])
+    /// Apple Music has no such album any more.
+    case missing
+    case failed(Error)
+}
+
 extension AppleMusicBrowsingProvider {
     /// Saved songs a lookup reads to find a saved item's catalog copy.
     static let catalogMatchSongs = 5
@@ -268,30 +276,47 @@ extension AppleMusicBrowsingProvider {
         let hasMoreAlbums = listed.count > albumsRead
         // The saved albums' songs, read a few albums at a time and kept in the albums' order.
         var songsByAlbum = [(album: Album, tracks: [Track])?](repeating: nil, count: albums.count)
-        try await withThrowingTaskGroup(of: (Int, Album, [Track])?.self) { group in
+        var failedReads: [Error] = []
+        try await withThrowingTaskGroup(of: LibraryAlbumRead.self) { group in
             var next = 0
             func addNext() {
                 guard next < albums.count else { return }
                 let index = next
                 next += 1
                 group.addTask {
-                    // One saved album that can't be read is left out, not the whole section.
-                    guard
-                        let detailed = try await catalogItem({ try await source.album(id: albums[index].id.rawValue) })
-                            ?? nil,
-                        let tracks = try await catalogItem({
-                            try await source.tracks(of: detailed, limit: Self.maxLibraryAlbumTracks)
-                        })
-                    else { return nil }
-                    editor.songReferences.remember(tracks)
-                    return (index, detailed, tracks)
+                    do {
+                        guard let detailed = try await source.album(id: albums[index].id.rawValue) else {
+                            return .missing
+                        }
+                        let tracks = try await source.tracks(of: detailed, limit: Self.maxLibraryAlbumTracks)
+                        editor.songReferences.remember(tracks)
+                        return .read(index, detailed, tracks)
+                    } catch is CancellationError {
+                        throw CancellationError()
+                    } catch {
+                        // One saved album that can't be read is left out, not the whole section.
+                        SpotiglassLog.info(
+                            .api,
+                            "Apple Music read of a saved album for an artist's library section failed (\(MusicKitContentSource.describe(error))); the section leaves it out"
+                        )
+                        return .failed(error)
+                    }
                 }
             }
             for _ in 0..<Self.libraryAlbumCountParallelism { addNext() }
             while let read = try await group.next() {
-                if let (index, album, tracks) = read { songsByAlbum[index] = (album, tracks) }
+                switch read {
+                case .read(let index, let album, let tracks): songsByAlbum[index] = (album, tracks)
+                case .failed(let error): failedReads.append(error)
+                case .missing: break
+                }
                 addNext()
             }
+        }
+        // A "Show more" that could read none of its albums fails, so the section stays as it was
+        // and the button asks for the same albums again instead of passing over them (#690).
+        if albumsFrom > 0, !albums.isEmpty, failedReads.count == albums.count, let error = failedReads.first {
+            throw error
         }
         // Only songs in the library: a saved album also lists songs that are only in a playlist
         // (#401), and an album with none of them isn't saved. MusicKit files a whole saved
