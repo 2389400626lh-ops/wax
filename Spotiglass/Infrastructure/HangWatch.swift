@@ -44,6 +44,8 @@ final class HangWatch: @unchecked Sendable {
     private var sentAt: TimeInterval?
     private var hang: Hang?
     private var inBackground = false
+    /// The pace last handed to the timer.
+    private var pace = HangWatch.interval
     private var observers: [NSObjectProtocol] = []
 
     private struct Hang {
@@ -103,6 +105,7 @@ final class HangWatch: @unchecked Sendable {
             inBackground = background
             // A hang being watched carries on: only the pace changes.
             let interval = background ? backgroundInterval : Self.interval
+            pace = interval
             timer.schedule(
                 deadline: .now() + interval, repeating: interval, leeway: .milliseconds(background ? 100 : 10))
         }
@@ -118,17 +121,18 @@ final class HangWatch: @unchecked Sendable {
     }
 
     /// Takes one look right now, as the timer does. Tests drive a watch with this and a clock
-    /// of their own, so a hang of any length takes no real time (#853).
+    /// of their own, so a hang of any length takes no real time (#853). Never call it on the
+    /// main thread: a look may pause the main thread to sample it.
     // periphery:ignore
     func look() {
         queue.sync { tick() }
     }
 
-    /// How often the timer looks now: ``interval``, or the background pace while the app
-    /// isn't active.
+    /// How often the timer looks now: the pace it was last scheduled with, ``interval`` or the
+    /// background pace while the app isn't active.
     // periphery:ignore
     var lookInterval: TimeInterval {
-        queue.sync { inBackground ? backgroundInterval : Self.interval }
+        queue.sync { pace }
     }
 
     private var now: TimeInterval { clock() }
