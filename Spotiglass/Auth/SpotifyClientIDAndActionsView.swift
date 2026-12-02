@@ -38,7 +38,7 @@ struct SpotifyClientIDAndActionsView: View {
                 .disabled(!canSignIn)
                 .accessibilityHint(SpotiglassL10n.string("auth.connect.hint"))
 
-                if viewModel.state == .signingIn {
+                if viewModel.state.isSigningIn {
                     Button {
                         viewModel.cancelSignIn()
                     } label: {
@@ -73,7 +73,7 @@ struct SpotifyClientIDAndActionsView: View {
         TextField(SpotiglassL10n.string("auth.clientID.label"), text: $viewModel.clientID)
             .textFieldStyle(.roundedBorder)
             .frame(maxWidth: layout == .welcome ? SpotiglassDesign.Layout.paragraphMaxWidth : .infinity)
-            .disabled(viewModel.state == .signingIn)
+            .disabled(viewModel.state.isSigningIn)
             .focused($isClientIDFocused)
             .accessibilityLabel(SpotiglassL10n.string("auth.clientID.label"))
             .accessibilityHint(SpotiglassL10n.string("auth.clientID.hint"))
@@ -103,7 +103,7 @@ struct SpotifyClientIDAndActionsView: View {
     }
 
     private var canSignIn: Bool {
-        !clientIDTrimmed.isEmpty && viewModel.state != .signingIn && !viewModel.isSignInRetryCoolingDown
+        !clientIDTrimmed.isEmpty && !viewModel.state.isSigningIn && !viewModel.isSignInRetryCoolingDown
     }
 
     private func triggerSignInIfAllowed() {

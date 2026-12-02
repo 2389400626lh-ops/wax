@@ -48,6 +48,10 @@ final class AuthViewModel: ObservableObject {
     /// `.signedOut`. `state` still says signed in while the caches are cleared, but that session
     /// is already gone and must not be shown or reused.
     @Published private(set) var isSigningOut = false
+    /// Goes up each time a reconnect saves a sign-in that may be another account's: what showed
+    /// and played the account from before (library, pins, player) starts over on the new one.
+    /// A reconnect to the same account leaves it alone and keeps playing (#629).
+    @Published private(set) var spotifyAccountSwitches = 0
 
     private var currentSession: AuthenticatedSession?
     private var settings: SpotifyAuthSettings
@@ -71,6 +75,9 @@ final class AuthViewModel: ObservableObject {
     /// Tries a paused sign-in again once Spotify's Retry-After (or the busy cooldown) is over.
     private var pausedRetryTask: Task<Void, Never>?
     private var recoveryTask: Task<Void, Never>?
+    /// The Spotify user ID an access token belongs to; `nil` means unknown, so every reconnect
+    /// counts as a switch to another account.
+    private let spotifyAccountID: (@Sendable (String) async throws -> String)?
 
     init(
         settings: SpotifyAuthSettings = SpotifyAuthSettings(),
@@ -84,8 +91,10 @@ final class AuthViewModel: ObservableObject {
         sleep: @escaping @Sendable (TimeInterval) async throws -> Void = { delay in
             try await Task.sleep(for: .seconds(delay))
         },
-        recoverySignals: AsyncStream<Void> = AuthRecoverySignals.live()
+        recoverySignals: AsyncStream<Void> = AuthRecoverySignals.live(),
+        spotifyAccountID: (@Sendable (String) async throws -> String)? = nil
     ) {
+        self.spotifyAccountID = spotifyAccountID
         self.settings = settings
         self.clientID = settings.clientID
         self.authorizationFlow = authorizationFlow
@@ -172,7 +181,9 @@ final class AuthViewModel: ObservableObject {
         // Set before the task starts, so a Cancel that comes first still goes back to it.
         signInRestorePoint = isReconnect ? (stateBeforeSignIn, sessionBeforeSignIn) : nil
         SpotiglassLog.info(.auth, isReconnect ? "Sign-in started (reconnect)" : "Sign-in started")
-        state = .signingIn
+        // A session that is live keeps the library and the music going through the browser step
+        // (#629); only the new sign-in being saved hands them over.
+        state = stateBeforeSignIn.hasSpotifySession ? .reconnecting(sessionBeforeSignIn) : .signingIn
         let task = Task { @MainActor [weak self] in
             guard let self else { return }
             await self.performSignIn(
@@ -202,7 +213,7 @@ final class AuthViewModel: ObservableObject {
         cancelledSignInTask = signInTask
         signInTask = nil
         signInOwnerGeneration = nil
-        if case .signingIn = state {
+        if state.isSigningIn {
             restoreStateBeforeSignIn()
         }
     }
@@ -246,7 +257,7 @@ final class AuthViewModel: ObservableObject {
         case .failed:
             // Back to the same error and Connect, not to a blank signed-out screen.
             state = restorePoint.state
-        case .signedOut, .signingIn:
+        case .signedOut, .signingIn, .reconnecting:
             state = .signedOut
         }
     }
@@ -283,6 +294,14 @@ final class AuthViewModel: ObservableObject {
             if signInRestorePoint != nil {
                 try validateBrowsingScopes(in: session)
             }
+            // Asked before the save, while Cancel can still go back: whether the library and the
+            // player on screen belong to the new sign-in too.
+            var switchesAccount = false
+            if case .reconnecting(let previous) = state {
+                step = "comparing the account"
+                switchesAccount = await !isSameAccount(previous, session)
+                try ensureAuthTransitionIsCurrent(generation)
+            }
 
             // Only now does the new grant replace the old one, and it is saved first: a save that
             // fails leaves the old sign-in and its caches as they were. From here on the sign-in
@@ -297,6 +316,12 @@ final class AuthViewModel: ObservableObject {
             signInRestorePoint = nil
             isCommittingSignIn = true
             defer { isCommittingSignIn = false }
+            if switchesAccount {
+                // The old account's library and player stop before its caches go, so nothing of it
+                // is fetched again with its token and cached under the new one.
+                currentSession = nil
+                spotifyAccountSwitches += 1
+            }
             // It may be a different account, so the library caches of the sign-in before go before
             // its session is shown (#233, #234).
             if replacesSavedSignIn {
@@ -319,7 +344,7 @@ final class AuthViewModel: ObservableObject {
             guard generation == authTransitionGeneration else { return }
             SpotiglassLog.info(.auth, "Sign-in cancelled while \(step)")
             signInRetryCooldownUntil = nil
-            if case .signingIn = state {
+            if state.isSigningIn {
                 restoreStateBeforeSignIn()
             }
         } catch {
@@ -349,6 +374,27 @@ final class AuthViewModel: ObservableObject {
                 signInRestorePoint = nil
                 state = .failed(Self.report(error, while: "signing in (\(step)); Connect works again in 2 s"))
             }
+        }
+    }
+
+    /// Whether a reconnect signed in to the account that was signed in before. Unknown counts as
+    /// another account: then the library and the player start over, as after any sign-in.
+    private func isSameAccount(_ previous: AuthenticatedSession?, _ new: AuthenticatedSession) async -> Bool {
+        guard let spotifyAccountID, let previous else { return false }
+        do {
+            async let before = spotifyAccountID(previous.accessToken)
+            async let after = spotifyAccountID(new.accessToken)
+            let (beforeID, afterID) = try await (before, after)
+            let same = beforeID == afterID
+            SpotiglassLog.info(
+                .auth, same ? "Reconnected to the same account" : "Reconnected to another account: switching over")
+            return same
+        } catch {
+            SpotiglassLog.info(
+                .auth,
+                "Could not tell whether the reconnect is the same account (\(AuthFailureDescription.describe(error))); switching over"
+            )
+            return false
         }
     }
 
@@ -813,6 +859,9 @@ extension AuthViewModel: SpotifyScopeProviding {
             // A launch while offline has no session yet: the scope saved with the grant still holds.
             pause.session?.grantedScopes
                 ?? Set((settings.grantedScope ?? "").split(whereSeparator: \.isWhitespace).map(String.init))
+        case .reconnecting(let session):
+            session?.grantedScopes
+                ?? Set((settings.grantedScope ?? "").split(whereSeparator: \.isWhitespace).map(String.init))
         case .signedOut, .signingIn, .failed, .refreshing(.none):
             []
         }
@@ -850,7 +899,27 @@ extension AppConnectionState {
         switch self {
         case .signedIn(let session), .refreshing(.some(let session)): session
         case .paused(let pause): pause.session
+        case .reconnecting(let session): session
         case .signedOut, .signingIn, .failed, .refreshing(.none): nil
         }
+    }
+}
+
+extension AuthViewModel {
+    /// Asks Spotify whose account an access token belongs to (`GET /v1/me`), so a reconnect to the
+    /// same account keeps the music playing (#629).
+    static let liveSpotifyAccountID: @Sendable (String) async throws -> String = { token in
+        try await SpotifyAPIClient(tokenProvider: FixedSpotifyAccessToken(token: token)).currentUserProfile().id
+    }
+}
+
+/// One access token as it is: a 401 is an answer, not a reason to refresh.
+private struct FixedSpotifyAccessToken: SpotifyAccessTokenProviding {
+    let token: String
+
+    func accessToken() async throws -> String { token }
+
+    func refreshAccessTokenAfterUnauthorized(rejectedToken: String) async throws -> String {
+        throw SpotifyAPIError.unauthorized
     }
 }

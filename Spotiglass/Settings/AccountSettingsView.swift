@@ -198,7 +198,7 @@ struct AccountSettingsView: View {
         case .refreshing(.some(let session)):
             session
         // Paused shows its "offline" / "Spotify is busy" line under Status.
-        case .signedOut, .signingIn, .failed, .refreshing(.none), .paused:
+        case .signedOut, .signingIn, .reconnecting, .failed, .refreshing(.none), .paused:
             nil
         }
     }

@@ -169,6 +169,22 @@ final class SpotiglassPlaybackHosts: ObservableObject {
             .store(in: &cancellables)
     }
 
+    /// A reconnect that saved another account's sign-in stops the player of the account before
+    /// (#629). The stop starts before the new session is published, so the window's restart on
+    /// that session comes after it. A reconnect to the same account never gets here: the song
+    /// plays on.
+    func followSpotifyAccountSwitches<Switches: Publisher>(_ switches: Switches)
+    where Switches.Output == Int, Switches.Failure == Never {
+        switches
+            .removeDuplicates()
+            .dropFirst()
+            .sink { [weak self] _ in
+                guard let self else { return }
+                spotifyStop = Self.stop(spotify.playbackViewModel)
+            }
+            .store(in: &cancellables)
+    }
+
     /// Signing out of Apple Music removes it, and its player stops with it (#396): nothing keeps
     /// playing that the window offers no way to control, and adding it again starts fresh.
     /// Spotify's player stops when its session ends (``followSpotifySession(_:)``), which every

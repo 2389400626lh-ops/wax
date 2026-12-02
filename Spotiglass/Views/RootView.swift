@@ -31,6 +31,7 @@ final class SpotiglassSceneHost: ObservableObject {
     /// shows that library instantly at the place it was left (#373). Dropped when the service's
     /// session ends.
     private var browserViewModels: [MusicService: PlaylistBrowserViewModel] = [:]
+    private var browserViewModelAccounts: [MusicService: Int] = [:]
 
     private var childCancellables: Set<AnyCancellable> = []
 
@@ -65,15 +66,19 @@ final class SpotiglassSceneHost: ObservableObject {
         commandPaletteManager.execute(commandID: commandID)
     }
 
+    /// `account` names the sign-in the browser shows: a browser made for another one is replaced,
+    /// so a reconnect to another account never shows the library from before (#629).
     func browserViewModel(
         for service: MusicService,
+        account: Int = 0,
         make: () -> PlaylistBrowserViewModel
     ) -> PlaylistBrowserViewModel {
-        if let existing = browserViewModels[service] {
+        if let existing = browserViewModels[service], browserViewModelAccounts[service, default: 0] == account {
             return existing
         }
         let created = make()
         browserViewModels[service] = created
+        browserViewModelAccounts[service] = account
         return created
     }
 
@@ -590,7 +595,7 @@ struct RootView: View {
             }
             .onChange(of: viewModel.state) { oldState, newState in
                 switch newState {
-                case .signedIn, .refreshing(.some), .paused:
+                case .signedIn, .refreshing(.some), .paused, .reconnecting:
                     // Signing in to Spotify (welcome screen, "Add a service…" or Settings) adds it.
                     serviceStore.completeAddition(of: .spotify)
                     // The player couldn't get a token while the sign-in was paused; now it can, whether
@@ -617,6 +622,16 @@ struct RootView: View {
                     commandPaletteManager.isSignedIn = false
                     pinnedStore.clearForSignOut()
                 }
+            }
+            .onChange(of: viewModel.spotifyAccountSwitches) { _, _ in
+                // A reconnect saved another account's sign-in: the browser shows the new library
+                // (``spotifyContent`` makes it afresh), and nothing of the old one stays (#629).
+                sceneHost.discardBrowserViewModel(for: .spotify)
+                serviceStore.lastPinnedUserID[.spotify] = nil
+                guard serviceStore.active == .spotify else { return }
+                resetTransientStateForAuthLoss()
+                pinnedStore.clearForSignOut()
+                wireSceneCallbacks()
             }
             .onChange(of: serviceStore.active) { _, _ in
                 rebindPinsForActiveService()
@@ -720,9 +735,10 @@ struct RootView: View {
     @ViewBuilder
     private var spotifyContent: some View {
         switch spotifyState {
-        case .signedIn, .refreshing(.some), .paused:
+        // A reconnect keeps the library on screen until the new sign-in is saved (#629).
+        case .signedIn, .refreshing(.some), .paused, .reconnecting:
             PlaylistBrowserView(
-                viewModel: sceneHost.browserViewModel(for: .spotify) {
+                viewModel: sceneHost.browserViewModel(for: .spotify, account: viewModel.spotifyAccountSwitches) {
                     .live(tokenProvider: viewModel)
                 },
                 playbackHost: playbackHosts.spotify,
@@ -733,7 +749,8 @@ struct RootView: View {
                 sidebarHeader: AnyView(spotifySidebarHeader),
                 signInResumptions: spotifySignInResumptions
             )
-            .id(MusicService.spotify)
+            // Another account's sign-in is a new browser, not the old one with its selection (#629).
+            .id(viewModel.spotifyAccountSwitches)
         case .refreshing(.none):
             ZStack {
                 ShellBackground()
@@ -811,7 +828,7 @@ struct RootView: View {
         case .failed(let error):
             ErrorBanner(error: error, showsTitle: true)
                 .frame(maxWidth: SpotiglassDesign.Layout.paragraphMaxWidth)
-        case .signedIn, .refreshing, .paused:
+        case .signedIn, .refreshing, .paused, .reconnecting:
             EmptyView()
         }
     }
@@ -850,7 +867,7 @@ struct RootView: View {
 extension AppConnectionState {
     fileprivate var isPausedOrSigningIn: Bool {
         switch self {
-        case .paused, .signingIn: true
+        case .paused, .signingIn, .reconnecting: true
         case .signedOut, .signedIn, .refreshing, .failed: false
         }
     }
