@@ -255,6 +255,7 @@ extension PlaylistBrowserViewModel {
         } catch let partial as MusicLibraryPartialEditError {
             // The songs that went in stay in; the playlist shows them now (#596).
             logPartialEdit(partial, playlistID: playlistID)
+            rememberSnapshotID(partial.snapshotID, playlistID: playlistID)
             invalidateTracksCache(playlistID: playlistID)
             adjustSidebarTrackCountAfterEdit(playlistID: playlistID, by: partial.completed)
             await refreshCurrentPlaylistMutationDetail(for: [playlistID])
@@ -325,6 +326,7 @@ extension PlaylistBrowserViewModel {
             // those are the first `completed`: they leave the source now, and the rest stay
             // selected, so moving again finishes the move without adding any twice (#711).
             logPartialEdit(partial, playlistID: destinationPlaylistID)
+            rememberSnapshotID(partial.snapshotID, playlistID: destinationPlaylistID)
             adjustSidebarTrackCountAfterEdit(playlistID: destinationPlaylistID, by: partial.completed)
             let movable = playlistMutationRows(for: rows)
             let moved = Array(movable.prefix(partial.completed))
@@ -380,6 +382,9 @@ extension PlaylistBrowserViewModel {
             )
             rememberSnapshotID(newSnapshotID, playlistID: sourcePlaylistID)
         } catch {
+            // Songs a removal that stopped part way took out made a new snapshot too.
+            rememberSnapshotID(
+                (error as? MusicLibraryPartialEditError)?.snapshotID, playlistID: sourcePlaylistID)
             invalidateTracksCache(playlistID: sourcePlaylistID)
             invalidateTracksCache(playlistID: destinationPlaylistID)
             await refreshCurrentPlaylistMutationDetail(

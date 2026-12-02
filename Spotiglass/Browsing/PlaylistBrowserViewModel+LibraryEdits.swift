@@ -110,6 +110,7 @@ extension PlaylistBrowserViewModel {
         } catch let partial as MusicLibraryPartialEditError {
             // The songs that went stay gone; the playlist shows what it has now (#596).
             logPartialEdit(partial, playlistID: playlistID)
+            rememberSnapshotID(partial.snapshotID, playlistID: playlistID)
             invalidateTracksCache(playlistID: playlistID)
             selectedDetailTrackIDs = []
             adjustSidebarTrackCountAfterEdit(playlistID: playlistID, by: -partial.completed)

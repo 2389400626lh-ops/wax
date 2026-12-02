@@ -284,7 +284,11 @@ struct CatalogSearchView: View {
                                     },
                                     hasPlaybackDevice: hasPlaybackDevice,
                                     copyableURI: track.playableURI,
-                                    selectLeftOut: { rows in trackSelection.narrow(to: rows.map(\.id)) }
+                                    selectLeftOut: { [changes = trackSelection.listenerChanges] rows in
+                                        // Only while Search is still the page shown.
+                                        viewModel.sidebarSelection == .search
+                                            && trackSelection.narrow(to: rows.map(\.id), since: changes)
+                                    }
                                 ))
                         }
                     )

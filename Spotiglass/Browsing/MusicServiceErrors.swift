@@ -192,6 +192,9 @@ struct MusicLibraryPartialEditError: Error {
     let completed: Int
     let total: Int
     let underlying: Error
+    /// The playlist's snapshot after the batches that went through (Spotify), so the next edit
+    /// names the playlist as it is now (#893); nil when the service returned none.
+    var snapshotID: String?
 
     /// Runs `send` for each batch in order and logs a partial stop with how far the edit got. A
     /// failure after a batch went through throws this error; one before any did throws the

@@ -192,7 +192,9 @@ final class PartialLibraryEditTests: XCTestCase {
 
         await viewModel.addRowsToPlaylist(
             selection.menuTargets(for: results[0], in: results), playlistID: destination.id,
-            playlistName: destination.name, selectLeftOut: { selection.narrow(to: $0.map(\.id)) })
+            playlistName: destination.name,
+            selectLeftOut: { [changes = selection.listenerChanges] in selection.narrow(to: $0.map(\.id), since: changes)
+            })
 
         XCTAssertEqual(
             viewModel.trackMutationToast?.text,
@@ -201,7 +203,9 @@ final class PartialLibraryEditTests: XCTestCase {
 
         await viewModel.addRowsToPlaylist(
             selection.menuTargets(for: results[100], in: results), playlistID: destination.id,
-            playlistName: destination.name, selectLeftOut: { selection.narrow(to: $0.map(\.id)) })
+            playlistName: destination.name,
+            selectLeftOut: { [changes = selection.listenerChanges] in selection.narrow(to: $0.map(\.id), since: changes)
+            })
 
         XCTAssertEqual(posts, 3)
         XCTAssertEqual(added, (0..<101).map { "spotify:track:t\($0)" }, "every song once, none twice")
@@ -679,6 +683,20 @@ final class PartialLibraryEditTests: XCTestCase {
         XCTAssertEqual(requests().map(\.snapshotID), ["x-1", "x-2"])
     }
 
+    /// A removal of 101 songs whose second request fails: the songs the first one took out made a
+    /// new snapshot, and the next removal names it.
+    func testARemovalAfterOneThatStoppedPartWayNamesTheSnapshotItsFirstRequestReturned() async {
+        let (viewModel, requests) = Self.openedPlaylistAnsweringSnapshots(songs: 102, failingRequest: 2)
+
+        await viewModel.removeRowsFromPlaylist(
+            Array(viewModel.selectableDetailTracks!.prefix(101)), playlistID: "X", playlistName: "Road Trip")
+        XCTAssertEqual(viewModel.trackMutationToast?.text.hasPrefix("Removed 100 of 101 tracks"), true)
+        await viewModel.removeRowsFromPlaylist(
+            [viewModel.selectableDetailTracks![0]], playlistID: "X", playlistName: "Road Trip")
+
+        XCTAssertEqual(requests().map(\.snapshotID), ["x-1", "x-2"], "the first request, then the next removal")
+    }
+
     /// Adding a song makes a new snapshot too: a removal right after it names that one.
     func testARemovalAfterAnAddNamesTheSnapshotTheAddReturned() async {
         let (viewModel, requests) = Self.openedPlaylistAnsweringSnapshots()
@@ -692,16 +710,24 @@ final class PartialLibraryEditTests: XCTestCase {
         XCTAssertEqual(requests().map(\.snapshotID), ["x-2"])
     }
 
-    /// Playlist X (snapshot `x-1`, songs `a` and `b`) open, on a stand-in for Spotify where each
-    /// add or removal makes the next snapshot (`x-2`, `x-3`, ...). Returns the removals it got.
-    private static func openedPlaylistAnsweringSnapshots() -> (
+    /// Playlist X (snapshot `x-1`, songs `s0`, `s1`, ...) open, on a stand-in for Spotify where
+    /// each add or removal makes the next snapshot (`x-2`, `x-3`, ...) and the `failingRequest`th
+    /// write answers 503. Returns the removals it got.
+    private static func openedPlaylistAnsweringSnapshots(songs count: Int = 2, failingRequest: Int? = nil) -> (
         PlaylistBrowserViewModel, () -> [(snapshotID: String?, items: [(uri: String, positions: [Int])])]
     ) {
         let http = RoutedHTTPClient()
-        var songs = ["a", "b"]
+        var songs = (0..<count).map { "s\($0)" }
         var snapshot = 1
+        var writes = 0
         var removals: [(snapshotID: String?, items: [(uri: String, positions: [Int])])] = []
         http.route = { request in
+            if request.httpMethod == "POST" || request.httpMethod == "DELETE" {
+                writes += 1
+                if writes == failingRequest {
+                    return .json(#"{"error":{"status":503,"message":"Service unavailable"}}"#, statusCode: 503)
+                }
+            }
             switch request.httpMethod {
             case "POST":
                 snapshot += 1
