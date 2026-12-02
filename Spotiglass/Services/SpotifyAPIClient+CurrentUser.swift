@@ -8,18 +8,18 @@ extension SpotifyAPIClient {
 
     func currentUserPlaylists(limit: Int = 50) async throws -> [MusicPlaylistSummary] {
         // Follow Spotify's continuation links to completion. `collectPaged` stops
-        // when a continuation URL repeats, protecting against malformed loops
-        // without silently dropping a valid long library.
+        // when a continuation URL repeats, and after `longestPaging` pages, so a
+        // malformed chain can't run forever (#601).
         try await collectPaged(path: "/v1/me/playlists", limit: limit) { (dto: SpotifyPlaylistDTO, _) in
             dto.domainModel()
         }
     }
 
     /// Liked Songs (`GET /v1/me/tracks`). Follows Spotify's continuation links to
-    /// completion unless an explicit page cap is supplied by a caller.
+    /// completion, up to the caller's page cap or `longestPaging` (#601).
     func currentUserSavedTracks(limit: Int = 50, maxPages: Int? = nil) async throws -> MusicSavedTracksResult {
         let pageLimit = min(max(1, limit), 50)
-        let pageCap = maxPages.map { max(1, $0) }
+        let pageCap = Self.pageCap(maxPages)
         var results: [MusicPlaylistTrackItem] = []
         var nextURL: URL?
         var offset = 0
@@ -70,7 +70,8 @@ extension SpotifyAPIClient {
             }
             offset += page.limit
             pagesFetched += 1
-            if let pageCap, pagesFetched >= pageCap {
+            if pagesFetched >= pageCap {
+                Self.logPageCapIfMore(nextURL, path: "/v1/me/tracks", maxPages: maxPages)
                 break
             }
         } while nextURL != nil
@@ -80,10 +81,10 @@ extension SpotifyAPIClient {
 
     /// Artists followed by the current user (`GET /v1/me/following`). The
     /// endpoint uses an `after` cursor rather than offset pagination, so each
-    /// page is followed defensively up to the caller's cap.
+    /// page is followed defensively up to the caller's cap or `longestPaging`.
     func followedArtists(limit: Int = 50, maxPages: Int? = nil) async throws -> [MusicArtist] {
         let pageLimit = min(max(1, limit), 50)
-        let pageCap = maxPages.map { max(1, $0) }
+        let pageCap = Self.pageCap(maxPages)
         var results: [MusicArtist] = []
         var after: String?
         var pagesFetched = 0
@@ -104,7 +105,10 @@ extension SpotifyAPIClient {
             )
             results.append(contentsOf: response.artists.items.map { $0.domainModel() })
             pagesFetched += 1
-            if let pageCap, pagesFetched >= pageCap { break }
+            if pagesFetched >= pageCap {
+                Self.logPageCapIfMore(response.artists.next, path: "/v1/me/following", maxPages: maxPages)
+                break
+            }
             guard let next = response.artists.next else { break }
             guard seenNextURLs.insert(next.absoluteString).inserted else {
                 throw Self.repeatedPageError(path: "/v1/me/following")
