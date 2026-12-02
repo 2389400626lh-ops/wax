@@ -976,7 +976,7 @@ extension ListDetailViewsTests {
         TrackListView(
             tracks: tracks,
             selection: selection,
-            rowBuilder: { track, _ in TrackListTestRows.row(for: track) }
+            rowBuilder: { track in TrackListTestRows.row(for: track) }
         )
     }
 

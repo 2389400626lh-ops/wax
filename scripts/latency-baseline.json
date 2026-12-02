@@ -3,11 +3,11 @@
   "known": {
     "list.clickAfterRange": {
       "issue": 837,
-      "measuredMs": 71
+      "measuredMs": 49
     },
     "list.down": {
       "issue": 837,
-      "measuredMs": 67
+      "measuredMs": 50
     },
     "list.firstClick": {
       "issue": 689,
@@ -23,7 +23,7 @@
     },
     "list.shiftDown": {
       "issue": 837,
-      "measuredMs": 58
+      "measuredMs": 46
     },
     "page.artistFromSong": {
       "issue": 798,

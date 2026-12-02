@@ -307,11 +307,11 @@ struct EqualizerSettingsView: View {
                 ) {
                     Text(SpotiglassL10n.string("settings.eq.preamp"))
                 } minimumValueLabel: {
-                    Text("\(Int(EqualizerSettings.preampRangeDB.lowerBound)) dB")
+                    Text(verbatim: "\(Int(EqualizerSettings.preampRangeDB.lowerBound)) dB")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 } maximumValueLabel: {
-                    Text("+\(Int(EqualizerSettings.preampRangeDB.upperBound)) dB")
+                    Text(verbatim: "+\(Int(EqualizerSettings.preampRangeDB.upperBound)) dB")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }

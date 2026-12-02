@@ -130,7 +130,7 @@ struct HomeMediaCardView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("\(card.title), \(card.subtitle)")
+            .accessibilityLabel(Text(verbatim: "\(card.title), \(card.subtitle)"))
             // VoiceOver and keyboard users reach the menu from the card's own button.
             .collectionAccessibilityActions(card.menuTarget, browserViewModel: browserViewModel)
 

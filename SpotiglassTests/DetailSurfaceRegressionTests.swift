@@ -138,7 +138,7 @@ final class DetailSurfaceRegressionTests: XCTestCase {
                 get: { selection },
                 set: { selection = $0 }
             ),
-            rowBuilder: { row, _ in
+            rowBuilder: { row in
                 TrackListRow(
                     trackNumber: row.listPosition,
                     track: row,
@@ -404,11 +404,11 @@ final class DetailSurfaceRegressionTests: XCTestCase {
             TrackListView(
                 tracks: tracks,
                 selection: selection,
-                rowBuilder: { row, isSelected in
-                    record.builds.append("\(row.id)\(isSelected ? "+" : "-")")
+                rowBuilder: { row in
+                    record.builds.append(row.id)
                     return TrackListRow(
                         trackNumber: row.listPosition, track: row, playURI: { _ in }, togglePlayPause: {},
-                        isCurrent: false, isPlaying: false, openArtist: { _ in }, isSelected: isSelected,
+                        isCurrent: false, isPlaying: false, openArtist: { _ in },
                         drawsRowHighlights: false, isKeyboardFocusable: false, handlesClicks: false
                     )
                 },
@@ -503,12 +503,22 @@ final class DetailSurfaceRegressionTests: XCTestCase {
         XCTAssertTrue(window.firstResponder === table, "a new selection left the table without the keyboard")
         await AppKitTestSupport.settle()
         record.builds = []
+        ViewBodyTally.counts = [:]
         try select(["t2"])
+        // Only the selection look of the two rows changes: the rail leaves the one and comes to the
+        // other. Building the rows again for it made ↓ after a range of songs slow (#837).
         XCTAssertTrue(
-            AppKitTestSupport.pumpRunLoop(until: { Set(record.builds).isSuperset(of: ["t1-", "t2+"]) }),
-            "the rows the selection changed weren't built again: \(record.builds)"
+            AppKitTestSupport.pumpRunLoop(until: {
+                ViewBodyTally.counts?["TrackRowSelectionLook:t1:not selected"] != nil
+                    && ViewBodyTally.counts?["TrackRowSelectionLook:t2:selected"] != nil
+            }),
+            "the selection looks of the rows the selection changed didn't follow it: \(ViewBodyTally.counts ?? [:])"
         )
         await AppKitTestSupport.settle()
+        XCTAssertEqual(record.builds, [], "a selection change built rows again")
+        XCTAssertNil(ViewBodyTally.counts?["TrackListRow:t1"], "a selection change ran the row it left")
+        XCTAssertNil(ViewBodyTally.counts?["TrackListRow:t2"], "a selection change ran the row it selected")
+        ViewBodyTally.counts = nil
         // That the list of rows itself isn't built again on a selection is checked on the real
         // playlist page, for every click (LongListScrollCostTests): this small host sometimes draws
         // all its rows again depending on what ran before it.

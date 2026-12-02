@@ -234,7 +234,7 @@ struct SpotiglassSettingsView: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
-            "\(SpotiglassL10n.string("settings.account.maintainer"))"
+            SpotiglassL10n.string("settings.account.maintainer")
                 + SpotiglassL10n.string("common.comma")
                 + SpotiglassL10n.string("settings.account.section")
         )

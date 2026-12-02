@@ -187,7 +187,7 @@ struct PlaylistDetailContent: View {
                     TrackListView(
                         tracks: detail.tracks,
                         selection: selection,
-                        rowBuilder: { track, isSelected in
+                        rowBuilder: { track in
                             marks.row(for: track) { mark in
                                 TrackListRow(
                                     trackNumber: track.listPosition,
@@ -198,7 +198,6 @@ struct PlaylistDetailContent: View {
                                     isPlaying: mark.isPlaying,
                                     openArtist: openArtist,
                                     tracksSurfaceID: tracksSurfaceKey,
-                                    isSelected: isSelected,
                                     drawsRowHighlights: false,
                                     isKeyboardFocusable: false,
                                     handlesClicks: false

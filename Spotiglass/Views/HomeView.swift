@@ -54,8 +54,8 @@ struct HomeView: View {
             TrackListView(
                 tracks: tracks,
                 selection: selection,
-                rowBuilder: { track, isSelected in
-                    marks.row(for: track) { mark in topTrackRow(track, mark: mark, isSelected: isSelected, in: tracks) }
+                rowBuilder: { track in
+                    marks.row(for: track) { mark in topTrackRow(track, mark: mark, in: tracks) }
                 },
                 playSelection: { selectedIDs in
                     guard let uri = tracks.first(where: { selectedIDs.contains($0.id) })?.playableURI else { return }
@@ -216,7 +216,6 @@ struct HomeView: View {
     private func topTrackRow(
         _ track: TrackRowViewModel,
         mark: TrackRowPlaybackMark,
-        isSelected: Bool,
         in tracks: [TrackRowViewModel]
     ) -> TrackListRow {
         TrackListRow(
@@ -229,7 +228,6 @@ struct HomeView: View {
             isCurrent: mark.isCurrent,
             isPlaying: mark.isPlaying,
             openArtist: openArtist,
-            isSelected: isSelected,
             // The table draws the selection and the hover, takes the keyboard focus, and
             // handles the double-click and the menu.
             drawsRowHighlights: false,
