@@ -2,6 +2,16 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.134] - 2026-12-02
+
+### Fixed
+
+- In a long playlist, going from a range of selected songs back to one (↓, or clicking a song below the range) took 52 to 71 ms, and ⇧↓ took up to 58 ms. Every row redrew its track number and its whole body on each selection change. Each row only updates its selection marks when the selection changes, so the selection moves quickly again. ([#837](https://github.com/isaaclins/wax/issues/837), [#843](https://github.com/isaaclins/wax/pull/843))
+
+### Behind the scenes
+
+- The localization check missed text with values pasted in, such as a track number, when the call or the text sat on another line. Several translation keys made this way were no longer used. The check now catches these cases and the unused keys are removed. ([#837](https://github.com/isaaclins/wax/issues/837), [#843](https://github.com/isaaclins/wax/pull/843))
+
 ## [0.8.133] - 2026-12-02
 
 ### Fixed
