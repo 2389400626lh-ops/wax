@@ -170,3 +170,79 @@ final class SpotifyAPIClientPlaylistListPaginationTests: XCTestCase {
         XCTAssertEqual(httpClient.requests.count, 2)
     }
 }
+
+/// Next-page links come from the response, and the client attaches the user's token to whatever it
+/// follows. Only links on the API's own scheme and host are followed; every paging loop is capped (#601).
+final class SpotifyAPIClientNextLinkHostTests: XCTestCase {
+    private func playlistPage(next: String?, offset: Int = 0) -> QueueHTTPClient.Response {
+        let nextJSON = next.map { "\"\($0)\"" } ?? "null"
+        return .json(
+            #"{"href":"p","limit":1,"next":\#(nextJSON),"offset":\#(offset),"previous":null,"total":1,"items":[]}"#)
+    }
+
+    private func makeClient(_ http: QueueHTTPClient) -> SpotifyAPIClient {
+        SpotifyAPIClient(
+            baseURL: URL(string: "https://api.spotify.com")!,
+            tokenProvider: StaticSpotifyAccessTokenProvider(token: "secret-token"),
+            httpClient: http
+        )
+    }
+
+    func testAPlaylistNextLinkToAnotherHostIsNotFollowed() async {
+        for next in [
+            "https://example.org/p", "http://api.spotify.com/v1/me/playlists?offset=1",
+            "https://api.spotify.com.example.org/v1/me/playlists", "https://api.spotify.com:8443/v1/me/playlists",
+        ] {
+            let http = QueueHTTPClient([playlistPage(next: next), playlistPage(next: nil)])
+            do {
+                _ = try await makeClient(http).currentUserPlaylists(limit: 1)
+                XCTFail("expected \(next) to end the paging with an error")
+            } catch {}
+            XCTAssertEqual(http.requests.map { $0.url?.host }, ["api.spotify.com"], next)
+            XCTAssertEqual(http.requests.map { $0.url?.scheme }, ["https"], next)
+        }
+    }
+
+    func testLikedSongsAndAlbumTracksDoNotFollowANextLinkToAnotherHost() async {
+        let likedHTTP = QueueHTTPClient([playlistPage(next: "https://example.org/p?offset=1"), playlistPage(next: nil)])
+        do {
+            _ = try await makeClient(likedHTTP).currentUserSavedTracks(limit: 1)
+            XCTFail("expected the foreign link to end the paging")
+        } catch {}
+        XCTAssertEqual(likedHTTP.requests.count, 1)
+
+        let albumHTTP = QueueHTTPClient([playlistPage(next: "//example.org/p"), playlistPage(next: nil)])
+        _ = try? await makeClient(albumHTTP).albumTracks(albumID: "a", market: nil, limit: 1, maxPages: 3)
+        XCTAssertEqual(albumHTTP.requests.map { $0.url?.host }, ["api.spotify.com"])
+    }
+
+    func testAnArtistAlbumsNextURLToAnotherHostIsNeverSent() async {
+        let http = QueueHTTPClient([playlistPage(next: nil)])
+        do {
+            _ = try await makeClient(http).artistAlbumsPage(id: "a", nextURL: URL(string: "https://example.org/p")!)
+            XCTFail("expected the foreign link to be refused")
+        } catch {}
+        XCTAssertTrue(http.requests.isEmpty, "the token must not go to another host")
+    }
+
+    /// A response that keeps linking to new pages used to keep the playlist read going forever.
+    func testPlaylistPagingWithoutACallerCapStopsAtTheLongestPaging() async throws {
+        let cap = SpotifyAPIClient.longestPaging
+        let http = QueueHTTPClient(
+            (0..<(cap + 5)).map {
+                playlistPage(next: "https://api.spotify.com/v1/me/playlists?offset=\($0 + 1)&limit=1", offset: $0)
+            })
+        _ = try await makeClient(http).currentUserPlaylists(limit: 1)
+        XCTAssertEqual(http.requests.count, cap)
+    }
+
+    func testLikedSongsPagingWithoutACallerCapStopsAtTheLongestPaging() async throws {
+        let cap = SpotifyAPIClient.longestPaging
+        let http = QueueHTTPClient(
+            (0..<(cap + 5)).map {
+                playlistPage(next: "https://api.spotify.com/v1/me/tracks?offset=\($0 + 1)&limit=1", offset: $0)
+            })
+        _ = try await makeClient(http).currentUserSavedTracks(limit: 1, maxPages: nil)
+        XCTAssertEqual(http.requests.count, cap)
+    }
+}

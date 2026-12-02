@@ -132,3 +132,40 @@ struct SpotifyAPIErrorResponse: Decodable {
 struct SpotifyAPIErrorBody: Decodable {
     let message: String?
 }
+
+/// Spotify's `Retry-After` header, read the same way for every Spotify request: the Web API's
+/// GETs and writes, playback, and the token refresh (#601). Seconds or an HTTP date; anything
+/// negative, not a number or unreadable is no answer (`nil`), and a value past
+/// ``longest`` is held to it, so a wait is always finite and never below zero.
+enum SpotifyRetryAfter {
+    /// A week. Spotify's longest cooldowns are around a day; this only keeps a broken value finite.
+    static let longest: TimeInterval = 7 * 24 * 3600
+
+    static func seconds(from headers: [AnyHashable: Any], now: Date = Date()) -> TimeInterval? {
+        let raw =
+            headers.first { key, _ in
+                String(describing: key).caseInsensitiveCompare("Retry-After") == .orderedSame
+            }?.value as? String
+        return seconds(fromHeader: raw, now: now)
+    }
+
+    static func seconds(fromHeader raw: String?, now: Date = Date()) -> TimeInterval? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+            return nil
+        }
+        if let seconds = TimeInterval(trimmed) {
+            guard seconds.isFinite, seconds >= 0 else { return nil }
+            return min(seconds, longest)
+        }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        for format in ["EEE, dd MMM yyyy HH:mm:ss zzz", "EEE, dd MMM yyyy HH:mm:ss 'GMT'"] {
+            formatter.dateFormat = format
+            if let date = formatter.date(from: trimmed) {
+                return min(max(0, date.timeIntervalSince(now)), longest)
+            }
+        }
+        return nil
+    }
+}

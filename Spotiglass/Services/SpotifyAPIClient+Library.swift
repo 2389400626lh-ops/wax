@@ -364,10 +364,18 @@ extension SpotifyAPIClient {
             refreshed.setValue("Bearer \(refreshedToken)", forHTTPHeaderField: "Authorization")
             return try await performWrite(request: refreshed, didRetryAuth: true, rateRetryCount: rateRetryCount)
         }
-        if response.statusCode == 429, rateRetryCount < 2 {
-            let retryAfter = (response.allHeaderFields["Retry-After"] as? String).flatMap(TimeInterval.init) ?? 1.0
-            let clamped = min(retryAfter, Self.inlineRateLimitRetryCeiling)
-            try await Task.sleep(nanoseconds: UInt64(clamped * 1_000_000_000))
+        // Same reader and the same inline budget as GETs: a cooldown longer than the inline
+        // ceiling comes back as `.rateLimited` below instead of being retried early (#601).
+        if response.statusCode == 429,
+            Self.retriesInline(
+                retryAfter: SpotifyRetryAfter.seconds(from: response.allHeaderFields),
+                retryCount: rateRetryCount
+            )
+        {
+            try await sleepBeforeRateLimitRetry(
+                retryAfter: SpotifyRetryAfter.seconds(from: response.allHeaderFields),
+                retryCount: rateRetryCount
+            )
             return try await performWrite(
                 request: request,
                 didRetryAuth: didRetryAuth,

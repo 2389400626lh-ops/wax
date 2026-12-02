@@ -139,7 +139,7 @@ struct SpotifyTokenClient {
                 response.statusCode,
                 error?.errorDescription ?? error?.error,
                 error?.error,
-                Self.retryAfter(from: response.allHeaderFields, now: now())
+                SpotifyRetryAfter.seconds(from: response.allHeaderFields, now: now())
             )
         }
 
@@ -218,33 +218,6 @@ struct SpotifyTokenClient {
             return max(jitterDelay, retryAfter)
         }
         return jitterDelay
-    }
-
-    private static func retryAfter(from headers: [AnyHashable: Any], now: Date) -> TimeInterval? {
-        guard
-            let raw = headers.first(where: {
-                String(describing: $0.key).caseInsensitiveCompare("Retry-After") == .orderedSame
-            })?.value as? String
-        else {
-            return nil
-        }
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        if let seconds = TimeInterval(trimmed), seconds >= 0 {
-            return seconds
-        }
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
-        formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
-        if let date = formatter.date(from: trimmed) {
-            return max(0, date.timeIntervalSince(now))
-        }
-        formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss 'GMT'"
-        if let date = formatter.date(from: trimmed) {
-            return max(0, date.timeIntervalSince(now))
-        }
-        return nil
     }
 }
 

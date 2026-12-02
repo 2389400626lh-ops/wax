@@ -1,5 +1,6 @@
 import MusicKit
 import XCTest
+import os
 
 @testable import Spotiglass
 
@@ -1104,6 +1105,38 @@ final class MusicAppScriptsTests: XCTestCase {
 // MARK: - Apple Music API requests
 
 final class AppleMusicCloudRequestsTests: XCTestCase {
+    /// A `next` from the API is resolved against api.music.apple.com, and `MusicDataRequest` signs
+    /// whatever it gets with the user's tokens. An absolute or `//host` link used to replace the
+    /// host (#601); now it is refused before anything is sent.
+    func testANextLinkOffTheAPIHostIsRefused() throws {
+        XCTAssertThrowsError(try AppleMusicCloudRequests.get("https://example.org/collect"))
+        XCTAssertThrowsError(try AppleMusicCloudRequests.get("//example.org/collect?offset=100"))
+        XCTAssertThrowsError(try AppleMusicCloudRequests.get("http://api.music.apple.com/v1/me/library/songs"))
+        XCTAssertThrowsError(try AppleMusicCloudRequests.get("https://api.music.apple.com:8443/v1/me/library/songs"))
+
+        let next = try AppleMusicCloudRequests.get("/v1/me/library/playlists?offset=100")
+        XCTAssertEqual(next.url?.absoluteString, "https://api.music.apple.com/v1/me/library/playlists?offset=100")
+        let absolute = try AppleMusicCloudRequests.get("https://API.music.apple.com/v1/me/library/songs?offset=25")
+        XCTAssertEqual(absolute.url?.host?.lowercased(), "api.music.apple.com")
+    }
+
+    /// The editable-playlists read follows `next`; one pointing elsewhere ends it with a failed
+    /// request and nothing goes to the other host.
+    func testEditablePlaylistsStopAtANextLinkOffTheAPIHost() async throws {
+        let sent = OSAllocatedUnfairLock(initialState: [URLRequest]())
+        let cloud = MusicDataRequestCloudLibrary { request in
+            sent.withLock { $0.append(request) }
+            return Data(#"{"data":[],"next":"https://example.org/collect"}"#.utf8)
+        }
+        do {
+            _ = try await cloud.editablePlaylists()
+            XCTFail("expected the foreign next link to fail the read")
+        } catch {
+            XCTAssertEqual(error as? AppleMusicLibraryEditError, .requestFailed)
+        }
+        XCTAssertEqual(sent.withLock { $0.map { $0.url?.host } }, ["api.music.apple.com"])
+    }
+
     func testAddToLibraryNamesSongsAndAlbums() throws {
         let request = try XCTUnwrap(AppleMusicCloudRequests.addToLibrary(songs: ["1", "2"], albums: ["3"]))
         XCTAssertEqual(request.httpMethod, "POST")

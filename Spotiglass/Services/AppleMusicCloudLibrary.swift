@@ -102,7 +102,7 @@ struct MusicDataRequestCloudLibrary: AppleMusicCloudLibrary {
         while let path = next, pages < Self.maxPlaylistPages {
             try Task.checkCancellation()
             let page = try JSONDecoder().decode(
-                ResourceList.self, from: try await send(AppleMusicCloudRequests.get(path)))
+                ResourceList.self, from: try await send(try Self.pageRequest(path)))
             playlists += page.data.compactMap { resource in
                 guard resource.attributes?.canEdit == true, let name = resource.attributes?.name else { return nil }
                 return AppleMusicCloudPlaylist(id: resource.id, name: name)
@@ -121,7 +121,7 @@ struct MusicDataRequestCloudLibrary: AppleMusicCloudLibrary {
             try Task.checkCancellation()
             let data: Data
             do {
-                data = try await send(AppleMusicCloudRequests.get(path))
+                data = try await send(try Self.pageRequest(path))
             } catch AppleMusicLibraryEditError.notFound where pages == 0 {
                 // A new, empty playlist answers 404 for its tracks. Any other failure is a
                 // failure: a timeout or a 5xx must not read as an empty playlist (#595).
@@ -135,6 +135,15 @@ struct MusicDataRequestCloudLibrary: AppleMusicCloudLibrary {
             pages += 1
         }
         return songs
+    }
+
+    /// A page's request; a `next` off the API's host fails like any other failed request here.
+    private static func pageRequest(_ path: String) throws -> URLRequest {
+        do {
+            return try AppleMusicCloudRequests.get(path)
+        } catch {
+            throw AppleMusicLibraryEditError.requestFailed
+        }
     }
 
     private struct ResourceList: Decodable {
@@ -207,9 +216,24 @@ enum AppleMusicCloudRequests {
         return request(url, method: "PUT", json: ["type": "rating", "attributes": ["value": rating.rawValue]])
     }
 
-    /// A `GET` for a path the API returned (`next`) or built above, always on the API's host.
-    static func get(_ path: String) -> URLRequest {
-        request(URL(string: path, relativeTo: baseURL)?.absoluteURL ?? baseURL, method: "GET")
+    /// A `GET` for a path the API returned (`next`) or built above. `MusicDataRequest` signs it
+    /// with the user's tokens, so a `next` that resolves anywhere but `https://api.music.apple.com`
+    /// (an absolute or `//host` link) is refused with a logged error instead of sent (#601).
+    static func get(_ path: String) throws -> URLRequest {
+        guard let url = URL(string: path, relativeTo: baseURL)?.absoluteURL, isOnAPIHost(url) else {
+            SpotiglassLog.error(
+                .api, "Apple Music sent a next-page link off \(baseURL.host ?? "its API"); not followed")
+            throw ForeignHostError()
+        }
+        return request(url, method: "GET")
+    }
+
+    /// A link the Apple Music API returned that points away from its own host.
+    struct ForeignHostError: Error {}
+
+    static func isOnAPIHost(_ url: URL) -> Bool {
+        url.scheme?.lowercased() == baseURL.scheme && url.host?.lowercased() == baseURL.host && url.port == nil
+            && url.user == nil
     }
 
     static func pathComponent(_ id: String) -> String {

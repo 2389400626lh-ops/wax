@@ -4096,6 +4096,20 @@ final class AppleMusicCatalogPagesTests: XCTestCase {
         XCTAssertEqual(albums.map(\.id.rawValue), (0..<188).map { "\(1_440_000_000 + $0)" })
     }
 
+    /// A chain of new `next` paths that only repeat albums adds nothing, so the item limit never
+    /// stops it; the page cap does (#601).
+    func testAChainOfPagesThatAddNothingStopsAtThePageCap() async throws {
+        var requests = 0
+        let albums = try await AppleMusicCatalogPages.items(Album.self, from: firstPath, limit: 10, dropsRepeats: true)
+        { _ in
+            requests += 1
+            guard requests <= AppleMusicCatalogPages.maxPages + 10 else { throw URLError(.cancelled) }
+            return try self.page(0..<1, next: "\(self.nextPath)&page=\(requests)")
+        }
+        XCTAssertEqual(albums.map(\.id.rawValue), ["1440000000"])
+        XCTAssertEqual(requests, AppleMusicCatalogPages.maxPages)
+    }
+
     /// Repeats only count once toward the limit, so a limit still gets that many albums.
     func testRepeatsDoNotUseUpTheLimit() async throws {
         let first = try page(0..<100, next: nextPath)
