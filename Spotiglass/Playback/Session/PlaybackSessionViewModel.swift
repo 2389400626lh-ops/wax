@@ -219,7 +219,15 @@ final class PlaybackSessionViewModel: ObservableObject {
     var skipPreview: SkipPreview?
     var skipPreviewTimeoutTask: Task<Void, Never>?
     /// Web Playback SDK output gain (`player.setVolume`), 0...1. Persisted between launches.
-    @PublishedWhenChanged private(set) var playbackVolume: Double
+    /// Lives in ``volume``, so setting it re-renders only the volume slider (#798).
+    private(set) var playbackVolume: Double {
+        get { volume.value }
+        set {
+            if volume.value != newValue { volume.value = newValue }
+        }
+    }
+    /// The volume, for the player bar's slider.
+    let volume = PlaybackVolumeModel()
     /// From `GET /v1/me/player` for the active Spotify player (may be this device or another).
     @PublishedWhenChanged var shuffleEnabled = false
     @PublishedWhenChanged var repeatMode: MusicRepeatMode = .off
@@ -1302,4 +1310,15 @@ final class PlaybackSessionViewModel: ObservableObject {
             stableTransportTrackURI = uri
         }
     }
+}
+
+/// The in-app player's volume, 0...1. Kept apart from ``PlaybackSessionViewModel`` like
+/// ``PlaybackProgressModel``: a click or drag in the volume slider changes it many times, and only
+/// the slider shows it, so a new volume re-renders the slider, not the whole player bar and every
+/// other view that observes the session (#798).
+@MainActor
+final class PlaybackVolumeModel: ObservableObject {
+    /// Only the session sets it, through `setPlaybackVolume`, which also saves it and sends it to
+    /// the player.
+    @Published fileprivate(set) var value: Double = 1
 }

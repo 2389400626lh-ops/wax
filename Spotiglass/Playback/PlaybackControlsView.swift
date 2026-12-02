@@ -702,12 +702,16 @@ struct PlaybackControlsView: View {
                 .layoutValue(key: PlaybackTransportArrangementLayout.PartKey.self, value: .device)
             // A player without its own volume (Apple Music) follows the Mac's volume.
             if viewModel.supportsPlayerVolume {
-                PlaybackVolumeControl(
-                    viewModel: viewModel,
-                    volume: viewModel.playbackVolume,
-                    isReady: isPlaybackVolumeReady
-                )
-                .equatable()
+                // Reads the volume through its own model: a new volume runs the control again,
+                // not the bar (#798).
+                PlaybackVolumeReader(volume: viewModel.volume) { volume in
+                    PlaybackVolumeControl(
+                        viewModel: viewModel,
+                        volume: volume,
+                        isReady: isPlaybackVolumeReady
+                    )
+                    .equatable()
+                }
                 .layoutValue(key: PlaybackTransportArrangementLayout.PartKey.self, value: .volume)
             }
 
@@ -1816,5 +1820,18 @@ private struct OpenSettingsReader<Content: View>: View {
 
     var body: some View {
         content(openSettings)
+    }
+}
+
+/// Hands its content the current volume and re-renders only that content when it changes (#798).
+struct PlaybackVolumeReader<Content: View>: View {
+    @ObservedObject var volume: PlaybackVolumeModel
+    @ViewBuilder let content: (Double) -> Content
+
+    var body: some View {
+        #if DEBUG
+            let _ = ViewBodyTally.record("PlaybackVolumeReader")
+        #endif
+        content(volume.value)
     }
 }

@@ -585,6 +585,25 @@ final class PlaybackChromeViewsTests: XCTestCase {
         ]
     }
 
+    /// The bar keeps the frames it works out for a width until one of its parts changes (#726).
+    /// A part that appears in a bar already laid out, as Retry beside a song that stops with an
+    /// error, gets its room at once: frames kept from before would leave Retry without a width,
+    /// and the song's line at the width it had alone (#798).
+    func testAPartThatChangesInALaidOutBarGetsItsRoom() throws {
+        let playback = makePlayingPlayback()
+        let retryLabel = SpotiglassL10n.string("playback.controls.retry.label")
+        try withPlayerBar(state: "playing", playback: playback, width: 1_000, appearance: .aqua) { elements, window in
+            XCTAssertFalse(elements.contains { $0.axDescription == retryLabel }, "Retry before anything failed")
+            playback.handle(.playbackError("No active device"))
+            XCTAssertTrue(
+                waitForAccessibilityTree(in: window, until: { $0.contains { $0.axDescription == retryLabel } }),
+                "Retry never showed")
+            let retry = try XCTUnwrap(
+                try realizedAccessibilityTree(in: window).first { $0.axDescription == retryLabel })
+            XCTAssertGreaterThan(retry.size.width, 10, "Retry got no room in a bar laid out before it showed")
+        }
+    }
+
     /// Lays the real bar out in an offscreen window `width` points wide and
     /// hands its accessibility tree to `check`, with the window's title.
     private func withPlayerBar(
