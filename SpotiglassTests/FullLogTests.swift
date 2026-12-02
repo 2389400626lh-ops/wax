@@ -443,6 +443,29 @@ final class FullLogTests: XCTestCase {
         XCTAssertTrue(line.contains("semaphore_wait"), "The stack must show where it waited: \(line)")
     }
 
+    /// The timer takes the looks by itself: nothing but the clock moves while the main thread is
+    /// held, and the line written while it is still blocked comes from the timer's own looks.
+    func testTheTimerLooksByItself() throws {
+        let clock = HangClock()
+        let lines = HangLines()
+        let watch = HangWatch(threshold: 0.1, stillBlockedAfter: 0.2, clock: clock.read, write: lines.append)
+        watch.start()
+        defer { watch.stop() }
+
+        // Held for a few of the timer's 100 ms beats, on a semaphore, not a sleep.
+        Self.blockMainThread {
+            let deadline = Date().addingTimeInterval(3)
+            while lines.all.isEmpty, Date() < deadline {
+                clock.advance(0.05)
+                usleep(10_000)
+            }
+        }
+
+        let line = try XCTUnwrap(lines.all.first, "The timer never caught the blocked main thread")
+        XCTAssertTrue(line.hasPrefix("MAIN THREAD STILL BLOCKED after "), line)
+        XCTAssertTrue(line.contains("semaphore_wait"), "The stack must show where it waited: \(line)")
+    }
+
     /// A hang someone may end by quitting the app: a line comes while it still lasts, and the
     /// usual one when it ends.
     func testALongHangGetsALineWhileItStillLasts() throws {

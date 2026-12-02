@@ -7,7 +7,7 @@ import Foundation
 /// before it. A timer on a background queue sends the main queue a block every ``interval`` and
 /// notes when it runs; when one is still waiting after ``threshold``, the timer pauses the main
 /// thread for the few microseconds a stack sample takes and reads its frames, and samples again
-/// every second it stays stuck. Nothing here ever waits: the timer only looks at the clock.
+/// every second it stays stuck. The timer never waits: it only looks at the clock.
 ///
 /// While Wax isn't the active app the app's watch looks once a second instead of ten times: a
 /// background app shouldn't wake that often for nothing, and a hang there (at launch, or while
