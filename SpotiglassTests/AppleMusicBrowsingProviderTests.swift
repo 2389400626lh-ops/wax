@@ -4603,15 +4603,18 @@ final class AppleMusicCatalogFirstPageTests: XCTestCase {
     }
 
     /// Every song of a saved album is in the library unless `playlistOnly` names it (#401).
-    private func provider(_ source: MockAppleMusicSource, playlistOnly: Set<String> = []) -> AppleMusicBrowsingProvider
-    {
+    private func provider(
+        _ source: MockAppleMusicSource,
+        playlistOnly: Set<String> = [],
+        catalogMatches: AppleMusicCatalogMatches = AppleMusicCatalogMatches()
+    ) -> AppleMusicBrowsingProvider {
         let registry = AppleMusicSongReferenceRegistry(addedDate: { song in
             playlistOnly.contains(song.id.rawValue) ? nil : Date(timeIntervalSince1970: 1_700_000_000)
         })
         var provider = AppleMusicBrowsingProvider(
             source: source,
             editor: AppleMusicLibraryEditor(pending: AppleMusicPendingLibraryEdits(), songReferences: registry),
-            catalogMatches: AppleMusicCatalogMatches()
+            catalogMatches: catalogMatches
         )
         provider.ratingsDeadline = {}
         return provider
@@ -4840,6 +4843,91 @@ final class AppleMusicCatalogFirstPageTests: XCTestCase {
         let extras = try XCTUnwrap(read)
         XCTAssertTrue(extras.libraryTracks.isEmpty)
         XCTAssertTrue(extras.libraryAlbums.isEmpty)
+    }
+
+    /// Nothing saved names Tainy's catalog copy, and the catalog's search finds `artists`: each a
+    /// catalog artist of that name with their own releases (#691).
+    private func tainyFoundOnlyByName(_ artists: [(id: String, releases: [String])]) throws -> MockAppleMusicSource {
+        let source = try tainy()
+        source.catalogSongsByID = [:]
+        var found: [Artist] = []
+        for (index, artist) in artists.enumerated() {
+            let catalogArtist = try AppleMusicFixtures.artist(id: artist.id, name: "Tainy")
+            source.artistsByID[artist.id] = catalogArtist
+            source.extraAlbumsByArtistID[artist.id] = try artist.releases.enumerated().map {
+                try AppleMusicFixtures.album(id: "17\(index)000000\($0.offset)", title: $0.element, trackCount: 10)
+            }
+            found.append(catalogArtist)
+        }
+        source.catalogSearchItems = AppleMusicSearchItems(artists: found)
+        return source
+    }
+
+    /// A namesake: another Tainy in the catalog, none of whose releases I saved. The page stays
+    /// my saved artist's instead of showing theirs.
+    func testASavedArtistWithANamesakeInTheCatalogKeepsTheSavedPage() async throws {
+        let namesakeID = "1999999999"
+        let source = try tainyFoundOnlyByName([(namesakeID, ["Somebody Else's Album", "Another Single"])])
+        let provider = provider(source)
+
+        let artist = try await provider.artist(id: Self.savedArtistID, cacheMode: .bypassCache)
+        let albums = try await albums(provider, artistID: Self.savedArtistID)
+        let read = try await provider.artistPageExtras(id: Self.savedArtistID)
+
+        XCTAssertTrue(source.calls.contains("catalogSearch(Tainy,10,0)"))
+        XCTAssertEqual(artist.name, "Tainy")
+        XCTAssertEqual(artist.uri, "\(AppleMusicItemMapping.uriScheme):artist:\(Self.savedArtistID)")
+        XCTAssertEqual(albums.map(\.id), [Self.savedAlbumID])
+        XCTAssertTrue(try XCTUnwrap(read).topTracks.isEmpty, "no top songs of the namesake")
+        XCTAssertFalse(source.calls.contains("artistTopSongs(\(namesakeID))"))
+    }
+
+    /// The search lists a namesake first and the real Tainy, who released my saved DATA, second:
+    /// the page is the real Tainy's.
+    func testASavedArtistFoundOnlyByNameIsTheOneWhoReleasedASavedAlbum() async throws {
+        let source = try tainyFoundOnlyByName([
+            ("1999999999", ["Somebody Else's Album"]), (Self.catalogArtistID, ["Older", "data", "Newer"]),
+        ])
+        let provider = provider(source)
+
+        let artist = try await provider.artist(id: Self.savedArtistID, cacheMode: .bypassCache)
+
+        XCTAssertEqual(artist.uri, "\(AppleMusicItemMapping.uriScheme):artist:\(Self.catalogArtistID)")
+    }
+
+    /// An artist with no catalog copy doesn't run the whole lookup on every open, until a while
+    /// has passed.
+    func testASavedArtistWithNoCatalogCopyIsNotLookedUpAgainForAWhile() async throws {
+        let source = try tainyFoundOnlyByName([("1999999999", ["Somebody Else's Album"])])
+        let clock = TrackCountTestClock()
+        let provider = provider(source, catalogMatches: AppleMusicCatalogMatches(now: { clock.now }))
+        let searches = { source.calls.filter { $0.hasPrefix("catalogSearch(") }.count }
+
+        _ = try await provider.artist(id: Self.savedArtistID, cacheMode: .bypassCache)
+        _ = try await provider.artistPageExtras(id: Self.savedArtistID)
+        _ = try await provider.artist(id: Self.savedArtistID, cacheMode: .bypassCache)
+        XCTAssertEqual(searches(), 1)
+
+        clock.now += AppleMusicCatalogMatches.missLifetime + 1
+        _ = try await provider.artist(id: Self.savedArtistID, cacheMode: .bypassCache)
+        XCTAssertEqual(searches(), 2)
+    }
+
+    /// A miss after a failed read isn't certain: offline, the next open looks again.
+    func testAMissAfterAFailedReadIsLookedUpAgain() async throws {
+        let source = try tainyFoundOnlyByName([])
+        source.catalogSearchError = URLError(.notConnectedToInternet)
+        let provider = provider(source)
+
+        let offline = try await provider.artist(id: Self.savedArtistID, cacheMode: .bypassCache)
+        XCTAssertEqual(offline.uri, "\(AppleMusicItemMapping.uriScheme):artist:\(Self.savedArtistID)")
+
+        source.catalogSearchError = nil
+        source.catalogSearchItems = AppleMusicSearchItems(artists: [
+            try XCTUnwrap(source.artistsByID[Self.catalogArtistID])
+        ])
+        let online = try await provider.artist(id: Self.savedArtistID, cacheMode: .bypassCache)
+        XCTAssertEqual(online.uri, "\(AppleMusicItemMapping.uriScheme):artist:\(Self.catalogArtistID)")
     }
 
     /// The page asks for its header, its releases and its top songs at once; finding the saved

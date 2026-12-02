@@ -2,48 +2,96 @@ import Foundation
 import MusicKit
 import os
 
+/// What looking for a saved item's catalog copy found.
+enum AppleMusicCatalogLookup: Equatable, Sendable {
+    case found(String)
+    /// Every read answered and none led to the saved item's catalog copy (an artist I only have
+    /// uploads from): remembered for a while, so opening the page again doesn't look again.
+    case confirmedMiss
+    /// Nothing found, but a read failed (offline, say): the next open looks again.
+    case unknown
+}
+
 /// The catalog copy of a saved artist or album, once found, by the ID the page was opened with.
 /// Memory only and bounded: a page opened again doesn't look it up again, and the page's header,
-/// releases and top songs, which ask at the same time, share one lookup.
+/// releases and top songs, which ask at the same time, share one lookup. A confirmed miss is
+/// remembered for ``missLifetime`` (#691).
 final class AppleMusicCatalogMatches: @unchecked Sendable {
     /// The app's one set, which its providers are given: an album page's Play reads the match its
     /// page found (#658). Tests give each provider its own.
     static let shared = AppleMusicCatalogMatches()
     static let maxEntries = 500
+    static let missLifetime: TimeInterval = 60 * 60
+
+    private enum Entry {
+        case match(String)
+        case miss(until: Date)
+    }
+
+    private enum Start {
+        case known(String?)
+        case lookup(Task<AppleMusicCatalogLookup, Error>)
+    }
+
+    private let now: @Sendable () -> Date
     private let lock = NSLock()
-    private var matches = LRUDictionary<String, String>(capacity: AppleMusicCatalogMatches.maxEntries)
-    private var lookups: [String: Task<String?, Error>] = [:]
+    private var entries = LRUDictionary<String, Entry>(capacity: AppleMusicCatalogMatches.maxEntries)
+    private var lookups: [String: Task<AppleMusicCatalogLookup, Error>] = [:]
+
+    init(now: @escaping @Sendable () -> Date = Date.init) {
+        self.now = now
+    }
 
     func catalogID(for id: String) -> String? {
-        lock.withLock { matches.value(forKey: id) }
+        lock.withLock {
+            guard case .match(let catalogID) = entries.value(forKey: id) else { return nil }
+            return catalogID
+        }
     }
 
     /// The remembered match, else the one `find` gives, which a lookup already running for `id`
-    /// gives every caller. A miss isn't remembered, so a later open looks again.
-    func catalogID(for id: String, find: @escaping @Sendable () async throws -> String?) async throws -> String? {
-        if let known = catalogID(for: id) { return known }
-        let lookup: Task<String?, Error> = lock.withLock {
-            if let running = lookups[id] { return running }
+    /// gives every caller. A confirmed miss gives `nil` without looking until it expires; any
+    /// other miss isn't remembered, so a later open looks again.
+    func catalogID(
+        for id: String, find: @escaping @Sendable () async throws -> AppleMusicCatalogLookup
+    ) async throws -> String? {
+        let start: Start = lock.withLock {
+            switch entries.value(forKey: id) {
+            case .match(let catalogID): return .known(catalogID)
+            case .miss(let until) where until > now(): return .known(nil)
+            default: break
+            }
+            if let running = lookups[id] { return .lookup(running) }
             let started = Task { try await find() }
             lookups[id] = started
-            return started
+            return .lookup(started)
         }
-        let found: String?
+        guard case .lookup(let lookup) = start else {
+            if case .known(let catalogID) = start { return catalogID }
+            return nil
+        }
+        let found: AppleMusicCatalogLookup
         do {
             found = try await lookup.value
         } catch {
-            finish(lookup, for: id, found: nil)
+            finish(lookup, for: id, found: .unknown)
             throw error
         }
         finish(lookup, for: id, found: found)
         try Task.checkCancellation()
-        return found
+        guard case .found(let catalogID) = found else { return nil }
+        return catalogID
     }
 
-    private func finish(_ lookup: Task<String?, Error>, for id: String, found: String?) {
+    private func finish(_ lookup: Task<AppleMusicCatalogLookup, Error>, for id: String, found: AppleMusicCatalogLookup)
+    {
         lock.withLock {
             if lookups[id] == lookup { lookups[id] = nil }
-            if let found { matches.setValue(found, forKey: id) }
+            switch found {
+            case .found(let catalogID): entries.setValue(.match(catalogID), forKey: id)
+            case .confirmedMiss: entries.setValue(.miss(until: now() + Self.missLifetime), forKey: id)
+            case .unknown: break
+            }
         }
     }
 }
@@ -58,6 +106,8 @@ final class AppleMusicCatalogMatches: @unchecked Sendable {
 extension AppleMusicBrowsingProvider {
     /// Saved songs a lookup reads to find a saved item's catalog copy.
     static let catalogMatchSongs = 5
+    /// Releases of a catalog artist of the same name read to tell them from a namesake (#691).
+    static let catalogMatchReleases = 100
     /// Saved albums an artist page's "In your library" section lists songs from.
     static let maxLibrarySectionAlbums = 20
     static let maxLibrarySectionTracks = 50
@@ -106,8 +156,10 @@ extension AppleMusicBrowsingProvider {
         try await catalogMatches.catalogID(for: pageID) { try await catalogArtistID(of: saved) }
     }
 
-    private func catalogArtistID(of saved: Artist) async throws -> String? {
-        if let catalogID = Self.catalogID(of: saved) { return catalogID }
+    private func catalogArtistID(of saved: Artist) async throws -> AppleMusicCatalogLookup {
+        if let catalogID = Self.catalogID(of: saved) { return .found(catalogID) }
+        // Whether every read answered, so that finding nobody is certain.
+        var answered = true
         // The catalog songs behind the artist's saved songs name the artist.
         let albums = try await source.albums(of: saved, limit: Self.catalogMatchSongs)
         var songIDs: [String] = []
@@ -118,35 +170,52 @@ extension AppleMusicBrowsingProvider {
             // A saved album names its catalog album, whose songs are catalog songs; a saved
             // album's own songs, read through the album, name no catalog ID.
             if let catalogAlbumID = Self.catalogID(of: album),
-                let catalogAlbum = try await catalogItem({ try await source.album(id: catalogAlbumID) }) ?? nil,
-                let tracks = try await catalogItem({
-                    try await source.tracks(of: catalogAlbum, limit: Self.catalogMatchSongs)
-                })
+                let catalogAlbum = try await catalogItem(&answered, { try await source.album(id: catalogAlbumID) })
+                    ?? nil,
+                let tracks = try await catalogItem(
+                    &answered, { try await source.tracks(of: catalogAlbum, limit: Self.catalogMatchSongs) })
             {
                 songIDs += Self.songCatalogIDs(tracks).filter { !songIDs.contains($0) }
                 continue
             }
-            guard let detailed = try await catalogItem({ try await source.album(id: album.id.rawValue) }) ?? nil,
-                let tracks = try await catalogItem({
-                    try await source.tracks(of: detailed, limit: Self.catalogMatchSongs)
-                })
+            guard
+                let detailed = try await catalogItem(&answered, { try await source.album(id: album.id.rawValue) })
+                    ?? nil,
+                let tracks = try await catalogItem(
+                    &answered, { try await source.tracks(of: detailed, limit: Self.catalogMatchSongs) })
             else { continue }
             songIDs += Self.songCatalogIDs(tracks).filter { !songIDs.contains($0) }
         }
         if !songIDs.isEmpty {
             let songs =
-                try await catalogItem({
-                    try await source.catalogSongs(ids: Array(songIDs.prefix(Self.catalogMatchSongs)))
-                }) ?? []
+                try await catalogItem(
+                    &answered, { try await source.catalogSongs(ids: Array(songIDs.prefix(Self.catalogMatchSongs))) })
+                ?? []
             for song in songs {
                 if let artist = song.artists?.first(where: { Self.sameName($0.name, saved.name) }) {
-                    return artist.id.rawValue
+                    return .found(artist.id.rawValue)
                 }
             }
         }
-        // Nothing saved names it: the catalog artist of exactly that name, as search ranks them.
-        let found = try await catalogItem({ try await source.catalogSearch(term: saved.name, limit: 10, offset: 0) })
-        return found?.artists.first(where: { Self.sameName($0.name, saved.name) })?.id.rawValue
+        // Nothing saved names them. A catalog artist of the same name may be someone else (#691),
+        // so it is them only when their releases include one of the saved albums.
+        let savedTitles = albums.map(\.title)
+        guard !savedTitles.isEmpty,
+            let found = try await catalogItem(
+                &answered, { try await source.catalogSearch(term: saved.name, limit: 10, offset: 0) })
+        else { return answered ? .confirmedMiss : .unknown }
+        for candidate in found.artists where Self.sameName(candidate.name, saved.name) {
+            guard
+                let detailed = try await catalogItem(&answered, { try await source.artist(id: candidate.id.rawValue) })
+                    ?? nil,
+                let releases = try await catalogItem(
+                    &answered, { try await source.albums(of: detailed, limit: Self.catalogMatchReleases) })
+            else { continue }
+            if releases.contains(where: { release in savedTitles.contains { Self.sameName($0, release.title) } }) {
+                return .found(candidate.id.rawValue)
+            }
+        }
+        return answered ? .confirmedMiss : .unknown
     }
 
     /// Never `nil` here: the page keeps Apple Music's newest-first release order also when a
@@ -317,7 +386,9 @@ extension AppleMusicBrowsingProvider {
     }
 
     private func catalogAlbumID(of saved: Album, pageID: String) async throws -> String? {
-        try await catalogMatches.catalogID(for: pageID) { try await findCatalogAlbumID(of: saved) }
+        try await catalogMatches.catalogID(for: pageID) {
+            try await findCatalogAlbumID(of: saved).map { .found($0) } ?? .unknown
+        }
     }
 
     private func findCatalogAlbumID(of saved: Album) async throws -> String? {
@@ -345,11 +416,18 @@ extension AppleMusicBrowsingProvider {
     /// A read for finding or showing the catalog copy that failed for a reason other than
     /// cancelling: the page falls back to the saved copy rather than failing.
     private func catalogItem<T>(_ read: () async throws -> T) async throws -> T? {
+        var answered = true
+        return try await catalogItem(&answered, read)
+    }
+
+    /// `catalogItem`, setting `answered` to false when the read failed.
+    private func catalogItem<T>(_ answered: inout Bool, _ read: () async throws -> T) async throws -> T? {
         do {
             return try await read()
         } catch is CancellationError {
             throw CancellationError()
         } catch {
+            answered = false
             SpotiglassLog.info(
                 .api,
                 "Apple Music read for a page's catalog copy failed (\(MusicKitContentSource.describe(error))); the page shows the saved copy"
