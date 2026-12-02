@@ -2,6 +2,13 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.124] - 2026-12-02
+
+### Fixed
+
+- After you clicked Cancel on the Spotify sign-in, clicking Connect again did nothing. If a sign-in got stuck, Connect stayed dead until you quit Wax. Connect works again right after Cancel, and a stuck sign-in no longer blocks the next one. ([#594](https://github.com/isaaclins/wax/issues/594), [#831](https://github.com/isaaclins/wax/pull/831))
+- Something else on your Mac that connected to Wax's sign-in port could end a Spotify sign-in, and whatever text it sent could appear on the connect screen. Only Spotify's own redirect can end a sign-in, and a refused sign-in shows a plain sentence instead of Spotify's raw error text. ([#594](https://github.com/isaaclins/wax/issues/594), [#831](https://github.com/isaaclins/wax/pull/831))
+
 ## [0.8.123] - 2026-12-02
 
 ### Fixed
