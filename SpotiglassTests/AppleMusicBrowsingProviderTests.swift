@@ -2875,6 +2875,53 @@ final class AppleMusicLibraryArrivalTests: XCTestCase {
         XCTAssertEqual(source.calls.count, reads)
     }
 
+    /// Coming back to Wax while Sync Library is still off leaves Liked Songs' message on screen:
+    /// no flash of loading and no read of the songs on every switch back.
+    @MainActor
+    func testComingBackWithSyncLibraryStillOffKeepsLikedSongsQuiet() async throws {
+        let source = MockAppleMusicSource()
+        source.playlists = [try AppleMusicFixtures.playlist(id: "p.1", name: "Road")]
+        source.cloudLibraryParts = [.songs]
+        source.syncsLibrary = false
+        let viewModel = browser(source, clock: ManualPlaybackClock())
+        await viewModel.refreshPlaylists()
+        await viewModel.selectSidebar(.likedSongs)
+        await waitUntil("Liked Songs says Sync Library is off", changes: viewModel.$detailState) {
+            viewModel.detailState == .empty(LocalizedText.syncLibraryOff)
+        }
+        let songReads = source.calls.filter { $0.hasPrefix("librarySongs(") }.count
+        var states: [BrowsingLoadState<BrowsingDetailContent>] = []
+        let watching = viewModel.$detailState.dropFirst().sink { states.append($0) }
+        defer { watching.cancel() }
+
+        await viewModel.readAgainIfSyncLibraryWasOff()
+        XCTAssertEqual(states, [], "the message stays, never a spinner in its place")
+        XCTAssertEqual(source.calls.filter { $0.hasPrefix("librarySongs(") }.count, songReads)
+    }
+
+    /// Sync Library turned on while Wax stays in front (or read off for a moment right after a
+    /// sign-in): the account's change reads the library again, without leaving Wax and coming back.
+    @MainActor
+    func testAnAccountChangeAfterSyncLibraryTurnsOnShowsTheLibraryArriving() async {
+        let authorization = MockAppleMusicAuthorization(status: .authorized, canPlay: true)
+        let session = AppleMusicSession(authorization: authorization, clock: ManualPlaybackClock())
+        await session.refresh()
+        let source = MockAppleMusicSource()
+        source.cloudLibraryParts = [.playlists]
+        source.syncsLibrary = false
+        let viewModel = browser(source, clock: ManualPlaybackClock())
+        await viewModel.refreshPlaylists()
+        XCTAssertEqual(viewModel.playlistState, .empty(LocalizedText.syncLibraryOff))
+        let following = Task { await session.followAccountChanges { await viewModel.readAgainIfSyncLibraryWasOff() } }
+        defer { following.cancel() }
+
+        source.syncsLibrary = true
+        authorization.announceAccountChange()
+        await waitUntil("the library is on its way", changes: viewModel.$playlistState) {
+            viewModel.playlistState == .loading
+        }
+    }
+
     /// Sync Library can't be checked (offline): it counts as on, so the library is treated as
     /// arriving, as right after a sign-in, rather than told to turn on a setting that may be on.
     @MainActor

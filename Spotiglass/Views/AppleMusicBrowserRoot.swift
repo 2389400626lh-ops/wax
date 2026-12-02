@@ -77,8 +77,9 @@ struct AppleMusicBrowserRoot: View {
             }
         }
         .task {
-            // Signing in or out of Music while this window is open (#654).
-            await session.followAccountChanges()
+            // Signing in or out of Music while this window is open (#654). Sync Library is part
+            // of the account's subscription, so its change comes here too (#661).
+            await session.followAccountChanges { await viewModel.readAgainIfSyncLibraryWasOff() }
         }
         .task(id: session.state == .signedOut) {
             await session.recheckWhileSignedOut()

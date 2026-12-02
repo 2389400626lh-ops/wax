@@ -148,14 +148,21 @@ extension PlaylistBrowserViewModel {
         return why
     }
 
-    /// The user comes back to Wax while it says Sync Library is off: they may have just turned it
-    /// on in Music, so those parts are read again. Then the library is on its way, which shows as
-    /// loading until it is here (#654).
+    /// The user comes back to Wax, or the account changed, while it says Sync Library is off:
+    /// it may be on now, so those parts are read again. Then the library is on its way, which
+    /// shows as loading until it is here (#654).
     func readAgainIfSyncLibraryWasOff() async {
         if playlistState == .empty(.syncLibraryOff) {
+            // Quiet: the message stays on screen while the playlists are read.
             await refreshPlaylists(trigger: .automatic)
         }
         if showsLikedSongs, detailState == .empty(.syncLibraryOff) {
+            // Reading Liked Songs again shows a spinner, so only once the setting has changed:
+            // not a flash of loading on every switch back to Wax while it is still off.
+            let session = detailSession
+            guard await whyReadEmpty(.songs) != .syncLibraryOff, session == detailSession,
+                showsLikedSongs, detailState == .empty(.syncLibraryOff)
+            else { return }
             await refreshSelectedPlaylist()
         }
     }
