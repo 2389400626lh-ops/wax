@@ -2296,6 +2296,38 @@ final class AppleMusicSelectionAndSessionTests: XCTestCase {
         XCTAssertEqual(authorization.signInChecks, 3, "an old answer is checked again")
     }
 
+    /// #666 with #654: signing out of Music isn't always announced, since a subscription that
+    /// can't play reads the same signed out. Coming back from Music or System Settings asks
+    /// again right away; coming back from any other app doesn't.
+    @MainActor
+    func testComingBackFromMusicAsksAgainRightAway() async {
+        let authorization = MockAppleMusicAuthorization(status: .authorized, canPlay: false)
+        let session = AppleMusicSession(authorization: authorization, clock: ManualPlaybackClock())
+        await session.refresh()
+        XCTAssertEqual(authorization.signInChecks, 1)
+
+        session.otherAppCameToTheFront(bundleID: "com.apple.Safari")
+        session.otherAppCameToTheFront(bundleID: nil)
+        await session.refreshOnReturn()
+        XCTAssertEqual(authorization.signInChecks, 1, "another app can't change the sign-in")
+
+        // Signed out in Music, with no account change announced.
+        session.otherAppCameToTheFront(bundleID: "com.apple.Music")
+        authorization.signedIn = false
+        await session.refreshOnReturn()
+        XCTAssertEqual(session.state, .signedOut, "the sign-out shows on the first return")
+        XCTAssertEqual(authorization.signInChecks, 2)
+
+        authorization.signedIn = true
+        await session.refreshOnReturn()
+        XCTAssertEqual(session.state, .authorized)
+        XCTAssertEqual(authorization.signInChecks, 3)
+
+        session.otherAppCameToTheFront(bundleID: "com.apple.systempreferences")
+        await session.refreshOnReturn()
+        XCTAssertEqual(authorization.signInChecks, 4, "System Settings can sign out too")
+    }
+
     /// #654 still holds with #666: a sign-out right after a confirmed sign-in is picked up from
     /// Music's account change, and the sign-in screen asks on every return.
     @MainActor

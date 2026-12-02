@@ -75,8 +75,8 @@ final class AppleMusicSession: ObservableObject {
 
     /// Like ``refresh()``, for Wax coming back to the front. Permission and subscription are read
     /// again, but the sign-in check, a round trip to Apple, is skipped when MusicKit confirmed a
-    /// signed-in account less than ``signInAnswerLifetime`` ago: a sign-out in between arrives as
-    /// an account change (``followAccountChanges()``), which always asks. The sign-in screen
+    /// signed-in account less than ``signInAnswerLifetime`` ago and no app where the sign-in can
+    /// change came to the front since (``otherAppCameToTheFront(bundleID:)``). The sign-in screen
     /// always asks, since there the answer is expected to change (#666).
     func refreshOnReturn() async {
         await apply(authorization.currentStatus(), reusingRecentSignIn: true)
@@ -84,6 +84,17 @@ final class AppleMusicSession: ObservableObject {
 
     /// How long a confirmed sign-in is trusted when Wax comes back to the front.
     static let signInAnswerLifetime: Duration = .seconds(300)
+
+    /// Another app came to the front. When it is one where the Music sign-in can change, the next
+    /// return to the front asks again: a sign-out isn't always announced as an account change,
+    /// since the subscription can read the same before and after (#666).
+    func otherAppCameToTheFront(bundleID: String?) {
+        guard let bundleID, Self.signInApps.contains(bundleID) else { return }
+        lastSignedInAnswer = nil
+    }
+
+    /// Music, and System Settings (Apple Account › Media & Purchases).
+    static let signInApps: Set<String> = [musicAppBundleID, "com.apple.systempreferences"]
 
     /// Shows the system prompt when the user has not answered it yet.
     func requestAccess() async {
