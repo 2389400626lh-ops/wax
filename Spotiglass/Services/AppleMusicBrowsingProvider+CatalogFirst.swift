@@ -209,7 +209,7 @@ extension AppleMusicBrowsingProvider {
         // Only songs in the library: a saved album also lists songs that are only in a playlist
         // (#401), and an album with none of them isn't saved. MusicKit files a whole saved
         // compilation or collab album under each of its artists, so only the songs that credit
-        // this artist are theirs (#692).
+        // this artist, in their credit or as a guest in their title, are theirs (#692).
         var shown: [(track: Track, album: Album)] = []
         var seen: Set<String> = []
         var savedAlbumIDs: Set<String> = []
@@ -217,7 +217,7 @@ extension AppleMusicBrowsingProvider {
             let saved = Self.savedSongIDs(albumTracks, registry: editor.songReferences)
             if !saved.isEmpty { savedAlbumIDs.insert(album.id.rawValue) }
             for track in albumTracks
-            where saved.contains(track.id.rawValue) && Self.credits(track.artistName, artist: savedArtist.name)
+            where saved.contains(track.id.rawValue) && Self.credits(track, artist: savedArtist.name)
                 && shown.count < Self.maxLibrarySectionTracks && seen.insert(track.id.rawValue).inserted
             {
                 shown.append((track, album))
@@ -405,6 +405,13 @@ extension AppleMusicBrowsingProvider {
             searchStart = credit.index(after: found.lowerBound)
         }
         return false
+    }
+
+    /// Whether a song credits `artist`: in its credit, or as a guest in its title ("Song (feat.
+    /// Tainy)"), which is where Apple Music puts featured artists.
+    static func credits(_ track: Track, artist: String) -> Bool {
+        credits(track.artistName, artist: artist)
+            || LrcLibMatch.featuredArtists(in: track.title).contains { credits($0, artist: artist) }
     }
 
     static func sameName(_ lhs: String, _ rhs: String) -> Bool {

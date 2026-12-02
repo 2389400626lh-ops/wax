@@ -4771,7 +4771,7 @@ final class AppleMusicCatalogFirstPageTests: XCTestCase {
     func testTheLibrarySectionLeavesOutOtherArtistsSongsOfASavedCompilation() async throws {
         let source = try dataSavedWithoutCatalogIDs()
         let compilationID = "-3333333333333333333"
-        let compilation = try AppleMusicFixtures.album(id: compilationID, title: "Verano Mix", trackCount: 4)
+        let compilation = try AppleMusicFixtures.album(id: compilationID, title: "Verano Mix", trackCount: 6)
         source.extraAlbumsByArtistID[Self.savedArtistID, default: []].append(compilation)
         source.albumsByID[compilationID] = compilation
         source.libraryAlbumsByID[compilationID] = compilation
@@ -4780,6 +4780,8 @@ final class AppleMusicCatalogFirstPageTests: XCTestCase {
             ("-800000000000000002", "Together", "Bad Bunny & Tainy"),
             ("-800000000000000003", "Another One", "Karol G feat. Peso Pluma"),
             ("-800000000000000004", "Guest Spot", "Ozuna feat. Tainy"),
+            ("-800000000000000005", "Night Ride (feat. Tainy)", "Rauw Alejandro"),
+            ("-800000000000000006", "Slow Down (feat. Drake Bell)", "Rauw Alejandro"),
         ].map {
             Track.song(try AppleMusicFixtures.song(id: $0.0, title: $0.1, artist: $0.2, album: "Verano Mix"))
         }
@@ -4788,11 +4790,13 @@ final class AppleMusicCatalogFirstPageTests: XCTestCase {
         let read = try await provider.artistPageExtras(id: Self.savedArtistID)
         let extras = try XCTUnwrap(read)
 
-        XCTAssertEqual(extras.libraryTracks.map(\.name), ["Track 4", "Track 12", "Together", "Guest Spot"])
+        XCTAssertEqual(
+            extras.libraryTracks.map(\.name),
+            ["Track 4", "Track 12", "Together", "Guest Spot", "Night Ride (feat. Tainy)"])
     }
 
     func testASongCreditNamesAnArtistOnlyAsAWholeName() {
-        let credits = AppleMusicBrowsingProvider.credits
+        let credits: (String, String) -> Bool = AppleMusicBrowsingProvider.credits
         XCTAssertTrue(credits("Tainy", "Tainy"))
         XCTAssertTrue(credits("tainy", "Tainy"))
         XCTAssertTrue(credits("Bad Bunny & Tainy", "Tainy"))
