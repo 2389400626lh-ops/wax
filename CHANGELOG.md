@@ -2,6 +2,23 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.125] - 2026-12-02
+
+### Fixed
+
+- When Spotify asked the app to wait before retrying a change, such as adding a song to a playlist, the app retried after a fixed 8 seconds or read the wait wrong. A negative wait time could crash the app. Changes wait out the full time Spotify asks for and don't retry early, and a bad wait value no longer crashes the app. ([#601](https://github.com/isaaclins/wax/issues/601), [#828](https://github.com/isaaclins/wax/pull/828))
+
+### Improved
+
+- The app followed the next-page links that Spotify and Apple Music send to any web address, and attached the Spotify login to requests sent there. Nothing a person could see was going wrong, but it was a real exposure. Next-page links are only followed when they stay on Spotify's or Apple Music's own servers. ([#601](https://github.com/isaaclins/wax/issues/601), [#828](https://github.com/isaaclins/wax/pull/828))
+- Long Spotify lists such as playlists, Liked Songs and followed artists kept loading page after page with no limit. A chain of links that kept repeating could grow memory without end. These lists stop loading at 100,000 items. ([#601](https://github.com/isaaclins/wax/issues/601), [#828](https://github.com/isaaclins/wax/pull/828))
+- A chain of Apple Music catalog pages that only repeated the same items could keep loading forever. Apple Music catalog lists stop after 200 pages, and library album tracks stop after 100 batches. ([#601](https://github.com/isaaclins/wax/issues/601), [#828](https://github.com/isaaclins/wax/pull/828))
+
+### Behind the scenes
+
+- Each Spotify request read the Retry-After wait time with its own slightly different code, so the same fix had to be made in several places. All Spotify requests share one reader for the wait time. ([#601](https://github.com/isaaclins/wax/issues/601), [#828](https://github.com/isaaclins/wax/pull/828))
+- The release-notes check rejected any line with a square bracket, so a line naming the Back shortcut (⌘[) made the whole release fall back to bare PR titles. Only real Markdown links are rejected, so shortcuts with brackets such as ⌘[ and ⌘] pass the check. ([#829](https://github.com/isaaclins/wax/issues/829), [#832](https://github.com/isaaclins/wax/pull/832))
+
 ## [0.8.124] - 2026-12-02
 
 ### Fixed
