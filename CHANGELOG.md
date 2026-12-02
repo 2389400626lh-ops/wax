@@ -2,6 +2,17 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.150] - 2026-12-03
+
+### Fixed
+
+- On an artist page with a long "In your library" section, opening the page took about 380 ms, showing 50 more songs took about 230 ms, and selecting a saved song took about 120 ms. Everything in the section was redrawn on every click, play or pause. The page only draws the saved songs you can see, so opening, scrolling, selecting and playing stay fast even with 300 saved songs. ([#887](https://github.com/isaaclins/wax/issues/887), [#897](https://github.com/isaaclins/wax/pull/897))
+
+### Improved
+
+- On an artist page, the arrow keys stopped at the top songs, and ↩ did nothing when a saved song was selected. The saved songs take part in the same selection as the top songs, so the arrow keys reach them and ↩ plays a selected saved song. ([#887](https://github.com/isaaclins/wax/issues/887), [#897](https://github.com/isaaclins/wax/pull/897))
+- The saved songs on an artist page had no dividers between them, unlike the Tracks above. The saved songs have the same thin dividers as the Tracks, and the rest of the page looks the same. ([#887](https://github.com/isaaclins/wax/issues/887), [#897](https://github.com/isaaclins/wax/pull/897))
+
 ## [0.8.149] - 2026-12-02
 
 ### Improved
