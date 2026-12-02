@@ -2,6 +2,13 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.118] - 2026-12-02
+
+### Improved
+
+- Shuffle and repeat show within 30-34 ms: no menu bar search, no whole-window redraw. ([#730](https://github.com/isaaclins/wax/issues/730), [#675](https://github.com/isaaclins/wax/issues/675), [#674](https://github.com/isaaclins/wax/issues/674), [#758](https://github.com/isaaclins/wax/pull/758))
+- Time changing a shortcut in Settings, and say how the rest of #680's list is checked. ([#800](https://github.com/isaaclins/wax/issues/800), [#818](https://github.com/isaaclins/wax/pull/818))
+
 ## [0.8.117] - 2026-12-02
 
 ### Fixed
