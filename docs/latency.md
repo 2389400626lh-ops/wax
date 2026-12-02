@@ -66,8 +66,8 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 
 | Interaction | What you do | Median | Checked | Issue |
 |---|---|---|---|---|
-| `playback.toggle.key` | Space pauses or resumes | 40-48 → 31-34 | 43-50 → 32-36 | #678, #726§ |
-| `playback.toggle.click` | Click the play/pause button | 39-47 → 31-35 | 41-47 → 35-38 | #678, #726§ |
+| `playback.toggle.key` | Space pauses or resumes | 40-48 → 31-34 → 29-31 | 43-50 → 32-36 → 30-38 | #678, #726§ |
+| `playback.toggle.click` | Click the play/pause button | 39-47 → 31-35 → 32-34 | 41-47 → 35-38 → 33-42 | #678, #726§ |
 | `playback.next` | ⇧⌘→ skips to the next song | 37 | 39 | fixed in #687 (was never) |
 | `playback.previous` | ⇧⌘← goes back a song | 38 | 39-53 | #704 (was never; shows at once since #687) |
 | `playback.seek` | ⌘→ jumps ahead in the song | 24-30 | 30-46 | #730 (was never) |
@@ -82,7 +82,7 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `page.search` | ⌘F opens Search | 86 | 89 | #675 |
 | `page.back` | ⌘[ goes back a page | 41-62 | 45-63 | #730 (was never) |
 | `page.sidebarClick` | Click a playlist in the sidebar | 60 | 66 | #675 |
-| `playback.toggle.longList` | Space with the 1000-song playlist open | 40-52 → 30-36 | 44-63 → 31-48 | #678, #726§ |
+| `playback.toggle.longList` | Space with the 1000-song playlist open | 40-52 → 30-36 → 31-35 | 44-63 → 31-48 → 32-45 | #678, #726§ |
 | `list.scroll` | Scrolling a 1000-song playlist | 30 | 37 | |
 | `settings.open` | ⌘, opens Settings (Settings on screen) | 99 → 43-53 | 113 → 46-61 | #676 |
 
@@ -94,7 +94,9 @@ its alignment guides at the bar's width, and each answer measured every part of 
 the buttons, the scrubber, the device menu, the volume) again, three times per update at that
 width plus once more for each of the window's size limits. The bar now works its frames out once
 per width until a part changes, and has no alignment guides of its own. Five runs in a row
-after the fix, on a Mac with a load average of 22-35: medians 35-45 ms, checked 37-48 ms.
+of this fix alone, on a Mac with a load average of 22-35: medians 35-45 ms, checked 37-48 ms.
+The table's last times are five runs in a row with both #678 and this fix, on 2026-12-02 under
+load 4-38: medians 29-35 ms, checked 30-45 ms.
 
 † After #673's first part (median 52, checked 61 on a busy Mac): closing takes 36-47 ms, opening
 50-61 ms. Opening still builds the queue's list in its first frame; the rest of the window no
