@@ -1088,6 +1088,23 @@ final class PlaybackChromeViewsTests: XCTestCase {
         )
     }
 
+    /// The same when only the part itself changes (#726): the bar keeps the frames it worked out
+    /// for a width, and a part that grows from its own state, with the bar's body not running
+    /// again (the device name, Reconnect, the volume), must still make it work them out anew.
+    func testTheBarLaysOutAgainWhenAPartGrowsFromItsOwnState() {
+        let probe = BarPartProbe()
+        _ = ViewTestHost.host(BarOwnStateProbeView(probe: probe), size: CGSize(width: 900, height: 120))
+        XCTAssertTrue(
+            AppKitTestSupport.pumpRunLoop(until: { probe.controlsMinX != nil }), "the controls were never placed")
+        let narrow = probe.controlsMinX ?? 0
+
+        probe.controlsWidth = 240
+        XCTAssertTrue(
+            AppKitTestSupport.pumpRunLoop(until: { abs((probe.controlsMinX ?? 0) - (narrow - 100)) < 0.5 }),
+            "the controls grew by 200 points but stayed at x \(probe.controlsMinX ?? 0) instead of moving 100 to the left"
+        )
+    }
+
     func testPlaybackTransportLayoutAtWindowMinimumKeepsScrubberUsable() throws {
         for size in [CGSize(width: 520, height: 360), CGSize(width: 760, height: 500)] {
             let controller = ViewTestHost.host(
@@ -1764,6 +1781,32 @@ private final class SentSeeks: @unchecked Sendable {
 private final class BarPartProbe: ObservableObject {
     @Published var controlsWidth: CGFloat = 40
     var controlsMinX: CGFloat?
+}
+
+/// The bar with a part that observes the probe itself: the bar's own body never runs again.
+private struct BarOwnStateProbeView: View {
+    let probe: BarPartProbe
+
+    var body: some View {
+        PlaybackTransportArrangementLayout(spacing: 8, rowSpacing: 4) {
+            Color.clear.frame(width: 100, height: 20)
+                .layoutValue(key: PlaybackTransportArrangementLayout.PartKey.self, value: .summary)
+            GrowingBarPart(probe: probe)
+                .layoutValue(key: PlaybackTransportArrangementLayout.PartKey.self, value: .controls)
+            Color.clear.frame(height: 4)
+                .layoutValue(key: PlaybackTransportArrangementLayout.PartKey.self, value: .scrubber)
+        }
+        .frame(width: 900)
+    }
+}
+
+private struct GrowingBarPart: View {
+    @ObservedObject var probe: BarPartProbe
+
+    var body: some View {
+        Color.clear.frame(width: probe.controlsWidth, height: 20)
+            .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).minX }) { probe.controlsMinX = $0 }
+    }
 }
 
 private struct BarPartProbeView: View {

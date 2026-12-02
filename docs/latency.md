@@ -87,9 +87,12 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `settings.open` | ⌘, opens Settings (Settings on screen) | 99 → 43-53 | 113 → 46-61 | #676 |
 
 § Play/pause had crept up to 45-49 ms (#726), close to the line and over it in some runs with
-the long playlist open. It wasn't one release: 0.8.72 and 0.8.73 measured the same (39-43 ms) on the
-same afternoon, and three runs of main (0.8.105) the same evening had medians of 40-54 ms. What sat near the line
-was the player bar's layout: on a play or pause SwiftUI asked it for its size, its placement and
+the long playlist open. Nothing after 0.8.68 made it slower. The table's 36-38 ms
+came from one night (2026-11-25) while this probe was still being written; its first run that
+night, on 0.8.62, gave 40 / 53 ms. 0.8.72 and 0.8.73 measured back to back on one afternoon gave
+39-43 ms, and three runs of main (0.8.105) medians of 40-54 ms. Play/pause had always sat between
+the high 30s and the low 50s, depending on how busy the Mac was. What kept it near the line was work
+the bar had done for weeks: building its title and volume again (#678) and its layout: on a play or pause SwiftUI asked it for its size, its placement and
 its alignment guides at the bar's width, and each answer measured every part of the bar (the song,
 the buttons, the scrubber, the device menu, the volume) again, three times per update at that
 width plus once more for each of the window's size limits. The bar now works its frames out once
