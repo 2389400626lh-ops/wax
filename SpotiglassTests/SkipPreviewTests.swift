@@ -348,7 +348,73 @@ final class SkipPreviewTests: XCTestCase {
         await wait?.value
         XCTAssertEqual(
             shownURI(fixture.session), "spotify:track:b", "after the wait the bar shows Spotify's own latest report")
+        // The report waited the whole 5 s while the song played on (#709): before, the progress
+        // bar jumped back to where the song was when Spotify sent it.
+        XCTAssertEqual(fixture.session.currentNowPlaying?.positionMilliseconds, 50_000)
+        XCTAssertTrue(
+            PlaylistBrowserPlaybackHelpers.isCurrentlyPlaying(connectionState: fixture.session.connectionState))
+    }
+
+    // The real failure (#709): Spotify never reports the skip and nothing came in meanwhile. The
+    // bar went back to B as it was when I pressed next, 5 s behind the song.
+    func testWithoutAnyReportTheBarGoesBackToTheSongWhereItHasGotTo() async {
+        let fixture = makeSession()
+        await fixture.session.next()
+        XCTAssertEqual(shownURI(fixture.session), "spotify:track:c")
+
+        let wait = fixture.session.skipPreviewTimeoutTask
+        fixture.clock.advance(by: PlaybackSessionViewModel.skipPreviewTimeout)
+        await wait?.value
+        XCTAssertEqual(shownURI(fixture.session), "spotify:track:b")
         XCTAssertEqual(fixture.session.currentNowPlaying?.positionMilliseconds, 45_000)
+        XCTAssertTrue(
+            PlaylistBrowserPlaybackHelpers.isCurrentlyPlaying(connectionState: fixture.session.connectionState))
+    }
+
+    /// Pauses from the bar while the preview shows, and lets Spotify's page answer the press
+    /// without reporting its new state yet.
+    private static func pauseWhileThePreviewShows(_ session: PlaybackSessionViewModel) async {
+        await session.requestTogglePlayPause()?.value
+        XCTAssertFalse(PlaylistBrowserPlaybackHelpers.isCurrentlyPlaying(connectionState: session.connectionState))
+        XCTAssertEqual(session.currentNowPlaying?.uri, "spotify:track:c")
+        session.handle(.playerCommandFinished(command: "pause", id: session.playPauseRequestSerial))
+    }
+
+    // The real failure (#709): I pause while the bar shows C, and Spotify never reports the skip.
+    // Going back put B on the bar as playing, although I had paused it.
+    func testWithoutAnAnswerGoingBackKeepsAPausePressedMeanwhile() async {
+        let fixture = makeSession()
+        await fixture.session.next()
+        await Self.pauseWhileThePreviewShows(fixture.session)
+
+        let wait = fixture.session.skipPreviewTimeoutTask
+        fixture.clock.advance(by: PlaybackSessionViewModel.skipPreviewTimeout)
+        await wait?.value
+        XCTAssertEqual(shownURI(fixture.session), "spotify:track:b")
+        XCTAssertFalse(
+            PlaylistBrowserPlaybackHelpers.isCurrentlyPlaying(connectionState: fixture.session.connectionState),
+            "the pause I pressed stays on the bar")
+    }
+
+    // The same with a report of B held back from before the pause: the bar shows B, paused.
+    func testAHeldReportFromBeforeAPauseIsShownPaused() async {
+        let fixture = makeSession()
+        await fixture.session.next()
+        fixture.session.handle(.stateChanged(Self.song("b", position: 45_000), isPaused: false, nextTracks: []))
+        await Self.pauseWhileThePreviewShows(fixture.session)
+
+        let wait = fixture.session.skipPreviewTimeoutTask
+        fixture.clock.advance(by: PlaybackSessionViewModel.skipPreviewTimeout)
+        await wait?.value
+        XCTAssertEqual(shownURI(fixture.session), "spotify:track:b")
+        XCTAssertFalse(
+            PlaylistBrowserPlaybackHelpers.isCurrentlyPlaying(connectionState: fixture.session.connectionState))
+
+        // Spotify then reports the pause: it stays paused.
+        fixture.session.handle(.stateChanged(Self.song("b", position: 46_000), isPaused: true, nextTracks: []))
+        XCTAssertFalse(
+            PlaylistBrowserPlaybackHelpers.isCurrentlyPlaying(connectionState: fixture.session.connectionState))
+        XCTAssertEqual(fixture.session.currentNowPlaying?.positionMilliseconds, 46_000)
     }
 
     func testAnotherDeviceTakingOverEndsThePreview() async {
