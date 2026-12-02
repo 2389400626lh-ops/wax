@@ -210,6 +210,16 @@ final class SpotiglassFoundationTests: XCTestCase {
         }
     }
 
+    /// Builds a view's body without naming its type, which the Release test bundle may not be able
+    /// to link (CI's latency job builds it).
+    @MainActor
+    // Kept generic in the Release build too, so its body type is only reached at run time.
+    @inline(never)
+    @_semantics("optimize.sil.specialize.generic.never")
+    private static func build<V: View>(_ view: V) {
+        _ = view.body
+    }
+
     /// Spins the main run loop (where the view model receives changes) until `condition` holds,
     /// however long a busy machine takes.
     @MainActor
@@ -239,7 +249,7 @@ final class SpotiglassFoundationTests: XCTestCase {
         let item = CheckForUpdatesView(updater: throwaway.makeUpdater(), locale: store.appLocale)
         var readTheLanguage = false
         withObservationTracking {
-            _ = item.body
+            Self.build(item)
         } onChange: {
             readTheLanguage = true
         }

@@ -92,7 +92,7 @@ final class SettingsChangeScopeTests: XCTestCase {
         )
         var readTheLanguage = false
         withObservationTracking {
-            _ = commands.body
+            Self.build(commands)
         } onChange: {
             readTheLanguage = true
         }
@@ -123,6 +123,15 @@ final class SettingsChangeScopeTests: XCTestCase {
 
         try other.mutate { $0.appearance.colorScheme = .dark }
         XCTAssertNil(NSApp.appearance)
+    }
+
+    /// Builds the commands' body without naming its type: the Release test bundle can't link the
+    /// type of a body that holds a `tag(_:)` (CI's latency job builds it).
+    // Kept generic in the Release build too, so its body type is only reached at run time.
+    @inline(never)
+    @_semantics("optimize.sil.specialize.generic.never")
+    private static func build<C: Commands>(_ commands: C) {
+        _ = commands.body
     }
 
     /// Runs the main run loop until it has finished a frame, the point where a rebuild held for
