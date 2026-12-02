@@ -224,7 +224,13 @@ extension PlaylistBrowserViewModel {
 
     // MARK: - Spotify Web API round-trips
 
-    func addRowsToPlaylist(_ rows: [TrackRowViewModel], playlistID: String, playlistName: String) async {
+    /// `selectLeftOut` selects the rows whose songs didn't go in after an add stopped part way, on a
+    /// surface with its own selection (search); it returns whether it did. Without it they are
+    /// selected in the open page's list.
+    func addRowsToPlaylist(
+        _ rows: [TrackRowViewModel], playlistID: String, playlistName: String,
+        selectLeftOut: (@MainActor ([TrackRowViewModel]) -> Bool)? = nil
+    ) async {
         let uris = playableURIs(for: rows)
         guard !uris.isEmpty else {
             trackMutationToast = .done(LocalizedText(SpotiglassL10n.string("playlist.mutation.noEligibleTracks")))
@@ -234,7 +240,8 @@ extension PlaylistBrowserViewModel {
         guard await ensureEditAllowed(.addToPlaylist) else { return }
         let session = detailSession
         do {
-            try await api.addTracksToPlaylist(playlistID: playlistID, uris: uris)
+            rememberSnapshotID(
+                try await api.addTracksToPlaylist(playlistID: playlistID, uris: uris), playlistID: playlistID)
             invalidateTracksCache(playlistID: playlistID)
             adjustSidebarTrackCountAfterEdit(playlistID: playlistID, by: uris.count)
             let name = shownPlaylistName(playlistID: playlistID, given: playlistName)
@@ -254,11 +261,10 @@ extension PlaylistBrowserViewModel {
             let name = shownPlaylistName(playlistID: playlistID, given: playlistName)
             // No "try again": sending the same songs again would add the first ones twice. The
             // ones that didn't go in stay selected instead, so adding again finishes it (#711).
-            let selected = selectRowsLeftOut(
-                Array(playlistMutationRows(for: rows).dropFirst(partial.completed)),
-                removedPositions: [],
-                session: session
-            )
+            let leftOut = Array(playlistMutationRows(for: rows).dropFirst(partial.completed))
+            let selected =
+                selectLeftOut.map { $0(leftOut) }
+                ?? selectRowsLeftOut(leftOut, removedPositions: [], session: session)
             trackMutationToast = Self.failureToast(
                 partial, while: "adding songs to a playlist",
                 SpotiglassL10n.format(
@@ -293,7 +299,9 @@ extension PlaylistBrowserViewModel {
         let session = detailSession
 
         do {
-            try await api.addTracksToPlaylist(playlistID: destinationPlaylistID, uris: uris)
+            rememberSnapshotID(
+                try await api.addTracksToPlaylist(playlistID: destinationPlaylistID, uris: uris),
+                playlistID: destinationPlaylistID)
             // The songs are in the destination now, even if taking them out of the source fails.
             adjustSidebarTrackCountAfterEdit(playlistID: destinationPlaylistID, by: uris.count)
             guard
@@ -365,11 +373,12 @@ extension PlaylistBrowserViewModel {
             playlistsByID[sourcePlaylistID]?.snapshotID
             ?? knownPlaylistSummariesByID[sourcePlaylistID]?.snapshotID
         do {
-            try await api.removeTracksFromPlaylist(
+            let newSnapshotID = try await api.removeTracksFromPlaylist(
                 playlistID: sourcePlaylistID,
                 items: removals,
                 snapshotID: snapshotID
             )
+            rememberSnapshotID(newSnapshotID, playlistID: sourcePlaylistID)
         } catch {
             invalidateTracksCache(playlistID: sourcePlaylistID)
             invalidateTracksCache(playlistID: destinationPlaylistID)

@@ -506,6 +506,8 @@ struct TrackOpsMenuItems: View {
     let hasPlaybackDevice: Bool
     /// A non-nil URI enables Copy Spotify URI on surfaces that have one.
     let copyableURI: String?
+    /// A surface with its own selection (search) selects the rows an add left out with it (#711).
+    let selectLeftOut: (@MainActor ([TrackRowViewModel]) -> Bool)?
 
     @EnvironmentObject private var pinnedStore: PinnedItemsStore
 
@@ -519,7 +521,8 @@ struct TrackOpsMenuItems: View {
         artistTargetsOverride: [ArtistTapTarget]? = nil,
         addToQueue: ((String) async -> Void)? = nil,
         hasPlaybackDevice: Bool = false,
-        copyableURI: String? = nil
+        copyableURI: String? = nil,
+        selectLeftOut: (@MainActor ([TrackRowViewModel]) -> Bool)? = nil
     ) {
         self.targets = targets
         self.browserViewModel = browserViewModel
@@ -531,6 +534,7 @@ struct TrackOpsMenuItems: View {
         self.addToQueue = addToQueue
         self.hasPlaybackDevice = hasPlaybackDevice
         self.copyableURI = copyableURI
+        self.selectLeftOut = selectLeftOut
     }
 
     /// The menu's actions. The pin state and the artists each walk every target, and a menu
@@ -726,7 +730,8 @@ struct TrackOpsMenuItems: View {
                         await browserViewModel.addRowsToPlaylist(
                             playlistTargets,
                             playlistID: dest.id,
-                            playlistName: dest.name
+                            playlistName: dest.name,
+                            selectLeftOut: selectLeftOut
                         )
                     }
                 }

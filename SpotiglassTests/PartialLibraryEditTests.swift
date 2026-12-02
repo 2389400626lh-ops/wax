@@ -89,10 +89,14 @@ final class PartialLibraryEditTests: XCTestCase {
 
     /// A move of 101 songs whose add stops after the first batch (#711): the 100 that reached the
     /// destination leave the source, the 101st stays selected, and moving it again finishes the
-    /// move with every song in the destination once and none left in the source.
+    /// move with every song in the destination once and none left in the source. Spotify counts
+    /// a removal's positions in the snapshot it names, so the second removal has to name the
+    /// snapshot the first one made (#893).
     func testMovingAgainAfterAPartialMoveFinishesItWithoutDuplicates() async throws {
         let http = RoutedHTTPClient()
-        var sourceSongs = (0..<101).map { "t\($0)" }
+        var snapshots = ["source-1": (0..<101).map { "t\($0)" }]
+        var currentSnapshot = "source-1"
+        var sourceSongs: [String] { snapshots[currentSnapshot] ?? [] }
         var posts = 0
         var added: [String] = []
         var removedPositions: [[Int]] = []
@@ -104,18 +108,32 @@ final class PartialLibraryEditTests: XCTestCase {
                     return .json(#"{"error":{"status":503,"message":"Service unavailable"}}"#, statusCode: 503)
                 }
                 added += Self.postedURIs(request)
-                return .data(Data(), statusCode: 201)
+                return .json(#"{"snapshot_id": "destination-\#(posts)"}"#, statusCode: 201)
             case "DELETE":
-                let positions = Self.deletedPositions(request)
+                let removal = Self.removal(request)
+                let named = snapshots[removal.snapshotID ?? currentSnapshot] ?? []
+                // Spotify refuses a removal whose songs aren't at those positions in the snapshot
+                // it names. Applying one to a snapshot that changed since isn't needed here.
+                guard removal.snapshotID ?? currentSnapshot == currentSnapshot,
+                    removal.items.allSatisfy({ uri, positions in
+                        positions.allSatisfy { named.indices.contains($0) && "spotify:track:\(named[$0])" == uri }
+                    })
+                else {
+                    return .json(
+                        #"{"error":{"status":400,"message":"Could not remove tracks, please check parameters."}}"#,
+                        statusCode: 400)
+                }
+                let positions = removal.items.flatMap(\.positions).sorted()
                 removedPositions.append(positions)
-                sourceSongs = sourceSongs.enumerated().filter { !positions.contains($0.offset) }.map(\.element)
-                return .json(#"{"snapshot_id": "s3"}"#)
+                currentSnapshot = "source-\(snapshots.count + 1)"
+                snapshots[currentSnapshot] = named.enumerated().filter { !positions.contains($0.offset) }.map(\.element)
+                return .json(#"{"snapshot_id": "\#(currentSnapshot)"}"#)
             default:
                 return Self.listing(request, ids: sourceSongs)
             }
         }
         let client = SpotifyAPIClient(tokenProvider: StaticSpotifyAccessTokenProvider(token: "token"), httpClient: http)
-        let source = PlaylistBrowsingTestFixtures.playlist(id: "source", name: "Source")
+        let source = PlaylistBrowsingTestFixtures.playlist(id: "source", name: "Source", snapshotID: "source-1")
         let destination = PlaylistBrowsingTestFixtures.playlist(id: "destination", name: "Destination")
         let viewModel = PlaylistBrowserViewModel(api: client, cache: DisabledBrowsingCache())
         viewModel.playlistsByID = [source.id: source, destination.id: destination]
@@ -141,8 +159,52 @@ final class PartialLibraryEditTests: XCTestCase {
             viewModel.selectedTrackRows, from: source.id, to: destination.id, destinationName: destination.name)
 
         XCTAssertEqual(added, (0..<101).map { "spotify:track:t\($0)" }, "every song once, none twice")
+        XCTAssertEqual(removedPositions, [Array(0..<100), [0]])
         XCTAssertEqual(sourceSongs, [], "nothing is left in the source")
         XCTAssertEqual(viewModel.trackMutationToast?.text, "Moved 1 track to Destination")
+    }
+
+    /// I search, load more than 100 songs, select 101 and add them to Road Trip: `POST` answers
+    /// 201, then 503 (#711). Search keeps its own selection: the 101st is all that stays selected
+    /// there, and adding the selection again sends only it.
+    func testAddingAgainFromSearchAfterAPartialAddSendsOnlyTheSongThatDidNotGoIn() async {
+        let http = RoutedHTTPClient()
+        var posts = 0
+        var added: [String] = []
+        http.route = { request in
+            guard request.httpMethod == "POST" else { return .json("[]") }
+            posts += 1
+            if posts == 2 {
+                return .json(#"{"error":{"status":503,"message":"Service unavailable"}}"#, statusCode: 503)
+            }
+            added += Self.postedURIs(request)
+            return .data(Data(), statusCode: 201)
+        }
+        let client = SpotifyAPIClient(tokenProvider: StaticSpotifyAccessTokenProvider(token: "token"), httpClient: http)
+        let destination = PlaylistBrowsingTestFixtures.playlist(id: "X", name: "Road Trip")
+        let viewModel = PlaylistBrowserViewModel(api: client, cache: DisabledBrowsingCache())
+        viewModel.playlistsByID = [destination.id: destination]
+        viewModel.sidebarSelection = .search
+        let results = TrackRowViewModel.numberedPlaylistRows(
+            (0..<101).map { PlaylistBrowsingTestFixtures.track(id: "t\($0)") })
+        var selection = TrackStackSelection()
+        selection.selectAll(in: results.map(\.id))
+
+        await viewModel.addRowsToPlaylist(
+            selection.menuTargets(for: results[0], in: results), playlistID: destination.id,
+            playlistName: destination.name, selectLeftOut: { selection.narrow(to: $0.map(\.id)) })
+
+        XCTAssertEqual(
+            viewModel.trackMutationToast?.text,
+            "Added 100 of 101 tracks to Road Trip. The ones that didn't go in are still selected, so add them again.")
+        XCTAssertEqual(selection.ids, [results[100].id])
+
+        await viewModel.addRowsToPlaylist(
+            selection.menuTargets(for: results[100], in: results), playlistID: destination.id,
+            playlistName: destination.name, selectLeftOut: { selection.narrow(to: $0.map(\.id)) })
+
+        XCTAssertEqual(posts, 3)
+        XCTAssertEqual(added, (0..<101).map { "spotify:track:t\($0)" }, "every song once, none twice")
     }
 
     /// When the open page no longer lists the songs where they were picked (another playlist
@@ -602,6 +664,75 @@ final class PartialLibraryEditTests: XCTestCase {
         XCTAssertEqual(liked.first?.name, "Computer Love")
     }
 
+    // MARK: - The snapshot after an edit (#893)
+
+    /// Spotify counts a removal's positions in the snapshot it names. I remove a song, then the
+    /// next one: the second request names the snapshot the first one returned.
+    func testASecondRemovalNamesTheSnapshotTheFirstOneReturned() async {
+        let (viewModel, requests) = Self.openedPlaylistAnsweringSnapshots()
+
+        await viewModel.removeRowsFromPlaylist(
+            [viewModel.selectableDetailTracks![0]], playlistID: "X", playlistName: "Road Trip")
+        await viewModel.removeRowsFromPlaylist(
+            [viewModel.selectableDetailTracks![0]], playlistID: "X", playlistName: "Road Trip")
+
+        XCTAssertEqual(requests().map(\.snapshotID), ["x-1", "x-2"])
+    }
+
+    /// Adding a song makes a new snapshot too: a removal right after it names that one.
+    func testARemovalAfterAnAddNamesTheSnapshotTheAddReturned() async {
+        let (viewModel, requests) = Self.openedPlaylistAnsweringSnapshots()
+
+        await viewModel.addRowsToPlaylist(
+            [TrackRowViewModel(PlaylistBrowsingTestFixtures.track(id: "new"), listPosition: 1)],
+            playlistID: "X", playlistName: "Road Trip")
+        await viewModel.removeRowsFromPlaylist(
+            [viewModel.selectableDetailTracks![0]], playlistID: "X", playlistName: "Road Trip")
+
+        XCTAssertEqual(requests().map(\.snapshotID), ["x-2"])
+    }
+
+    /// Playlist X (snapshot `x-1`, songs `a` and `b`) open, on a stand-in for Spotify where each
+    /// add or removal makes the next snapshot (`x-2`, `x-3`, ...). Returns the removals it got.
+    private static func openedPlaylistAnsweringSnapshots() -> (
+        PlaylistBrowserViewModel, () -> [(snapshotID: String?, items: [(uri: String, positions: [Int])])]
+    ) {
+        let http = RoutedHTTPClient()
+        var songs = ["a", "b"]
+        var snapshot = 1
+        var removals: [(snapshotID: String?, items: [(uri: String, positions: [Int])])] = []
+        http.route = { request in
+            switch request.httpMethod {
+            case "POST":
+                snapshot += 1
+                songs += postedURIs(request).map { $0.replacingOccurrences(of: "spotify:track:", with: "") }
+                return .json(#"{"snapshot_id": "x-\#(snapshot)"}"#, statusCode: 201)
+            case "DELETE":
+                let removal = removal(request)
+                removals.append(removal)
+                let positions = Set(removal.items.flatMap(\.positions))
+                songs = songs.enumerated().filter { !positions.contains($0.offset) }.map(\.element)
+                snapshot += 1
+                return .json(#"{"snapshot_id": "x-\#(snapshot)"}"#)
+            default:
+                return listing(request, ids: songs)
+            }
+        }
+        let client = SpotifyAPIClient(tokenProvider: StaticSpotifyAccessTokenProvider(token: "token"), httpClient: http)
+        let playlist = PlaylistBrowsingTestFixtures.playlist(id: "X", name: "Road Trip", snapshotID: "x-1")
+        let viewModel = PlaylistBrowserViewModel(api: client, cache: DisabledBrowsingCache())
+        viewModel.playlistsByID = [playlist.id: playlist]
+        viewModel.sidebarSelection = .playlist(playlist.id)
+        viewModel.detailSession = 1
+        viewModel.detailState = .loaded(
+            .playlist(
+                PlaylistDetailViewModel(
+                    playlist: PlaylistRowViewModel(playlist),
+                    tracks: TrackRowViewModel.numberedPlaylistRows(
+                        songs.map { PlaylistBrowsingTestFixtures.track(id: $0) }))))
+        return (viewModel, { removals })
+    }
+
     // MARK: - Helpers
 
     /// Shows `playlist` with `songs` rows (`t0`, `t1`, ...) as the open page and returns them.
@@ -621,11 +752,15 @@ final class PartialLibraryEditTests: XCTestCase {
         return body?["uris"] as? [String] ?? []
     }
 
-    /// The positions a removal from a playlist sent, in order.
-    private static func deletedPositions(_ request: URLRequest) -> [Int] {
+    /// The snapshot a removal from a playlist named and the positions it sent for each song.
+    private static func removal(_ request: URLRequest) -> (
+        snapshotID: String?, items: [(uri: String, positions: [Int])]
+    ) {
         let body = request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
-        let items = body?["items"] as? [[String: Any]] ?? []
-        return items.flatMap { $0["positions"] as? [Int] ?? [] }.sorted()
+        let items = (body?["items"] as? [[String: Any]] ?? []).map {
+            (uri: $0["uri"] as? String ?? "", positions: $0["positions"] as? [Int] ?? [])
+        }
+        return (body?["snapshot_id"] as? String, items)
     }
 
     /// A Spotify playlist items page with these track IDs, or the playlist itself.

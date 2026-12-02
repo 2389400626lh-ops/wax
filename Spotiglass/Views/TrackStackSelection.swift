@@ -62,6 +62,18 @@ struct TrackStackSelection: Equatable {
         cursor = id
     }
 
+    /// After an add stopped part way (#711): only `rows`, the ones whose songs didn't go in, stay
+    /// selected, so adding the selection again finishes it. Only while every one of them is
+    /// still selected (the listener hasn't picked others or searched again meanwhile); returns
+    /// whether it narrowed. Not a listener's change, so it doesn't take keyboard focus.
+    mutating func narrow(to rows: [String]) -> Bool {
+        guard !rows.isEmpty, rows.allSatisfy(ids.contains) else { return false }
+        ids = Set(rows)
+        anchor = rows.first
+        cursor = rows.last
+        return true
+    }
+
     /// Drops rows that are no longer listed (new results).
     mutating func keep(only order: [String]) {
         ids.formIntersection(order)

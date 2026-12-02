@@ -211,18 +211,20 @@ final class MockBrowsingAPI: MusicBrowsingProvider {
         try await updatePlaylistHandler?(playlistID, name)
     }
 
-    func addTracksToPlaylist(playlistID: String, uris: [String]) async throws {
+    func addTracksToPlaylist(playlistID: String, uris: [String]) async throws -> String? {
         locked { $0.addTracksCalls.append((playlistID: playlistID, uris: uris)) }
         try await addTracksHandler?(playlistID, uris)
+        return nil
     }
 
     func removeTracksFromPlaylist(
         playlistID: String,
         items: [MusicPlaylistTrackRemoval],
         snapshotID: String?
-    ) async throws {
+    ) async throws -> String? {
         locked { $0.removeTracksCalls.append((playlistID: playlistID, items: items, snapshotID: snapshotID)) }
         try await removeTracksHandler?(playlistID, items, snapshotID)
+        return nil
     }
 
     func saveTracks(ids: [String]) async throws {

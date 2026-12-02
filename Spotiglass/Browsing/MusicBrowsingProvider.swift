@@ -171,12 +171,16 @@ protocol MusicBrowsingProvider {
     // MARK: - Library write ops (mutating)
 
     func updatePlaylist(playlistID: String, name: String) async throws
-    func addTracksToPlaylist(playlistID: String, uris: [String]) async throws
+    /// The add and remove calls return the playlist's new snapshot ID when the service has one
+    /// (Spotify), so the next edit names the playlist as it is after this one (#893).
+    @discardableResult
+    func addTracksToPlaylist(playlistID: String, uris: [String]) async throws -> String?
+    @discardableResult
     func removeTracksFromPlaylist(
         playlistID: String,
         items: [MusicPlaylistTrackRemoval],
         snapshotID: String?
-    ) async throws
+    ) async throws -> String?
     /// Saves a new order for a playlist's rows (`MusicLibraryEdits.reorderPlaylistTracks`).
     /// Returns the playlist's new snapshot ID when the service has one (Spotify).
     func reorderPlaylistTracks(
@@ -249,14 +253,14 @@ extension MusicBrowsingProvider {
     func updatePlaylist(playlistID: String, name: String) async throws {
         throw MusicBrowsingError(unsupportedOperation: "Playlist rename")
     }
-    func addTracksToPlaylist(playlistID: String, uris: [String]) async throws {
+    func addTracksToPlaylist(playlistID: String, uris: [String]) async throws -> String? {
         throw MusicBrowsingError(unsupportedOperation: "Playlist mutation")
     }
     func removeTracksFromPlaylist(
         playlistID: String,
         items: [MusicPlaylistTrackRemoval],
         snapshotID: String?
-    ) async throws {
+    ) async throws -> String? {
         throw MusicBrowsingError(unsupportedOperation: "Playlist mutation")
     }
     func reorderPlaylistTracks(
@@ -275,7 +279,9 @@ extension MusicBrowsingProvider {
         let created = try await createPlaylist(userID: userID, name: name, isPublic: isPublic)
         if !trackURIs.isEmpty {
             do {
-                try await addTracksToPlaylist(playlistID: created.id, uris: trackURIs)
+                if let snapshotID = try await addTracksToPlaylist(playlistID: created.id, uris: trackURIs) {
+                    return created.with(snapshotID: snapshotID)
+                }
             } catch {
                 // The playlist exists now; it is passed on so the browser shows it (#596).
                 let partial = error as? MusicLibraryPartialEditError

@@ -88,7 +88,9 @@ extension AppleMusicBrowsingProvider {
         editor.knownSongStatus(id: id)
     }
 
-    func addTracksToPlaylist(playlistID: String, uris: [String]) async throws {
+    /// Apple Music has no snapshot, so this returns none.
+    @discardableResult
+    func addTracksToPlaylist(playlistID: String, uris: [String]) async throws -> String? {
         let ids = uris.compactMap(AppleMusicItemMapping.songID(fromURI:))
         guard !ids.isEmpty else { throw AppleMusicLibraryEditError.notEditable }
         // Reading a long destination remembers its rows too, which can push the rows being
@@ -104,14 +106,16 @@ extension AppleMusicBrowsingProvider {
         }
         try await editor.addToPlaylist(playlistID: playlistID, songIDs: ids, shownTracks: shownTracks)
         await trackCountCache.forget([playlistID])
+        return nil
     }
 
-    /// `snapshotID` is Spotify's; Apple Music has none.
+    /// `snapshotID` is Spotify's; Apple Music has none, so this returns none.
+    @discardableResult
     func removeTracksFromPlaylist(
         playlistID: String,
         items: [MusicPlaylistTrackRemoval],
         snapshotID: String?
-    ) async throws {
+    ) async throws -> String? {
         let removals = items.compactMap { item in
             AppleMusicItemMapping.songID(fromURI: item.uri).map { (songID: $0, positions: item.positions) }
         }
@@ -125,6 +129,7 @@ extension AppleMusicBrowsingProvider {
         }
         try await editor.removeFromPlaylist(playlistID: playlistID, removals: removals, shownTracks: shownTracks)
         await trackCountCache.forget([playlistID])
+        return nil
     }
 
     /// `snapshotID` is Spotify's; Apple Music has none, so this returns none.

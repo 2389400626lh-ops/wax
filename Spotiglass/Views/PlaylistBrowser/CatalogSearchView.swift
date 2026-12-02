@@ -283,7 +283,8 @@ struct CatalogSearchView: View {
                                         await queueViewModel.addToQueue(uri: uri)
                                     },
                                     hasPlaybackDevice: hasPlaybackDevice,
-                                    copyableURI: track.playableURI
+                                    copyableURI: track.playableURI,
+                                    selectLeftOut: { rows in trackSelection.narrow(to: rows.map(\.id)) }
                                 ))
                         }
                     )
