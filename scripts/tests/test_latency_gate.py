@@ -112,16 +112,13 @@ class MacGateTests(unittest.TestCase):
         self.assertIn("setup failed: the library never loaded", lines)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class LongListTests(unittest.TestCase):
     """CI holds the long-list interactions of LongListScrollCostTests through the probe's `list.*`
     steps (#749), checked here against the real baseline file. The slow times are #683's "before"
     on my Mac mini, in an optimized build of the test."""
 
-    REAL = json.load(open(os.path.join(os.path.dirname(__file__), "..", "latency-baseline.json")))
+    with open(os.path.join(os.path.dirname(__file__), "..", "latency-baseline.json")) as file:
+        REAL = json.load(file)
     LONG_LIST = ["list.scroll", "list.flick", "list.firstClick", "list.click", "list.shiftClick",
                  "list.selectAll"]
 
@@ -148,3 +145,7 @@ class LongListTests(unittest.TestCase):
         # ⌘A took 7.7 s: it never shows within the probe's 3 s.
         failed = self.judge("mac", m("list.selectAll", [], 8))
         self.assertEqual(failed, ["list.selectAll (listed at 92 ms for #694)"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -384,6 +384,12 @@ final class InteractionLatencyProbe {
                     guard let table = probe.trackList() else { return nil }
                     probe.press(.a, [.command])
                     return { (probe.browser?.selectedDetailTrackIDs.count ?? 0) >= table.numberOfRows - 2 }
+                },
+                // `menu.song` right-clicks this playlist next: inside a whole-list selection its
+                // menu would be the one for every song.
+                done: { probe in
+                    probe.browser?.selectedDetailTrackIDs = []
+                    await probe.waitUntil { $0.browser?.selectedDetailTrackIDs.isEmpty != false }
                 }
             ),
             Step(
@@ -1636,7 +1642,7 @@ final class InteractionLatencyProbe {
     /// Untimed, before each click: the long playlist open somewhere in its middle, nothing
     /// selected, and the keyboard in the list or, as in a freshly opened one, in the sidebar.
     /// Where a machine won't move the keyboard there, the try goes ahead without it.
-    private func prepareListClick(keyboard place: ListKeyboard?) async -> Bool {
+    private func prepareListClick(keyboard place: ListKeyboard) async -> Bool {
         guard await showLongPlaylist(), let browser, let table = trackList(), table.numberOfRows > 400 else {
             return false
         }
@@ -1653,7 +1659,6 @@ final class InteractionLatencyProbe {
             switch place {
             case .list: table
             case .sidebar: sidebarPlaylistRow()?.list
-            case nil: nil
             }
         if let keyboard {
             // Right after the page opens SwiftUI can still move the keyboard, so it's handed over
