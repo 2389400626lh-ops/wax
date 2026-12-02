@@ -107,6 +107,7 @@ struct TrackListView<Row: View>: View {
         // handed the table both at once: the table waited for a mouse-up that had already come,
         // and the next click only ended that wait instead of selecting its row (#689).
         let _ = tableFocus.setDoubleClick(doubleClickAction)
+        let _ = tableFocus.setRowOfTrack(rowOfTrack)
         List(selection: liveSelection()) {
             if let headerContent {
                 headerContent
@@ -135,6 +136,10 @@ struct TrackListView<Row: View>: View {
         .listStyle(.inset)
         .environment(\.defaultMinListRowHeight, TrackListRow.listRowHeight)
         .background(TrackListTableFocus.Probe(focus: tableFocus))
+        // VoiceOver's show-menu on a song row opens the table's menu for it (#729): the row has no
+        // menu of its own any more. The same object for the list's whole life, so the rows that
+        // read it don't run again for it.
+        .environment(\.trackListTableMenus, rowActions == nil ? nil : tableFocus)
         .onChange(of: selection) {
             if !selection.isEmpty { tableFocus.focusTable() }
             selectionFeed.announce()
@@ -157,6 +162,13 @@ struct TrackListView<Row: View>: View {
                 // shift-click (artist pages, whose top tracks are few).
                 rowsAboveTracks: headerContent == nil ? .noRows : footerContent == nil ? .allOtherRows : nil
             ))
+    }
+
+    /// The table's row of the song with an id: the header, when there is one, is the first row.
+    private var rowOfTrack: (String) -> Int? {
+        let tracks = tracks
+        let rowsAbove = headerContent == nil ? 0 : 1
+        return { id in tracks.firstIndex { $0.id == id }.map { $0 + rowsAbove } }
     }
 
     /// What a double-click on a selected row does: plays (or pauses) the first selected song.
@@ -204,6 +216,38 @@ final class TrackListTableFocus {
     /// The mouse-down last taken for a double-click. AppKit can hand a held-back mouse-down to
     /// the monitor a second time, and a second run would pause what the first one played.
     private var lastDoubleClick: TimeInterval?
+
+    /// Where a song is in the table, handed in as the list's body runs.
+    private var rowOfTrack: ((String) -> Int?)?
+
+    func setRowOfTrack(_ rowOfTrack: @escaping (String) -> Int?) {
+        self.rowOfTrack = rowOfTrack
+    }
+
+    /// Opens the table's menu for the song with `id`, as a right-click on its row does: VoiceOver's
+    /// show-menu on the row (#729).
+    func showMenu(forTrackID id: String) {
+        guard let table = currentTable(), let window = table.window, let row = rowOfTrack?(id),
+            row < table.numberOfRows
+        else { return }
+        table.scrollRowToVisible(row)
+        let rect = table.rect(ofRow: row)
+        let point = table.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
+        guard
+            let event = NSEvent.mouseEvent(
+                with: .rightMouseDown, location: point, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                eventNumber: 0, clickCount: 1, pressure: 1)
+        else { return }
+        var view = window.contentView?.hitTest(point)
+        while let current = view {
+            if let menu = current.menu(for: event) {
+                NSMenu.popUpContextMenu(menu, with: event, for: current)
+                return
+            }
+            view = current.superview
+        }
+    }
 
     /// What a double-click on a selected row does, handed in as the list's body runs.
     func setDoubleClick(_ action: (() -> Void)?) {
@@ -887,5 +931,17 @@ struct TrackListShiftClick: Equatable {
         leadID = nil
         arrowAnchorID = nil
         selectionSetHere = nil
+    }
+}
+
+/// The table whose menu a song row opens for VoiceOver's show-menu (#729), set by ``TrackListView``.
+private struct TrackListTableMenusKey: EnvironmentKey {
+    static let defaultValue: TrackListTableFocus? = nil
+}
+
+extension EnvironmentValues {
+    var trackListTableMenus: TrackListTableFocus? {
+        get { self[TrackListTableMenusKey.self] }
+        set { self[TrackListTableMenusKey.self] = newValue }
     }
 }

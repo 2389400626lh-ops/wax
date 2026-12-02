@@ -137,6 +137,8 @@ struct TrackListRow: View {
 
     @EnvironmentObject private var pinnedStore: PinnedItemsStore
     @Environment(\.colorScheme) private var colorScheme
+    /// The table that opens this row's menu, for a row that has none of its own (#729).
+    @Environment(\.trackListTableMenus) private var tableMenus
     @State private var isHovering: Bool = false
 
     static func playbackAction(isCurrent: Bool, isPlaying: Bool) -> TrackRowPlaybackAction {
@@ -318,6 +320,8 @@ struct TrackListRow: View {
             return .handled
         }
         .accessibilityElement(children: .combine)
+        // VoiceOver's show-menu (VO-Shift-M) on a row of a track table, whose menu is the table's.
+        .modifier(TrackListRowShowMenuAccessibility(tableMenus: handlesClicks ? nil : tableMenus, trackID: track.id))
         // The only activation used to be a raw double-tap gesture, which SwiftUI
         // never surfaces to assistive technology, and the play button existed
         // only while the pointer hovered. So VoiceOver could read a track but
@@ -500,5 +504,20 @@ struct TrackRowMenuContent<Items: View>: View {
             Divider()
         }
         items()
+    }
+}
+
+/// VoiceOver's show-menu on a row of a ``TrackListView``: the row has no menu of its own, so the
+/// table opens its menu for the row (#729). A row with its own menu has the action already.
+private struct TrackListRowShowMenuAccessibility: ViewModifier {
+    let tableMenus: TrackListTableFocus?
+    let trackID: String
+
+    func body(content: Content) -> some View {
+        if let tableMenus {
+            content.accessibilityAction(.showMenu) { tableMenus.showMenu(forTrackID: trackID) }
+        } else {
+            content
+        }
     }
 }
