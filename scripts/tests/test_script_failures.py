@@ -164,9 +164,9 @@ class ScreenshotMode(Scratch):
         return subprocess.run([str(self.checkout / 'scripts/screenshots.sh'), *args],
                               capture_output=True, text=True, env=env)
 
-    def stub_defaults(self, export_status):
+    def stub_defaults(self, export_status=0, read_status=0, domains='domains) echo "com.apple.finder, com.isaaclins.spotiglass" ;;'):
         write_tool(self.bin, 'defaults', f'echo "$*" >>"{self.defaults_log}"\n'
-                   f'case "$1" in read) exit 0 ;; export) exit {export_status} ;; esac\nexit 0')
+                   f'case "$1" in read) exit {read_status} ;; export) exit {export_status} ;; {domains} esac\nexit 0')
 
     def defaults_calls(self):
         return self.defaults_log.read_text().splitlines() if self.defaults_log.exists() else []
@@ -214,8 +214,8 @@ class ScreenshotMode(Scratch):
         self.assertIn(f'import com.isaaclins.spotiglass {state}/real-defaults.plist', calls)
         self.assertFalse(state.exists())
 
-    def test_start_stops_when_the_backup_fails(self):
-        # Build and staging succeed; only `defaults export` fails for a domain that exists.
+    def stage_a_build(self):
+        """Build and staging succeed; whatever is stubbed next decides how `start` goes on."""
         built = self.checkout / 'build/DerivedData/Build/Products/Debug/Wax.app/Contents/MacOS'
         built.mkdir(parents=True)
         (built.parent / 'Info.plist').write_text(
@@ -228,8 +228,8 @@ class ScreenshotMode(Scratch):
                    'echo "     1 valid identities found"')
         write_tool(self.bin, 'codesign', 'case "$*" in *-d*) echo "TeamIdentifier=TEAM123456" >&2 ;; esac; exit 0')
         write_tool(self.bin, 'open', f'touch "{self.tmp}/launched"; exit 0')
-        self.stub_defaults(export_status=1)
-        result = self.run_script('start', '--with-apple-music')
+
+    def assert_refused_before_launch(self, result):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn('could not back up', result.stderr)
         self.assertTrue(self.made.exists(), 'the failure has to come after the build to replay #600')
@@ -238,6 +238,37 @@ class ScreenshotMode(Scratch):
         self.assertFalse((self.home / 'Library/Application Support/Spotiglass Screenshot Mode').exists(),
                          'it kept owning the backups after refusing')
         self.assertFalse((self.checkout / 'build/screenshot-mode/Wax.app').exists())
+
+    def test_start_stops_when_the_backup_fails(self):
+        # Only `defaults export` fails, for a domain that exists.
+        self.stage_a_build()
+        self.stub_defaults(export_status=1)
+        self.assert_refused_before_launch(self.run_script('start', '--with-apple-music'))
+
+    def test_a_failed_read_of_existing_defaults_is_not_taken_for_none(self):
+        # The read fails, but the domain list still names the real app: stopping later would
+        # delete defaults that were never backed up.
+        self.stage_a_build()
+        self.stub_defaults(read_status=1, export_status=1)
+        self.assert_refused_before_launch(self.run_script('start', '--with-apple-music'))
+
+    def test_a_failed_read_and_domain_list_is_not_taken_for_none(self):
+        self.stage_a_build()
+        self.stub_defaults(read_status=1, export_status=1, domains='domains) exit 1 ;;')
+        self.assert_refused_before_launch(self.run_script('start', '--with-apple-music'))
+
+    def test_defaults_that_did_not_exist_are_deleted_again_at_stop(self):
+        self.stage_a_build()
+        self.stub_defaults(read_status=1, domains='domains) echo "com.apple.finder" ;;')
+        # The checkout has no Spotify stand-in, so start stops at the mock, after the backup step.
+        self.run_script('start', '--with-apple-music')
+        state = self.home / 'Library/Application Support/Spotiglass Screenshot Mode'
+        self.assertEqual((state / 'real-defaults.saved').read_text().strip(), 'absent')
+        self.assertNotIn('export', ' '.join(self.defaults_calls()))
+        result = self.run_script('stop')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('delete com.isaaclins.spotiglass', self.defaults_calls())
+        self.assertFalse(state.exists())
 
 
 if __name__ == '__main__':

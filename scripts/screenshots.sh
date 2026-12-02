@@ -57,6 +57,13 @@ claim_state() {
     mkdir -p "$STATE_DIR"
     echo "$ROOT" >"$STATE_OWNER"
 }
+# True only when the defaults domain list loads and doesn't name the real app's domain.
+real_defaults_absent() {
+    local domains
+    domains="$(defaults domains 2>/dev/null)" || return 1
+    domains=", ${domains//$'\n'/ }, "   # "a, b, c" -> ", a, b, c, "
+    [[ "$domains" != *", $REAL_BUNDLE_ID, "* ]]
+}
 # Gives up ownership once no backup is left to put back.
 release_state_if_unused() {
     if [ ! -f "$REAL_DEFAULTS_MARKER" ] && [ ! -f "$APPEARANCE_BACKUP" ]; then
@@ -143,8 +150,9 @@ start() {
             rm -f "$REAL_DEFAULTS_BACKUP"
             # The marker says what `stop` puts back: "absent" (no defaults yet, so deleting the
             # run's restores them) or "saved" (the backup file). A domain that exists but can't be
-            # exported stops the run here, before the app could write into it.
-            if ! defaults read "$REAL_BUNDLE_ID" >/dev/null 2>&1; then
+            # exported stops the run here, before the app could write into it. A failed read alone
+            # doesn't prove they're absent: only a domain list that loads and leaves it out does.
+            if ! defaults read "$REAL_BUNDLE_ID" >/dev/null 2>&1 && real_defaults_absent; then
                 echo absent >"$REAL_DEFAULTS_MARKER"
             elif defaults export "$REAL_BUNDLE_ID" "$REAL_DEFAULTS_BACKUP" >/dev/null 2>&1 \
                 && [ -s "$REAL_DEFAULTS_BACKUP" ]; then
