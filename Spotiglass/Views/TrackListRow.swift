@@ -362,6 +362,7 @@ struct TrackListRow: View {
                     }
                     .buttonStyle(.spotiglassTextLink)
                     .lineLimit(1)
+                    .trackRowButtonArea()
                 }
             }
         }
@@ -386,6 +387,7 @@ struct TrackListRow: View {
             .buttonStyle(.plain)
             .help(rowPlaybackInvocation.label)
             .accessibilityLabel(rowPlaybackInvocation.label)
+            .trackRowButtonArea()
         } else if isCurrent {
             PlayingWaveformIcon(isPlaying: isPlaying)
                 .frame(maxWidth: .infinity, alignment: .center)
