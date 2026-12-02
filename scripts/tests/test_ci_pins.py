@@ -21,7 +21,9 @@ CI_DOC = ROOT / "docs" / "ci-and-releases.md"
 USES = re.compile(r"^\s*(?:-\s*)?uses:\s*(\S+)(.*)$")
 PINNED = re.compile(r"^[\w.-]+/[\w./-]+@[0-9a-f]{40}$")
 VERSION_COMMENT = re.compile(r"^\s*#\s*v\d+(\.\d+)*\s*$")
-XCODE_VERSION = re.compile(r"xcode-version:\s*'?([\d.]+)'?")
+# Any value in either quote style, so a bump written as "26.7" or a switch to
+# latest-stable still counts as a version that has to agree with the others.
+XCODE_VERSION = re.compile(r"""xcode-version:\s*['"]?([^'"\s#]+)""")
 XCODE_STEP = re.compile(r"name:\s*Select Xcode\s+([\d.]+)")
 
 
@@ -104,6 +106,11 @@ class XcodePinAgrees(unittest.TestCase):
         self.assertIn(f"Xcode {version}", doc, "docs/ci-and-releases.md still names the old Xcode version")
         self.assertIn(f"xcode-version: '{version}'", doc)
         self.assertIn("### Keeping the pins current", doc)
+
+    def test_reads_every_way_of_writing_the_version(self):
+        for line in ("xcode-version: '26.7'", 'xcode-version: "26.7"', "xcode-version: 26.7"):
+            self.assertEqual(XCODE_VERSION.findall(line), ["26.7"], line)
+        self.assertEqual(XCODE_VERSION.findall("xcode-version: latest-stable"), ["latest-stable"])
 
 
 if __name__ == "__main__":
