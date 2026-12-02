@@ -10,17 +10,21 @@ struct LyricsOverlayFocusContainer<Content: View>: NSViewRepresentable {
     let isActive: Bool
     let keymapStore: CommandPaletteKeymapStore?
     let keyboardFocus: LyricsKeyboardFocusProbe?
+    /// Fires when the song or the play state changes; the closed lyrics leave the window then (#704).
+    let songChanges: AnyPublisher<Void, Never>?
 
     init(
         content: Content,
         isActive: Bool,
         keymapStore: CommandPaletteKeymapStore? = nil,
-        keyboardFocus: LyricsKeyboardFocusProbe? = nil
+        keyboardFocus: LyricsKeyboardFocusProbe? = nil,
+        songChanges: AnyPublisher<Void, Never>? = nil
     ) {
         self.content = content
         self.isActive = isActive
         self.keymapStore = keymapStore
         self.keyboardFocus = keyboardFocus
+        self.songChanges = songChanges
     }
 
     func makeNSView(context: Context) -> LyricsOverlayFocusContainerView<Content> {
@@ -30,6 +34,7 @@ struct LyricsOverlayFocusContainer<Content: View>: NSViewRepresentable {
             keymapStore: keymapStore ?? CommandPaletteKeymapStore()
         )
         keyboardFocus?.container = view
+        if let songChanges { view.followSongChanges(songChanges) }
         return view
     }
 
@@ -104,6 +109,8 @@ final class LyricsOverlayFocusContainerView<Content: View>: NSView, FocusedKeyEv
     /// Set once the keyboard is in the lyrics, so a later move elsewhere reads as the user's.
     private var didHoldKeyboardFocus = false
     private var isHideScheduled = false
+    private var songChangeSubscription: AnyCancellable?
+    private var settleTimer: Timer?
 
     init(content: Content, isActive: Bool, keymapStore: CommandPaletteKeymapStore) {
         hostingView = NSHostingView(rootView: content)
@@ -113,13 +120,7 @@ final class LyricsOverlayFocusContainerView<Content: View>: NSView, FocusedKeyEv
         isHidden = !isActive
 
         hostingView.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(hostingView)
-        NSLayoutConstraint.activate([
-            hostingView.leadingAnchor.constraint(equalTo: leadingAnchor),
-            hostingView.trailingAnchor.constraint(equalTo: trailingAnchor),
-            hostingView.topAnchor.constraint(equalTo: topAnchor),
-            hostingView.bottomAnchor.constraint(equalTo: bottomAnchor),
-        ])
+        putLyricsBack()
     }
 
     convenience init(content: Content, isActive: Bool) {
@@ -142,7 +143,12 @@ final class LyricsOverlayFocusContainerView<Content: View>: NSView, FocusedKeyEv
     }
 
     func setActive(_ active: Bool) {
-        if active { isHidden = false } else { hideOnceFadedOut() }
+        if active {
+            putLyricsBack()
+            isHidden = false
+        } else {
+            hideOnceFadedOut()
+        }
         guard overlayIsActive != active else { return }
         overlayIsActive = active
         if active {
@@ -170,6 +176,64 @@ final class LyricsOverlayFocusContainerView<Content: View>: NSView, FocusedKeyEv
     }
 
     private static var fadeOutSeconds: TimeInterval { 0.3 }
+
+    // MARK: Closed lyrics while songs change (#704)
+
+    /// Closed, the lyrics stay built in the window so ⌥⌘L only shows them (#674). But hidden, they
+    /// still follow the player: at the full window size every skip laid out their cover, the
+    /// song's details and Next in Queue in the skip's own frame, 20-30 ms of a 50 ms budget. So
+    /// when the song or the play state changes while they are closed, they leave the window at
+    /// once, before that frame is built, and come back once nothing has changed for
+    /// ``settleSeconds``: catching up then happens in a quiet moment, and ⌥⌘L finds them in place.
+    /// Opening sooner puts them back in its own frame.
+    func followSongChanges(_ changes: AnyPublisher<Void, Never>) {
+        songChangeSubscription = changes.sink { [weak self] in
+            MainActor.assumeIsolated { self?.songDidChange() }
+        }
+    }
+
+    /// How long songs must stay put before the closed lyrics come back. Longer than the gap
+    /// between two skips of a held shortcut, so a run of them pays nothing; short enough that a
+    /// ⌥⌘L a moment after a skip finds them back in place (at 2 s, opening often had to put them
+    /// back in its own frame and took a few ms longer).
+    static var settleSeconds: TimeInterval { 0.5 }
+
+    /// Whether the lyrics' hosting view is in the window. Out of it, SwiftUI doesn't update or lay
+    /// it out.
+    var lyricsAreInWindow: Bool { hostingView.superview === self }
+
+    /// Waits for the songs to settle; the tests run it themselves.
+    var scheduleSettle: (TimeInterval, @escaping @MainActor () -> Void) -> Timer? = { seconds, work in
+        let timer = Timer(timeInterval: seconds, repeats: false) { _ in
+            MainActor.assumeIsolated { work() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        return timer
+    }
+
+    private func songDidChange() {
+        // Open, or still fading out, the lyrics are on screen and follow the song.
+        guard !overlayIsActive, isHidden else { return }
+        if lyricsAreInWindow { hostingView.removeFromSuperview() }
+        settleTimer?.invalidate()
+        settleTimer = scheduleSettle(Self.settleSeconds) { [weak self] in
+            self?.settleTimer = nil
+            self?.putLyricsBack()
+        }
+    }
+
+    private func putLyricsBack() {
+        settleTimer?.invalidate()
+        settleTimer = nil
+        guard !lyricsAreInWindow else { return }
+        addSubview(hostingView)
+        NSLayoutConstraint.activate([
+            hostingView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            hostingView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            hostingView.topAnchor.constraint(equalTo: topAnchor),
+            hostingView.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
+    }
 
     func deactivate() {
         guard overlayIsActive || capturedPreviousResponder else { return }
@@ -524,7 +588,9 @@ struct LyricsOverlayLayer: View {
                     .safeAreaPadding(.bottom, playerBarInset),
                     isActive: immersiveLyricsReady,
                     keymapStore: keymapStore,
-                    keyboardFocus: keyboardFocus
+                    keyboardFocus: keyboardFocus,
+                    songChanges: playback.connectionStatePublisher.dropFirst().map { _ in () }
+                        .eraseToAnyPublisher()
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }

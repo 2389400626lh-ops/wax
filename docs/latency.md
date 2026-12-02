@@ -144,8 +144,8 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 |---|---|---|---|---|
 | `playback.toggle.key` | Space pauses or resumes | 40-48 → 31-34 → 29-31 | 43-50 → 32-36 → 30-38 | #678, #726§ |
 | `playback.toggle.click` | Click the play/pause button | 39-47 → 31-35 → 32-34 | 41-47 → 35-38 → 33-42 | #678, #726§ |
-| `playback.next` | ⇧⌘→ skips to the next song | 37 → 46-48 | 39 → 50-51 | #704 (fixed in #687, was never; over 50 again at the probe's full window size since #801) |
-| `playback.previous` | ⇧⌘← goes back a song | 38 | 39-53 | #704 (was never; shows at once since #687) |
+| `playback.next` | ⇧⌘→ skips to the next song | 37 → 46-48 → 35-36 | 39 → 50-51 → 36-44 | fixed in #687 (was never), at the full window size in #704¶ |
+| `playback.previous` | ⇧⌘← goes back a song | 38 → 33-36 | 39-53 → 35-44 | fixed in #704 (was never; shows at once since #687)¶ |
 | `playback.seek` | ⌘→ jumps ahead in the song | 24-30 → 24-29 | 30-46 → 26-45 | #730 (was never) |
 | `playback.shuffle` | ⌥⌘S turns shuffle on or off | 38-55 → 25-33 | 42-59 → 26-35 | #730 (was never) |
 | `playback.repeat` | ⌥⌘R changes repeat | 41-58 → 25-34 | 44-60 → 26-43 | #730 (was never) |
@@ -237,6 +237,13 @@ Opening takes 28-41 ms. Closed, the lyrics do the same as before, so skipping is
 `playback.previous` had medians of 39-44 ms in those runs (main 38-42), `playback.next` 38-42 ms
 in four of them and 50 ms in the first, right after the load average fell from 48 (main 38-42).
 Their tries that come a frame late are #704's.
+¶ At the full window size the closed lyrics followed every skip: their cover, the song's details
+and Next in Queue were laid out in the skip's own frame, 20-30 ms of it. Now a song or play-state
+change while they are closed takes them out of the window before that frame, and they come back
+half a second after the songs stop changing (#704). Two runs on 2026-12-02, Release 0.8.144, load
+11-35, taking turns with main: Previous median 33.4 and 35.6 ms, checked 34.7 and 44.1 (main 41.4 /
+48.9, 38.7 / 45.6); Next median 36.4 and 35.2, checked 44.0 and 35.9 (main 40.1 / 44.1, 39.9 /
+43.5); ⌥⌘L median 34.8 and 35.4, checked 39.6 and 39.1 (main 35.1 / 37.6, 36.2 / 41.8).
 The last twelve rows (#680) are from three full runs on 2026-12-01, Release 0.8.104, on the same
 Mac mini while it was busy (load 8-46); the other rows ran a few ms slower than above in those runs
 too. A menu counts until it starts showing (see above). The language step checks a word every page
@@ -371,7 +378,7 @@ were measured under 50 on a smaller window before #801 sized it. They're listed 
 
 - ⇧⌘→ pays for the lyrics built ahead and kept in the window while closed (#674): with them off its
   median drops to 33-36 ms, though single tries still reach 48-50. That's the same cost as ⇧⌘←,
-  so #704 tracks both and both come out of `known` with it.
+  so #704 tracked both, and both came out of `known` with its fix.
 - ⌘S isn't the lyrics: with them off it stays at 42-44 ms median. A Time Profiler trace of 80
   presses shows one layout pass of 22-27 ms in the frame that shows the sidebar, almost all of it
   SwiftUI updating the window's view graph at the new width. Wax's own view bodies in that pass

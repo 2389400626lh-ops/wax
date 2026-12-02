@@ -384,6 +384,80 @@ final class LyricsOverlayControllerTests: XCTestCase {
         )
     }
 
+    /// #704: the closed lyrics are built in the window, hidden, and followed every skip: at the
+    /// full window size their cover, the song's details and Next in Queue were laid out in the
+    /// skip's own frame, which pushed Previous and Next a frame late. A song change while they are
+    /// closed takes them out of the window before that frame, so it doesn't run them; they catch
+    /// up once the songs settle, and opening sooner puts them back at once.
+    func testASongChangeDoesNotRunTheClosedLyrics() {
+        let song = ClosedLyricsSong()
+        let changes = PassthroughSubject<Void, Never>()
+        let focusContainer = LyricsOverlayFocusContainerView(
+            content: ClosedLyricsProbe(song: song),
+            isActive: false,
+            keymapStore: CommandPaletteKeymapStore(fileURL: makeCommandPaletteTestsTempSettingsURL())
+        )
+        var settle: (@MainActor () -> Void)?
+        focusContainer.scheduleSettle = { _, work in
+            settle = work
+            return nil
+        }
+        focusContainer.followSongChanges(changes.eraseToAnyPublisher())
+
+        let window = OffscreenTestWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 320, height: 240),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        focusContainer.frame = NSRect(x: 0, y: 0, width: 320, height: 240)
+        focusContainer.autoresizingMask = [.width, .height]
+        window.contentView = focusContainer
+        defer {
+            focusContainer.deactivate()
+            AppKitTestSupport.closeWindowSafely(window)
+        }
+        // Built, closed and hidden, as the window holds them a second after it shows.
+        focusContainer.isHidden = false
+        AppKitTestSupport.settle()
+        focusContainer.isHidden = true
+        AppKitTestSupport.settle()
+        XCTAssertEqual(song.shown, "Song 1")
+
+        // Three skips in a row, each told before the player shows its song.
+        for number in 2...4 {
+            changes.send()
+            song.title = "Song \(number)"
+            AppKitTestSupport.settle()
+        }
+        XCTAssertFalse(focusContainer.lyricsAreInWindow)
+        XCTAssertEqual(song.shown, "Song 1", "the skips ran the closed lyrics")
+
+        // The songs settled: the lyrics come back and catch up, out of any skip's frame.
+        settle?()
+        AppKitTestSupport.settle()
+        XCTAssertTrue(focusContainer.lyricsAreInWindow)
+        XCTAssertEqual(song.shown, "Song 4")
+
+        // ⌥⌘L before the songs settled puts them back in its own frame.
+        changes.send()
+        song.title = "Song 5"
+        AppKitTestSupport.settle()
+        XCTAssertFalse(focusContainer.lyricsAreInWindow)
+        focusContainer.setActive(true)
+        XCTAssertTrue(focusContainer.lyricsAreInWindow)
+        AppKitTestSupport.settle()
+        XCTAssertEqual(song.shown, "Song 5")
+
+        // Open, they follow the song as before.
+        changes.send()
+        song.title = "Song 6"
+        AppKitTestSupport.settle()
+        XCTAssertTrue(focusContainer.lyricsAreInWindow)
+        XCTAssertEqual(song.shown, "Song 6")
+    }
+
     func testLyricsFocusContainerRepresentableLifecycle() {
         let wrapper = LyricsOverlayFocusContainer(
             content: Text("Lyrics"),
@@ -511,6 +585,23 @@ final class LyricsOverlayControllerTests: XCTestCase {
         )
     }
 
+}
+
+@MainActor
+private final class ClosedLyricsSong: ObservableObject {
+    @Published var title = "Song 1"
+    /// The title the lyrics' body last ran with.
+    var shown: String?
+}
+
+/// Stands in for the lyrics: follows the player's song, and notes every time its body runs.
+private struct ClosedLyricsProbe: View {
+    @ObservedObject var song: ClosedLyricsSong
+
+    var body: some View {
+        song.shown = song.title
+        return Text(song.title)
+    }
 }
 
 @MainActor
