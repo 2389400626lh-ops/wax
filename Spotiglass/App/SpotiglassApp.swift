@@ -8,7 +8,13 @@ struct SpotiglassApp: App {
     /// Keeps the unit-test host in the background (#418); a normal launch is untouched.
     @NSApplicationDelegateAdaptor(SpotiglassApplicationDelegate.self) private var applicationDelegate
     @StateObject private var authViewModel: AuthViewModel
-    @StateObject private var settingsStore: SpotiglassSettingsStore
+    /// Held, not observed: every settings edit re-ran this body, every scene and the whole menu
+    /// bar in the click's frame (#796). Only the language shows here, through ``language``.
+    @State private var settingsStore: SpotiglassSettingsStore
+    /// The menu titles and the pop-out window's title follow the app language. Only observed,
+    /// never read.
+    // periphery:ignore
+    @ObservedObject private var language = SpotiglassL10n.languageSignal
     /// Main-window palette state lives in each ``SpotiglassSceneHost``; the
     /// keymap store is the shared persisted dependency.
     @StateObject private var keymapStore: CommandPaletteKeymapStore
@@ -29,6 +35,10 @@ struct SpotiglassApp: App {
     /// The added services and the one on screen (#373), shared by every window, the menu bar
     /// and Settings.
     @StateObject private var serviceStore: MusicServiceStore
+    /// The language the menu titles and the pop-out window's title are built in.
+    private var appLocale: Locale {
+        settingsStore.appLocale
+    }
     /// The narrowest a window gets with the queue closed.
     static let windowMinWidth: CGFloat = 520
     /// The shortest a window gets.
@@ -61,7 +71,7 @@ struct SpotiglassApp: App {
             store = SpotiglassSettingsStore()
         }
         let keymapStore = CommandPaletteKeymapStore(settingsStore: store)
-        _settingsStore = StateObject(wrappedValue: store)
+        _settingsStore = State(initialValue: store)
         _keymapStore = StateObject(wrappedValue: keymapStore)
         let pinningCache: PinnedItemsCache
         if let diskCache = try? SpotifyLocalCache() {
@@ -207,7 +217,7 @@ struct SpotiglassApp: App {
             updater: sparkleUpdater.updater
         )
         .environmentObject(authViewModel)
-        .spotiglassLiveSettings(settingsStore)
+        .spotiglassLanguage(settingsStore)
     }
 
     private var openSettings: OpenWaxSettingsAction {
@@ -239,7 +249,7 @@ struct SpotiglassApp: App {
                 await Task.yield()
                 settingsWindow.prepare { settingsContent }
             }
-            .spotiglassLiveSettings(settingsStore)
+            .spotiglassLanguage(settingsStore)
             .modifier(QueuePanelWindowMinSize())
         }
         .windowResizability(.contentMinSize)
@@ -248,14 +258,14 @@ struct SpotiglassApp: App {
         .commands {
             // The system's own Settings… item opens a `Settings` scene, which this app no longer has.
             CommandGroup(replacing: .appSettings) {
-                Button(SpotiglassL10n.string("app.menu.settings", locale: settingsStore.appLocale)) {
+                Button(SpotiglassL10n.string("app.menu.settings", locale: appLocale)) {
                     openSettings()
                 }
                 .keyboardShortcut(",", modifiers: .command)
             }
             CommandGroup(after: .appInfo) {
-                CheckForUpdatesView(updater: sparkleUpdater.updater)
-                Button(SpotiglassL10n.string("app.menu.openPalette", locale: settingsStore.appLocale)) {
+                CheckForUpdatesView(updater: sparkleUpdater.updater, locale: appLocale)
+                Button(SpotiglassL10n.string("app.menu.openPalette", locale: appLocale)) {
                     sceneRegistry.activeScene?.performMenuCommand(CommandPaletteCommandID.openPalette)
                 }
                 // The palette belongs to a main window: with none open it has nowhere to show (#439).
@@ -273,7 +283,7 @@ struct SpotiglassApp: App {
             // CommandMenu captures its title when the commands tree is
             // resolved. Keep the language in the tree identity so the menu bar
             // is rebuilt for every supported locale, not just its child labels.
-            if settingsStore.settings.appearance.language == .english {
+            if appLocale.identifier == AppLanguage.english.rawValue {
                 SpotiglassMenuCommands(
                     sceneRegistry: sceneRegistry,
                     mainWindowFront: sceneRegistry.mainWindowFront,
@@ -283,7 +293,7 @@ struct SpotiglassApp: App {
                     isSignedIn: isSignedIn,
                     hasPlayback: hasPlayback
                 )
-            } else if settingsStore.settings.appearance.language == .spanish {
+            } else if appLocale.identifier == AppLanguage.spanish.rawValue {
                 SpotiglassMenuCommands(
                     sceneRegistry: sceneRegistry,
                     mainWindowFront: sceneRegistry.mainWindowFront,
@@ -309,7 +319,7 @@ struct SpotiglassApp: App {
         // One window, not a group: opening it again brings it forward (#439). It shows the
         // app-scoped players, so closing it never stops the music.
         Window(
-            SpotiglassL10n.string("lyrics.popOut.windowTitle", locale: settingsStore.appLocale),
+            SpotiglassL10n.string("lyrics.popOut.windowTitle", locale: appLocale),
             id: LyricsPopOutWindow.sceneID
         ) {
             LyricsPopOutRoot(playbackHosts: playbackHosts, serviceStore: serviceStore, keymapStore: keymapStore)
@@ -353,6 +363,12 @@ final class SpotiglassApplicationDelegate: NSObject, NSApplicationDelegate {
     /// people using it, so the host must never come to the front or take keyboard focus (#418).
     /// Setting the policy before launch finishes is what stops the launch-time activation.
     func applicationWillFinishLaunching(_ notification: Notification) {
+        // Before the first window shows, so it opens in the chosen scheme.
+        MainActor.assumeIsolated {
+            if let store = SpotiglassL10n.settingsStore {
+                AppColorScheme.apply(store.settings.appearance.colorScheme)
+            }
+        }
         guard AppMetadata.isRunningUnitTests else { return }
         NSApp.setActivationPolicy(.prohibited)
     }
@@ -422,59 +438,31 @@ final class SpotiglassApplicationDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-extension View {
-    /// The language and colour scheme from Settings, for a window's content. Both change live
-    /// without rebuilding the content: rebuilding the main window replaced its split view and
-    /// every toolbar item, and the window's title bar could then lay out as if it had no
-    /// sidebar, with the sidebar under the window buttons until the next rebuild (#557).
-    func spotiglassLiveSettings(_ settingsStore: SpotiglassSettingsStore) -> some View {
-        modifier(SpotiglassLiveSettings(settingsStore: settingsStore))
-    }
-}
-
-/// Observes the store itself, so the content follows a switch wherever it is hosted.
-private struct SpotiglassLiveSettings: ViewModifier {
-    @ObservedObject var settingsStore: SpotiglassSettingsStore
-    @StateObject private var macOSColorScheme = MacOSColorScheme()
-
-    func body(content: Content) -> some View {
-        content
-            .spotiglassLanguage(settingsStore)
-            // System hands the content macOS's own scheme rather than no preference: after Light or
-            // Dark, no preference turned the window back to macOS's appearance but left the content
-            // drawn in the old scheme until the app was restarted.
-            .preferredColorScheme(
-                settingsStore.settings.appearance.colorScheme.preferredColorScheme ?? macOSColorScheme.current
-            )
-    }
-}
-
-/// Light or dark as macOS has it, kept up to date while the app runs.
+/// Light, Dark or System from Settings, as the appearance of the whole app: every window, sheet
+/// and menu takes it from there in one pass, and System leaves it to macOS, so a change in macOS
+/// while the app runs is followed by AppKit itself (#557).
 @MainActor
-private final class MacOSColorScheme: ObservableObject {
-    @Published private(set) var current: ColorScheme
-    private var observation: NSKeyValueObservation?
-
-    init() {
-        current = Self.colorScheme(of: NSApp.effectiveAppearance)
-        // The app itself never sets an appearance, so its effective one is macOS's.
-        observation = NSApp.observe(\.effectiveAppearance) { [weak self] app, _ in
-            let scheme = Self.colorScheme(of: app.effectiveAppearance)
-            // AppKit changes appearances on the main thread; take it there in the same turn.
-            guard Thread.isMainThread else {
-                DispatchQueue.main.async { MainActor.assumeIsolated { self?.follow(scheme) } }
-                return
-            }
-            MainActor.assumeIsolated { self?.follow(scheme) }
+enum AppColorScheme {
+    static func appearance(for scheme: AppearanceColorScheme) -> NSAppearance? {
+        switch scheme {
+        case .system: nil
+        case .light: NSAppearance(named: .aqua)
+        case .dark: NSAppearance(named: .darkAqua)
         }
     }
 
-    private func follow(_ scheme: ColorScheme) {
-        if current != scheme { current = scheme }
+    /// Called by the store whenever its settings change. Only the store the app uses counts
+    /// (``SpotiglassL10n/settingsStore``), like the language.
+    static func settingsDidChange(in store: SpotiglassSettingsStore) {
+        guard SpotiglassL10n.settingsStore === store else { return }
+        apply(store.settings.appearance.colorScheme)
     }
 
-    nonisolated private static func colorScheme(of appearance: NSAppearance) -> ColorScheme {
-        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .dark : .light
+    static func apply(_ scheme: AppearanceColorScheme) {
+        guard let app = NSApp else { return }
+        let target = appearance(for: scheme)
+        guard app.appearance?.name != target?.name else { return }
+        app.appearance = target
     }
 }
 

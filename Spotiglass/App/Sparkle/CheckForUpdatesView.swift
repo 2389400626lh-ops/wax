@@ -17,14 +17,18 @@ final class CheckForUpdatesViewModel: ObservableObject {
 struct CheckForUpdatesView: View {
     @ObservedObject private var viewModel: CheckForUpdatesViewModel
     private let updater: SPUUpdater
+    /// The menu bar's language, handed in rather than looked up: a lookup would rebuild the item
+    /// in the click's frame on a new language, ahead of the rest of the menu bar (#796).
+    private let locale: Locale
 
-    init(updater: SPUUpdater) {
+    init(updater: SPUUpdater, locale: Locale) {
         self.updater = updater
+        self.locale = locale
         viewModel = CheckForUpdatesViewModel(updater: updater)
     }
 
     var body: some View {
-        Button(SpotiglassL10n.string("app.menu.checkForUpdates")) {
+        Button(SpotiglassL10n.string("app.menu.checkForUpdates", locale: locale)) {
             updater.checkForUpdates()
         }
         .disabled(!viewModel.canCheckForUpdates)

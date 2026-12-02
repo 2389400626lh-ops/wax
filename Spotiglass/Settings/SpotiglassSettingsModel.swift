@@ -159,15 +159,6 @@ enum AppearanceColorScheme: String, Codable, CaseIterable, Equatable {
         case .dark: SpotiglassL10n.string("settings.appearance.scheme.dark")
         }
     }
-
-    /// `nil` follows macOS; otherwise forces the chosen scheme for Spotiglass windows.
-    var preferredColorScheme: ColorScheme? {
-        switch self {
-        case .system: nil
-        case .light: .light
-        case .dark: .dark
-        }
-    }
 }
 
 /// Sizing preset for the immersive lyrics view. Three steps so users can tune for

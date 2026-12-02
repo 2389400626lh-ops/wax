@@ -12,7 +12,10 @@ import Foundation
 @MainActor
 final class SpotiglassSettingsStore: ObservableObject {
     @Published private(set) var settings: SpotiglassSettingsFile {
-        didSet { SpotiglassL10n.settingsDidChange(in: self) }
+        didSet {
+            SpotiglassL10n.settingsDidChange(in: self)
+            AppColorScheme.settingsDidChange(in: self)
+        }
     }
     @Published private(set) var fileURL: URL
     /// The settings file couldn't be read or reloaded; the settings in use stay (#608).
