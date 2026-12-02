@@ -2,6 +2,16 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.122] - 2026-12-02
+
+### Fixed
+
+- In Apple Music mode, a song you unliked and then added back to a playlist with no pending edits could show in the wrong place, at the front, or twice. This lasted until Apple's copy arrived, which can take about half an hour. The song shows once, at the end of the playlist, for the whole time until the library catches up. ([#569](https://github.com/isaaclins/wax/issues/569), [#813](https://github.com/isaaclins/wax/pull/813))
+
+### Behind the scenes
+
+- No test replayed the reads between an unlike and an add back, or a mix of Music app edits with changes from another device. The sequence was not checked on every read. New tests replay both sequences and check every read in between. ([#569](https://github.com/isaaclins/wax/issues/569), [#813](https://github.com/isaaclins/wax/pull/813))
+
 ## [0.8.121] - 2026-12-02
 
 ### Fixed
