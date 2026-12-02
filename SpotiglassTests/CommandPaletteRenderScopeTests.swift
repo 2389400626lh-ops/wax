@@ -78,7 +78,7 @@ final class CommandPaletteRenderScopeTests: XCTestCase {
                 signOutDataCleaner: {}
             )
         )
-        .environmentObject(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
+        .pinnedItemsStore(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
         let controller = ViewTestHost.host(root, size: CGSize(width: 900, height: 640))
         let window = try XCTUnwrap(controller.view.window)
         AppKitTestSupport.activateAppIfNeeded()

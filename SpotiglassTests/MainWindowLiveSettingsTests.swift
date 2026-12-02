@@ -200,7 +200,7 @@ final class MainWindowLiveSettingsTests: XCTestCase {
         .background(RenderedSettingsProbe(rendered: rendered))
         .environmentObject(auth)
         .environmentObject(settings)
-        .environmentObject(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
+        .pinnedItemsStore(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
         .environmentObject(spotifyHost)
         .spotiglassLiveSettings(settings)
         return try showLikeTheMainWindow(root, settings: settings, rendered: rendered)
@@ -250,7 +250,7 @@ final class MainWindowLiveSettingsTests: XCTestCase {
             // RootView gives every screen this space ahead of the library's own items.
             .toolbar { ToolbarSpacer(.flexible) }
             .background(RenderedSettingsProbe(rendered: rendered))
-            .environmentObject(pins)
+            .pinnedItemsStore(pins)
             .environmentObject(settings)
             .environmentObject(LyricsOverlayController())
             .spotiglassLiveSettings(settings)

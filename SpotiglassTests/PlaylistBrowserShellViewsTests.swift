@@ -68,7 +68,7 @@ final class PlaylistBrowserShellViewsTests: XCTestCase {
         let sidebar = PlaylistBrowserSidebar(
             viewModel: browserVM,
             playbackViewModel: playbackVM,
-            libraryRows: [.home],
+            libraryRowOrder: [LibrarySidebarOrder.homeToken],
             likedSongsStubRow: liked,
             playlistSummaryFromRow: summary,
             onLibraryAppear: {},
@@ -76,7 +76,7 @@ final class PlaylistBrowserShellViewsTests: XCTestCase {
             moveLibraryRows: { _, _ in },
             pinDroppedTransfers: { _ in false }
         )
-        .environmentObject(store)
+        .pinnedItemsStore(store)
         ViewTestHost.host(sidebar, size: CGSize(width: 280, height: 480))
         XCTAssertNoThrow(try sidebar.inspect().find(text: "Library"))
         XCTAssertNoThrow(try sidebar.inspect().find(text: "Daily"))
@@ -118,7 +118,7 @@ final class PlaylistBrowserShellViewsTests: XCTestCase {
         store.bind(userID: "u1")
         store.pin(item)
         let row = PinnedSidebarLibraryRow(item: item, isSelected: false)
-            .environmentObject(store)
+            .pinnedItemsStore(store)
         ViewTestHost.host(row, size: CGSize(width: 240, height: 44))
         XCTAssertNoThrow(try row.inspect().find(text: "Pinned"))
     }
@@ -164,7 +164,7 @@ final class PlaylistBrowserShellViewsTests: XCTestCase {
             commandPaletteManager: palette,
             signOut: {}
         )
-        .environmentObject(store)
+        .pinnedItemsStore(store)
         .environmentObject(LyricsOverlayController())
         .environmentObject(try ViewTestHost.makeSettingsStore())
         let controller = ViewTestHost.host(view, size: CGSize(width: 960, height: 640))
@@ -206,7 +206,7 @@ final class PlaylistBrowserShellViewsTests: XCTestCase {
                 signOut: {}
             )
         }
-        .environmentObject(store)
+        .pinnedItemsStore(store)
         .environmentObject(try ViewTestHost.makeSettingsStore())
         .environmentObject(LyricsOverlayController())
         let controller = ViewTestHost.host(view, size: CGSize(width: 1_040, height: 680))
@@ -258,7 +258,7 @@ final class PlaylistBrowserShellViewsTests: XCTestCase {
         let sidebar = PlaylistBrowserSidebar(
             viewModel: browserVM,
             playbackViewModel: playbackVM,
-            libraryRows: [.home],
+            libraryRowOrder: [LibrarySidebarOrder.homeToken],
             likedSongsStubRow: liked,
             playlistSummaryFromRow: { row in
                 MusicPlaylistSummary(
@@ -272,7 +272,7 @@ final class PlaylistBrowserShellViewsTests: XCTestCase {
             moveLibraryRows: { _, _ in },
             pinDroppedTransfers: { _ in false }
         )
-        .environmentObject(store)
+        .pinnedItemsStore(store)
         ViewTestHost.host(sidebar, size: CGSize(width: 280, height: 520))
         XCTAssertNoThrow(try sidebar.inspect().find(text: "Library"))
     }
@@ -334,7 +334,7 @@ final class PlaylistBrowserShellViewsTests: XCTestCase {
             commandPaletteManager: palette,
             signOut: {}
         )
-        .environmentObject(store)
+        .pinnedItemsStore(store)
         .environmentObject(settings)
         .environmentObject(lyricsOverlay)
         let controller = ViewTestHost.host(view, size: CGSize(width: 1_100, height: 720), measuresLayout: true)
@@ -521,7 +521,7 @@ final class PlaylistBrowserShellViewsTests: XCTestCase {
             commandPaletteManager: CommandPaletteManager(),
             signOut: {}
         )
-        .environmentObject(store)
+        .pinnedItemsStore(store)
         .environmentObject(settings)
         .environmentObject(LyricsOverlayController())
         let size = CGSize(width: 1_100, height: SpotiglassApp.windowMinHeight)

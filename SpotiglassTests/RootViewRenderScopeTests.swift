@@ -30,7 +30,7 @@ final class RootViewRenderScopeTests: XCTestCase {
         let view = RootView(commandPaletteManager: palette, playbackHost: playbackHost)
             .environmentObject(try ViewTestHost.makeSettingsStore())
             .environmentObject(auth)
-            .environmentObject(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
+            .pinnedItemsStore(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
         ViewBodyTally.counts = [:]
         ViewTestHost.host(view, size: CGSize(width: 720, height: 520))
         let shown = await AppKitTestSupport.settle(until: { (ViewBodyTally.counts?["RootView"] ?? 0) > 0 })

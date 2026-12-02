@@ -153,7 +153,7 @@ final class CollectionContextMenuTests: XCTestCase {
         let store = PinnedItemsStore(cache: InMemoryPinnedItemsCache())
         let card = try XCTUnwrap(viewModel.homeQuickAccessCards.first { $0.id == ownPlaylist.id })
         let tile = HomeQuickAccessTile(card: card, browserViewModel: viewModel) {}
-            .environmentObject(store)
+            .pinnedItemsStore(store)
         ViewTestHost.host(tile)
 
         try tile.inspect().find(button: pinTitle).tap()
@@ -166,7 +166,7 @@ final class CollectionContextMenuTests: XCTestCase {
         let store = PinnedItemsStore(cache: InMemoryPinnedItemsCache())
         let card = try XCTUnwrap(viewModel.homeQuickAccessCards.first { $0.id == ownPlaylist.id })
         let tile = HomeQuickAccessTile(card: card, browserViewModel: viewModel) {}
-            .environmentObject(store)
+            .pinnedItemsStore(store)
         ViewTestHost.host(tile)
 
         try tile.inspect().find(button: deleteTitle).tap()
@@ -184,7 +184,7 @@ final class CollectionContextMenuTests: XCTestCase {
         let store = PinnedItemsStore(cache: InMemoryPinnedItemsCache())
         let card = try XCTUnwrap(HomeMediaCard(recentlyPlayed: recentlyPlayedTrack()))
         let view = HomeMediaCardView(card: card, browserViewModel: viewModel, openArtist: { _ in }) {}
-            .environmentObject(store)
+            .pinnedItemsStore(store)
         ViewTestHost.host(view)
 
         try view.inspect().find(button: pinTitle).tap()
@@ -203,7 +203,7 @@ final class CollectionContextMenuTests: XCTestCase {
             browserViewModel: makeBrowserViewModel(),
             openArtist: { opened.append($0) }
         ) {}
-        .environmentObject(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
+        .pinnedItemsStore(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
         ViewTestHost.host(view)
 
         try view.inspect().find(button: "Steve Lacy").tap()
@@ -218,7 +218,7 @@ final class CollectionContextMenuTests: XCTestCase {
         let view = HomeMediaCardView(card: card, browserViewModel: makeBrowserViewModel(), openArtist: { _ in }) {
             openedAlbum = true
         }
-        .environmentObject(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
+        .pinnedItemsStore(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
         ViewTestHost.host(view)
 
         try view.inspect().find(text: "Oh yeah?").find(ViewType.Button.self, relation: .parent).tap()
@@ -241,7 +241,7 @@ final class CollectionContextMenuTests: XCTestCase {
         ) {
             opened = true
         }
-        .environmentObject(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
+        .pinnedItemsStore(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
         ViewTestHost.host(view)
 
         try view.inspect().find(text: "Spotify").find(ViewType.Button.self, relation: .parent).tap()
@@ -353,7 +353,7 @@ final class CollectionContextMenuTests: XCTestCase {
             playbackViewModel: playbackViewModel,
             playlistSummaryFromRow: { _ in self.ownPlaylist }
         )
-        .environmentObject(store)
+        .pinnedItemsStore(store)
         let host = ViewTestHost.host(sidebar, size: CGSize(width: 320, height: 400))
 
         // The row's name turns into the rename field, filled with the current name.

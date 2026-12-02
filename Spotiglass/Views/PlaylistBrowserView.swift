@@ -14,7 +14,16 @@ struct PlaylistBrowserView: View {
     var lyricsViewModel: ImmersiveLyricsViewModel { lyricsViewModelHolder.object }
     /// The player's device, kept here because Play, Shuffle and Add to Queue depend on it.
     @State var playbackDeviceID: String?
-    @EnvironmentObject var pinnedStore: PinnedItemsStore
+    /// Not observed: the sidebar observes the pins it shows, and the rest of the browser only
+    /// acts on them. Observing them here rendered the whole browser, its page and every visible
+    /// row on every pin (#797).
+    @Environment(\.pinnedItemsStoreReference) private var pinnedStoreReference
+    var pinnedStore: PinnedItemsStore {
+        guard let pinnedStoreReference else {
+            preconditionFailure("PlaylistBrowserView needs .pinnedItemsStore(_:) above it")
+        }
+        return pinnedStoreReference
+    }
     @EnvironmentObject var lyricsOverlay: LyricsOverlayController
     @Environment(\.spotiglassLocale) private var spotiglassLocale
     /// Not `@AppStorage`: that re-ran this whole body on every write to the defaults, and AppKit
@@ -179,14 +188,10 @@ struct PlaylistBrowserView: View {
             PlaylistBrowserSidebar(
                 viewModel: viewModel,
                 playbackViewModel: playbackViewModel,
-                libraryRows: libraryRows,
-                pinnedBindingFailed: pinnedStore.didFailToBind,
+                libraryRowOrder: libraryRowOrder,
                 retryPinnedBinding: {
                     Task { await bindPinnedStoreToCurrentUser() }
                 },
-                pinnedFileNotice: pinnedStore.fileNotice,
-                pinnedKeptCopy: pinnedStore.copyNamedInFileNotice,
-                dismissPinnedKeptCopy: { pinnedStore.dismissKeptCopyNotice() },
                 likedSongsStubRow: likedSongsStubRow,
                 playlistSummaryFromRow: playlistSummaryFromRow,
                 onLibraryAppear: { syncLibraryRowOrder() },
@@ -464,14 +469,19 @@ struct PlaylistBrowserView: View {
                 guard let results = state.currentValue else { return }
                 pinnedStore.fillMissingPlaylistArtwork(from: results.playlists)
             }
-            .onChange(of: pinnedStore.items) { _, _ in
-                // Auth teardown detaches this scene before clearing account-bound
-                // pins. Do not let that published clear rebind browser callbacks
-                // after the palette has been reset.
-                guard commandPaletteManager.isSignedIn else { return }
-                syncTrackSelectionMenuState()
-                syncLibraryRowOrder()
-                bindCommandPalette(queueVisible: queueVisibleBinding, lyricsPresented: isLyricsPresentedBinding)
+            .background {
+                PinnedItemsChangeObserver(onItemsChange: {
+                    // Auth teardown detaches this scene before clearing account-bound
+                    // pins. Do not let that published clear touch the menu state
+                    // after the palette has been reset.
+                    guard commandPaletteManager.isSignedIn else { return }
+                    syncTrackSelectionMenuState()
+                    // The sidebar already shows a new pin in its place (`libraryRows` puts pins the
+                    // order doesn't know yet where the sync will), so storing the order waits for
+                    // that frame: setting it renders the whole browser (#797). The palette isn't
+                    // bound again either: its pin actions read the store when they run.
+                    MainRunLoop.afterThisFrame { syncLibraryRowOrder() }
+                })
             }
     }
 

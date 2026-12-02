@@ -135,7 +135,6 @@ struct TrackListRow: View {
     /// Built lazily so closures don't fire until the menu opens.
     var trackOpsMenuItems: (() -> AnyView)? = nil
 
-    @EnvironmentObject private var pinnedStore: PinnedItemsStore
     @Environment(\.colorScheme) private var colorScheme
     /// The table that opens this row's menu, for a row that has none of its own (#729).
     @Environment(\.trackListTableMenus) private var tableMenus
@@ -198,18 +197,14 @@ struct TrackListRow: View {
         TrackRowVisualState.resolve(isSelected: isSelected, isCurrent: isCurrent)
     }
 
-    private var isTrackPinned: Bool {
+    private static func isPinned(_ track: TrackRowViewModel, in store: PinnedItemsStore) -> Bool {
         guard let spotifyTrackID = track.spotifyTrackID else { return false }
-        return pinnedStore.isPinned(spotifyID: spotifyTrackID, kind: .track)
+        return store.isPinned(spotifyID: spotifyTrackID, kind: .track)
     }
 
-    private var showsPinnedBadge: Bool {
-        isTrackPinned
-    }
-
-    private var accessibilityStatusSuffix: String {
+    private func accessibilityStatusSuffix(isPinned: Bool) -> String {
         var suffix = isCurrent ? SpotiglassL10n.string("browser.trackRow.nowPlaying") : ""
-        if showsPinnedBadge {
+        if isPinned {
             suffix += ", \(SpotiglassL10n.string("browser.pinned"))"
         }
         // The badge ("Explicit", "Unavailable", "Episode", "Local") was drawn as
@@ -227,6 +222,17 @@ struct TrackListRow: View {
     }
 
     var body: some View {
+        // Whether this song is pinned, read on its own: a pin of anything else leaves the row
+        // alone, where observing the pins rendered every visible row on each one (#797).
+        PinnedValueReader(
+            fallback: false,
+            value: { [track] store in Self.isPinned(track, in: store) },
+            content: { isPinned in rowContent(isPinned: isPinned) }
+        )
+    }
+
+    @ViewBuilder
+    private func rowContent(isPinned: Bool) -> some View {
         #if DEBUG
             let _ = ViewBodyTally.record("TrackListRow:\(track.id)")
             // What the row shows of the player, so a test can tell a row came in with the current state.
@@ -239,7 +245,7 @@ struct TrackListRow: View {
 
             ArtworkView(url: track.artworkURL, size: TrackRowMetrics.artworkSize)
                 .overlay(alignment: .topTrailing) {
-                    if showsPinnedBadge {
+                    if isPinned {
                         PinnedBadge(scale: .compact)
                             .accessibilityElement()
                     }
@@ -339,7 +345,7 @@ struct TrackListRow: View {
                 track.title,
                 track.subtitle,
                 track.durationText,
-                accessibilityStatusSuffix
+                accessibilityStatusSuffix(isPinned: isPinned)
             )
         )
     }

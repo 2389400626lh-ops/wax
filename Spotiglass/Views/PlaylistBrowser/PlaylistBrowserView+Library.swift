@@ -77,16 +77,24 @@ extension PlaylistBrowserView {
             existing = LibraryRowOrderStore.load(userID: userID) ?? existing
             libraryRowOrderSeededUserID = userID
         }
-        libraryRowOrder = PlaylistBrowserLibraryActions.libraryRowOrderAfterSync(
+        let synced = PlaylistBrowserLibraryActions.libraryRowOrderAfterSync(
             existing: existing,
             visiblePinnedItemIDs: visiblePinnedLibraryItems.map(\.id)
         )
-        persistLibraryRowOrder()
+        // A new pin shows already: `libraryRows` puts a pin the order doesn't know yet where this
+        // puts it. Setting the state for it anyway rendered the whole browser a second time on
+        // every pin (#797). Another account's order does change what shows, and an unpinned
+        // item's place is dropped, so pinning it again puts it after the other pins, not back
+        // where it was.
+        if existing != libraryRowOrder || !libraryRowOrder.allSatisfy(synced.contains) {
+            libraryRowOrder = synced
+        }
+        persistLibraryRowOrder(synced)
     }
 
-    func persistLibraryRowOrder() {
+    func persistLibraryRowOrder(_ order: [String]? = nil) {
         guard let userID = pinnedStore.boundUserID else { return }
-        LibraryRowOrderStore.save(libraryRowOrder, userID: userID)
+        LibraryRowOrderStore.save(order ?? libraryRowOrder, userID: userID)
     }
 
     /// Applies a native `List.onMove` reorder of the Library section. The row
@@ -103,9 +111,9 @@ extension PlaylistBrowserView {
         persistLibraryRowOrder()
     }
 
-    /// Drag-to-pin drop on the sidebar. New pins append to the store; the
-    /// `pinnedStore.items` onChange then runs `syncLibraryRowOrder()`, which
-    /// inserts the new token at the end of the pins group (above Home).
+    /// Drag-to-pin drop on the sidebar. New pins append to the store and show at
+    /// the end of the pins group (above Home); after that frame the browser's
+    /// pins observer runs `syncLibraryRowOrder()`, which stores them there.
     func pinDroppedTransfers(_ transfers: [PinnedItemTransfer]) -> Bool {
         var pinnedAny = false
         for transfer in transfers where pinnedStore.pin(transfer.item) {

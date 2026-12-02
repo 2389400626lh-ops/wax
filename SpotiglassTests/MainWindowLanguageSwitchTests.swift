@@ -649,7 +649,7 @@ final class MainWindowLanguageSwitchTests: XCTestCase {
                 provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI()), playbackSession: playback),
             hasPlaybackDevice: false
         )
-        .environmentObject(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
+        .pinnedItemsStore(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
         ViewTestHost.host(view, size: CGSize(width: 900, height: 600))
         ViewTestHost.assertFindText(english, in: view)
 

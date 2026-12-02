@@ -12,8 +12,10 @@ struct PlaybackValueReader<Value: Equatable, Content: View>: View {
     private let value: () -> Value
     private let changes: AnyPublisher<Value, Never>
     private let content: (Value) -> Content
-    /// The value the body last showed. Setting a different one re-runs the body.
-    @State private var shown: Value
+    /// The value the body last drew. A reference, so the body can note it without running again.
+    @State private var drawn = DrawnValue<Value>()
+    /// Bumped when a change differs from what was drawn, which runs the body again.
+    @State private var revision = 0
 
     /// - Parameters:
     ///   - value: The value now.
@@ -26,17 +28,30 @@ struct PlaybackValueReader<Value: Equatable, Content: View>: View {
         self.value = value
         self.changes = changes
         self.content = content
-        _shown = State(initialValue: value())
     }
 
     var body: some View {
-        // Read fresh rather than from `shown`, so a parent that hands in new rows is never one
-        // change behind. Reading `shown` is what ties this body to the player.
-        let _ = shown
-        content(value())
+        // Read fresh, so a parent that hands in new rows is never one change behind. Reading
+        // `revision` is what ties this body to the player.
+        let _ = revision
+        let current = value()
+        // Compared against what was drawn, not against the first value this view was built with:
+        // a view kept across pages (a page header going from one playlist to the next) was built
+        // for the first one, and a change back to that value was dropped (#834).
+        let _ = drawn.note(current)
+        content(current)
             .onReceive(changes) { newValue in
-                if newValue != shown { shown = newValue }
+                if newValue != drawn.value { revision &+= 1 }
             }
+    }
+}
+
+/// What a ``PlaybackValueReader`` last drew. Not observed: noting it must not run the body again.
+private final class DrawnValue<Value> {
+    private(set) var value: Value?
+
+    func note(_ value: Value) {
+        self.value = value
     }
 }
 

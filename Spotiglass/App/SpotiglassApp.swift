@@ -13,7 +13,10 @@ struct SpotiglassApp: App {
     /// keymap store is the shared persisted dependency.
     @StateObject private var keymapStore: CommandPaletteKeymapStore
     @StateObject private var sceneRegistry = SpotiglassSceneRegistry()
-    @StateObject private var pinnedStore: PinnedItemsStore
+    /// Held, not observed: the scene and its menus read nothing from the pins, and a
+    /// `@StateObject` here ran this whole body again, menu bar included, on every pin (#797).
+    /// The views that show pins observe the store themselves.
+    @State private var pinnedStore: PinnedItemsStore
     @StateObject private var equalizerEngine: AudioEqualizerEngine
     /// The Spotify Web Playback SDK is account-scoped, so its model, commander
     /// and hidden web view live for the lifetime of the app rather than a
@@ -67,8 +70,8 @@ struct SpotiglassApp: App {
             SpotiglassLog.info(SpotiglassLog.persistence, "Using in-memory pinned-items cache")
             pinningCache = InMemoryPinnedItemsCache()
         }
-        _pinnedStore = StateObject(
-            wrappedValue: PinnedItemsStore(cache: pinningCache, aliases: AppleMusicPinAliases()) { pinID in
+        _pinnedStore = State(
+            initialValue: PinnedItemsStore(cache: pinningCache, aliases: AppleMusicPinAliases()) { pinID in
                 AppleMusicArtworkRegistry.shared.url(forItemKey: pinID, size: AppleMusicItemMapping.ArtworkSize.cover)
             })
         let authVM: AuthViewModel
@@ -227,7 +230,7 @@ struct SpotiglassApp: App {
             )
             .environmentObject(authViewModel)
             .environmentObject(settingsStore)
-            .environmentObject(pinnedStore)
+            .pinnedItemsStore(pinnedStore)
             .environmentObject(playbackHosts.spotify)
             .environment(\.openWaxSettings, openSettings)
             // After the window is on screen, so it doesn't hold up the launch; once built,

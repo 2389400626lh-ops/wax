@@ -21,7 +21,7 @@ final class RootViewTests: XCTestCase {
         return RootView(commandPaletteManager: palette, playbackHost: playbackHost)
             .environmentObject(try ViewTestHost.makeSettingsStore())
             .environmentObject(auth)
-            .environmentObject(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
+            .pinnedItemsStore(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
     }
 
     func testSignedOutShowsConnectChrome() throws {
@@ -130,7 +130,7 @@ final class RootViewTests: XCTestCase {
                 signOutDataCleaner: {}
             )
         )
-        .environmentObject(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
+        .pinnedItemsStore(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
         ViewTestHost.host(root)
         // SwiftUI applies each change on a later pass of the run loop, however late (#535).
         XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { playbackHost.playbackViewModel.refusesNewPlayback }))
@@ -174,7 +174,7 @@ final class RootViewTests: XCTestCase {
                 initialState: .signedOut
             )
         )
-        .environmentObject(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
+        .pinnedItemsStore(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
         ViewTestHost.host(root, size: CGSize(width: 720, height: 520))
         await AppKitTestSupport.settle()
 
@@ -240,7 +240,7 @@ final class RootViewTests: XCTestCase {
         )
         .environmentObject(settings)
         .environmentObject(auth)
-        .environmentObject(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
+        .pinnedItemsStore(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
         let seen = SeenByWindow()
         ViewTestHost.host(WindowUpdateProbe(services: services, auth: auth, seen: seen) { root })
 
@@ -440,7 +440,7 @@ final class RootViewTests: XCTestCase {
                 signOutDataCleaner: {}
             )
         )
-        .environmentObject(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
+        .pinnedItemsStore(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
         try assertPaletteIsModal(
             over: root,
             palette: { registry.activeScene?.commandPaletteManager },
@@ -527,7 +527,7 @@ final class RootViewPinsAfterAddingTests: XCTestCase {
         )
         .environmentObject(settings)
         .environmentObject(auth)
-        .environmentObject(pinned)
+        .pinnedItemsStore(pinned)
         ViewTestHost.host(root, size: CGSize(width: 1100, height: 700))
         return pinned
     }
@@ -686,7 +686,7 @@ final class RootViewToolbarLayoutTests: XCTestCase {
         )
         .environmentObject(settings)
         .environmentObject(auth)
-        .environmentObject(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
+        .pinnedItemsStore(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
         let controller = ViewTestHost.host(root, size: CGSize(width: 1100, height: 700))
         let window = try XCTUnwrap(controller.view.window)
         FrameViewLayoutReentry.watch(window)

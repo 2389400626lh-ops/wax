@@ -45,7 +45,7 @@ final class DetailSurfaceRegressionTests: XCTestCase {
             openArtist: { _ in },
             loadMoreAlbums: {}
         )
-        .environmentObject(pinnedStore())
+        .pinnedItemsStore(pinnedStore())
 
         ViewTestHost.host(view, size: CGSize(width: 800, height: 700))
         XCTAssertNoThrow(
@@ -101,7 +101,7 @@ final class DetailSurfaceRegressionTests: XCTestCase {
             openArtist: { _ in },
             loadMoreAlbums: {}
         )
-        .environmentObject(pinnedStore())
+        .pinnedItemsStore(pinnedStore())
         ViewTestHost.host(view, size: CGSize(width: 800, height: 700))
 
         let table = try view.inspect().find(TrackListView<PlaybackValueReader<TrackRowPlaybackMark, TrackListRow>>.self)
@@ -152,7 +152,7 @@ final class DetailSurfaceRegressionTests: XCTestCase {
                 )
             }
         )
-        .environmentObject(pinnedStore())
+        .pinnedItemsStore(pinnedStore())
         let controller = ViewTestHost.host(view, size: CGSize(width: 700, height: 300))
         XCTAssertTrue(
             AppKitTestSupport.pumpRunLoop(until: { (Self.firstTableView(in: controller.view)?.numberOfRows ?? 0) > 0 }),
@@ -365,10 +365,10 @@ final class DetailSurfaceRegressionTests: XCTestCase {
         )
 
         let views: [AnyView] = [
-            AnyView(playlistView(detail: playlist).environmentObject(store)),
-            AnyView(playlistView(detail: album).environmentObject(store)),
-            AnyView(playlistView(detail: likedSongs).environmentObject(store)),
-            AnyView(artistView(detail: artist).environmentObject(store)),
+            AnyView(playlistView(detail: playlist).pinnedItemsStore(store)),
+            AnyView(playlistView(detail: album).pinnedItemsStore(store)),
+            AnyView(playlistView(detail: likedSongs).pinnedItemsStore(store)),
+            AnyView(artistView(detail: artist).pinnedItemsStore(store)),
         ]
         for view in views {
             ViewTestHost.tearDownAll()
@@ -422,7 +422,7 @@ final class DetailSurfaceRegressionTests: XCTestCase {
                 rowContentKey: AnyHashable("list")
             )
         }
-        .environmentObject(pinnedStore())
+        .pinnedItemsStore(pinnedStore())
         let controller = ViewTestHost.host(view, size: CGSize(width: 700, height: 400), takesClicks: true)
         let window = try XCTUnwrap(controller.view.window)
         // Hosting sizes the window to the list, which wants next to no room.
@@ -595,7 +595,7 @@ final class DetailSurfaceRegressionTests: XCTestCase {
 
         for (surface, view) in surfaces {
             let controller = ViewTestHost.host(
-                view.environmentObject(pinnedStore()), size: CGSize(width: 900, height: 700))
+                view.pinnedItemsStore(pinnedStore()), size: CGSize(width: 900, height: 700))
             let window = try XCTUnwrap(controller.view.window)
             defer { AppKitTestSupport.closeWindowSafely(window) }
             window.title = "AXTestSongMenu-\(surface)"

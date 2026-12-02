@@ -28,7 +28,13 @@ protocol PinnedItemAliasResolving: AnyObject {
 /// signing in / out across accounts) keeps each account's pins isolated.
 @MainActor
 final class PinnedItemsStore: ObservableObject {
-    @Published private(set) var items: [PinnedItem] = []
+    @Published private(set) var items: [PinnedItem] = [] {
+        didSet { didChange.send() }
+    }
+    /// Fires after the pins changed, or what counts as one pin did (an Apple Music alias was
+    /// learned). Unlike `objectWillChange` it fires once the new state can be read, so a view
+    /// can read one value from it and run again only when that value changes (#797).
+    let didChange = PassthroughSubject<Void, Never>()
     /// True when the account lookup that the pinned list depends on failed, so
     /// an empty list means "could not load" rather than "no pins". The sidebar
     /// uses this to offer a retry instead of rendering as if the user had never
@@ -424,7 +430,10 @@ final class PinnedItemsStore: ObservableObject {
             let known = aliases.knownAliases(ofPinID: item.id, checkingAlbum: false)
             if !known.isEmpty { found[item.id] = known }
         }
-        if !applyLookedUpAliases(found) { objectWillChange.send() }
+        if !applyLookedUpAliases(found) {
+            objectWillChange.send()
+            didChange.send()
+        }
     }
 
     /// Records looked-up IDs (an empty list marks a pin as checked) and merges duplicates.

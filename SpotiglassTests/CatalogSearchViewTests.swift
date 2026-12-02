@@ -102,7 +102,7 @@ final class CatalogSearchViewTests: XCTestCase {
             browserViewModel: browserViewModel,
             sourcePlaylistID: nil
         )
-        .environmentObject(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
+        .pinnedItemsStore(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
 
         XCTAssertNoThrow(try menu.inspect().find(text: SpotiglassL10n.string("browser.addToPlaylist")))
         XCTAssertThrowsError(
@@ -136,7 +136,7 @@ final class CatalogSearchViewTests: XCTestCase {
             ),
             hasPlaybackDevice: false
         )
-        .environmentObject(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
+        .pinnedItemsStore(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
 
         ViewTestHost.host(view, size: CGSize(width: 900, height: 600))
         ViewTestHost.assertFindLocalizedText("search.category.all", in: view)

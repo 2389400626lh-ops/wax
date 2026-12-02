@@ -294,8 +294,40 @@ final class ListDetailViewsTests: XCTestCase {
             isPlaying: false,
             store: store
         )
-        ViewTestHost.host(view, size: CGSize(width: 640, height: 56))
-        XCTAssertNoThrow(try view.inspect().find(text: "Pinned to sidebar"))
+        let controller = ViewTestHost.host(view, size: CGSize(width: 640, height: 56))
+        // Read from the row on screen: the row reads its pin through the environment (#797),
+        // which an offline inspection of the view doesn't carry.
+        let window = try XCTUnwrap(controller.view.window)
+        window.makeKeyAndOrderFront(nil)
+        let pinnedLabel = ViewTestHost.localizedString("browser.pinned")
+        let elements = try AppKitTestSupport.settledAccessibilityElements(in: window) {
+            $0.contains { $0.contains(pinnedLabel) }
+        }
+        XCTAssertTrue(elements.contains { $0.contains(pinnedLabel) }, "the row says it is pinned: \(elements)")
+    }
+
+    /// A row on screen hears its own song being pinned, with nothing above it observing the pins.
+    func testTrackListRowShowsAPinMadeWhileItIsOnScreen() throws {
+        let track = trackRow(id: "t6", title: "Later Pin", explicit: false)
+        let store = pinnedStore()
+        let controller = ViewTestHost.host(
+            trackListRow(track: track, trackNumber: 6, isCurrent: false, isPlaying: false, store: store),
+            size: CGSize(width: 640, height: 56)
+        )
+        let window = try XCTUnwrap(controller.view.window)
+        window.makeKeyAndOrderFront(nil)
+        let pinnedLabel = ViewTestHost.localizedString("browser.pinned")
+        let before = try AppKitTestSupport.settledAccessibilityElements(in: window) {
+            $0.contains { $0.contains("Later Pin") }
+        }
+        XCTAssertFalse(before.contains { $0.contains(pinnedLabel) }, "not pinned yet: \(before)")
+
+        store.pin(try XCTUnwrap(track.pinnedTrackItem()))
+
+        let after = try AppKitTestSupport.settledAccessibilityElements(in: window) {
+            $0.contains { $0.contains(pinnedLabel) }
+        }
+        XCTAssertTrue(after.contains { $0.contains(pinnedLabel) }, "the row says it is pinned now: \(after)")
     }
 
     // MARK: - Track operations menu
@@ -320,7 +352,7 @@ final class ListDetailViewsTests: XCTestCase {
             onRequestCreatePlaylist: { requestedRows = $0 },
             onRequestLibraryContinuation: { continuationSeed = $0 }
         )
-        .environmentObject(pinnedStore())
+        .pinnedItemsStore(pinnedStore())
 
         ViewTestHost.host(view)
         XCTAssertNoThrow(try view.inspect().find(text: SpotiglassL10n.string("browser.addToPlaylist")))
@@ -359,7 +391,7 @@ final class ListDetailViewsTests: XCTestCase {
             browserViewModel: browserViewModel,
             sourcePlaylistID: nil
         )
-        .environmentObject(pinnedStore())
+        .pinnedItemsStore(pinnedStore())
 
         ViewTestHost.host(view)
         let label = SpotiglassL10n.format(
@@ -393,7 +425,7 @@ final class ListDetailViewsTests: XCTestCase {
                 sourcePlaylistID: nil,
                 copyableURI: "spotify:track:one"
             )
-            .environmentObject(pinnedStore())
+            .pinnedItemsStore(pinnedStore())
             ViewTestHost.host(view)
             return view
         }
@@ -414,7 +446,7 @@ final class ListDetailViewsTests: XCTestCase {
             browserViewModel: browserViewModel,
             sourcePlaylistID: SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID
         )
-        .environmentObject(pinnedStore())
+        .pinnedItemsStore(pinnedStore())
 
         ViewTestHost.host(view)
         XCTAssertNoThrow(
@@ -450,7 +482,7 @@ final class ListDetailViewsTests: XCTestCase {
             sourcePlaylistID: source.id,
             onRequestCreatePlaylist: { _ in }
         )
-        .environmentObject(pinnedStore())
+        .pinnedItemsStore(pinnedStore())
 
         ViewTestHost.host(view)
         XCTAssertNoThrow(try view.inspect().find(text: SpotiglassL10n.string("browser.moveToPlaylist")))
@@ -485,7 +517,7 @@ final class ListDetailViewsTests: XCTestCase {
                         targets: [row], browserViewModel: browserViewModel,
                         openArtist: openArtist, addToQueue: addToQueue,
                         hasPlaybackDevice: true, copyableURI: row.playableURI
-                    ).environmentObject(store)),
+                    ).pinnedItemsStore(store)),
                 true
             ),
             (
@@ -495,7 +527,7 @@ final class ListDetailViewsTests: XCTestCase {
                         targets: [row], browserViewModel: browserViewModel,
                         openArtist: openArtist, addToQueue: addToQueue,
                         hasPlaybackDevice: true, copyableURI: row.playableURI
-                    ).environmentObject(store)),
+                    ).pinnedItemsStore(store)),
                 true
             ),
             (
@@ -505,7 +537,7 @@ final class ListDetailViewsTests: XCTestCase {
                         targets: [row], browserViewModel: browserViewModel,
                         openArtist: openArtist, addToQueue: addToQueue,
                         hasPlaybackDevice: true, copyableURI: row.playableURI
-                    ).environmentObject(store)),
+                    ).pinnedItemsStore(store)),
                 true
             ),
             (
@@ -515,7 +547,7 @@ final class ListDetailViewsTests: XCTestCase {
                         targets: [row], browserViewModel: browserViewModel,
                         openArtist: openArtist, addToQueue: addToQueue,
                         hasPlaybackDevice: true, copyableURI: row.playableURI
-                    ).environmentObject(store)),
+                    ).pinnedItemsStore(store)),
                 true
             ),
             (
@@ -526,7 +558,7 @@ final class ListDetailViewsTests: XCTestCase {
                         openArtist: openArtist,
                         artistTargetsOverride: [ArtistTapTarget(id: "ar1", name: "Artist")],
                         copyableURI: row.playableURI
-                    ).environmentObject(store)),
+                    ).pinnedItemsStore(store)),
                 false
             ),
         ]
@@ -573,7 +605,7 @@ final class ListDetailViewsTests: XCTestCase {
             selection: Binding(get: { selection }, set: { selection = $0 })
         )
         .frame(width: 640, height: 400)
-        .environmentObject(store)
+        .pinnedItemsStore(store)
         ViewTestHost.host(view, size: CGSize(width: 640, height: 400))
         XCTAssertNoThrow(try view.inspect().find(text: "Track 1"))
     }
@@ -593,7 +625,7 @@ final class ListDetailViewsTests: XCTestCase {
             selection: Binding(get: { selection }, set: { selection = $0 })
         )
         .frame(width: 800, height: 600)
-        .environmentObject(store)
+        .pinnedItemsStore(store)
         let controller = ViewTestHost.host(view, size: CGSize(width: 800, height: 600))
         XCTAssertTrue(
             AppKitTestSupport.pumpRunLoop(until: {
@@ -639,7 +671,7 @@ final class ListDetailViewsTests: XCTestCase {
                 cache: MockBrowsingCache()
             )
         )
-        .environmentObject(pinnedStore())
+        .pinnedItemsStore(pinnedStore())
         ViewTestHost.host(view, size: CGSize(width: 720, height: 520))
         XCTAssertNoThrow(try view.inspect().find(text: "Deep Focus"))
         XCTAssertNoThrow(try view.inspect().find(text: "Track pt1"))
@@ -663,7 +695,7 @@ final class ListDetailViewsTests: XCTestCase {
                 cache: MockBrowsingCache()
             )
         )
-        .environmentObject(pinnedStore())
+        .pinnedItemsStore(pinnedStore())
         ViewTestHost.host(view, size: CGSize(width: 720, height: 400))
         XCTAssertNoThrow(try view.inspect().find(text: "No tracks"))
     }
@@ -684,7 +716,7 @@ final class ListDetailViewsTests: XCTestCase {
                 cache: MockBrowsingCache()
             )
         )
-        .environmentObject(pinnedStore())
+        .pinnedItemsStore(pinnedStore())
         ViewTestHost.host(view, size: CGSize(width: 720, height: 400))
         XCTAssertNoThrow(try view.inspect().find(text: "Liked Songs"))
     }
@@ -694,7 +726,7 @@ final class ListDetailViewsTests: XCTestCase {
     func testArtistDetailContentHeaderTracksAndAlbums() throws {
         let detail = sampleArtistDetail(canLoadMore: false)
         let view = artistDetailContent(detail: detail)
-            .environmentObject(pinnedStore())
+            .pinnedItemsStore(pinnedStore())
         ViewTestHost.host(view, size: CGSize(width: 800, height: 700))
         let inspected = try view.inspect()
         XCTAssertNoThrow(try inspected.find(text: "Sample Artist"))
@@ -717,7 +749,7 @@ final class ListDetailViewsTests: XCTestCase {
                 XCTAssertEqual(rows.map(\.id), [detail.tracks[0].id])
             }
         )
-        .environmentObject(pinnedStore())
+        .pinnedItemsStore(pinnedStore())
 
         ViewTestHost.host(view)
         XCTAssertNoThrow(
@@ -733,7 +765,7 @@ final class ListDetailViewsTests: XCTestCase {
     func testArtistDetailContentSinglesAndLoadMore() throws {
         let detail = sampleArtistDetail(canLoadMore: true, loadingMore: false)
         let view = artistDetailContent(detail: detail)
-            .environmentObject(pinnedStore())
+            .pinnedItemsStore(pinnedStore())
         ViewTestHost.host(view, size: CGSize(width: 800, height: 800))
         XCTAssertNoThrow(try view.inspect().find(text: "Singles"))
         XCTAssertNoThrow(try view.inspect().find(text: "Hit Single"))
@@ -743,7 +775,7 @@ final class ListDetailViewsTests: XCTestCase {
     func testArtistDetailContentLoadingMoreAlbums() throws {
         let detail = sampleArtistDetail(canLoadMore: true, loadingMore: true)
         let view = artistDetailContent(detail: detail)
-            .environmentObject(pinnedStore())
+            .pinnedItemsStore(pinnedStore())
         ViewTestHost.host(view, size: CGSize(width: 800, height: 800))
         XCTAssertNoThrow(try view.inspect().find(text: "Loading more releases..."))
     }
@@ -751,7 +783,7 @@ final class ListDetailViewsTests: XCTestCase {
     func testArtistDetailContentUsesTheSharedShelfForEveryReleaseGroup() throws {
         let detail = sampleArtistDetail(canLoadMore: false, allReleaseGroups: true)
         let view = artistDetailContent(detail: detail)
-            .environmentObject(pinnedStore())
+            .pinnedItemsStore(pinnedStore())
         ViewTestHost.host(view, size: CGSize(width: 800, height: 1000))
         let inspected = try view.inspect()
 
@@ -867,7 +899,7 @@ extension ListDetailViewsTests {
             tracksSurfaceID: surfaceID,
             isSelected: isSelected
         )
-        .environmentObject(store)
+        .pinnedItemsStore(store)
     }
 
     fileprivate func sampleArtistDetail(

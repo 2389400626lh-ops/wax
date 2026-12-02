@@ -691,7 +691,7 @@ final class LongListScrollCostTests: XCTestCase {
             commandPaletteManager: CommandPaletteManager(),
             signOut: {}
         )
-        .environmentObject(store)
+        .pinnedItemsStore(store)
         .environmentObject(LyricsOverlayController())
         .modifier(OptionalLanguage(store: language))
         ViewBodyTally.counts = [:]

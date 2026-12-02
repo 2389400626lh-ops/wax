@@ -73,7 +73,7 @@ final class PlaylistBrowserChromeViewsTests: XCTestCase {
                 )
             }
         )
-        .environmentObject(store)
+        .pinnedItemsStore(store)
         ViewTestHost.host(content, size: CGSize(width: 320, height: 400))
         XCTAssertNoThrow(try content.inspect().find(text: "One"))
     }
@@ -102,7 +102,7 @@ final class PlaylistBrowserChromeViewsTests: XCTestCase {
             playbackViewModel: playbackVM,
             playlistSummaryFromRow: summary
         )
-        .environmentObject(store)
+        .pinnedItemsStore(store)
         ViewTestHost.host(loading)
         XCTAssertNoThrow(try loading.inspect().find(text: "Loading playlists..."))
 
@@ -113,7 +113,7 @@ final class PlaylistBrowserChromeViewsTests: XCTestCase {
             playbackViewModel: playbackVM,
             playlistSummaryFromRow: summary
         )
-        .environmentObject(store)
+        .pinnedItemsStore(store)
         ViewTestHost.host(error)
         XCTAssertNoThrow(try error.inspect().find(text: "Oops"))
     }
@@ -126,7 +126,7 @@ final class PlaylistBrowserChromeViewsTests: XCTestCase {
         store.bind(userID: "test-user")
         store.pin(pin)
         let row = PinnedSidebarLibraryRow(item: pin, isSelected: true)
-            .environmentObject(store)
+            .pinnedItemsStore(store)
         ViewTestHost.host(row)
         XCTAssertNoThrow(try row.inspect().find(text: "Pinned Mix"))
     }
