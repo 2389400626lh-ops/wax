@@ -388,13 +388,17 @@ final class InteractionLatencyProbe {
                 id: "list.shiftDown",
                 title: "Shift-↓ after a shift-click in a long playlist",
                 prepare: { await $0.prepareUpwardRange() },
-                start: { probe in probe.pressInTrackList(.downArrow, [.shift]) }
+                // It shrinks the range from the top, as a plain table does (#718).
+                start: { probe in
+                    probe.pressInTrackList(.downArrow, [.shift], expecting: (probe.shiftClickRows?.count ?? 0) - 1)
+                }
             ),
             Step(
                 id: "list.down",
                 title: "↓ after a shift-click in a long playlist",
                 prepare: { await $0.prepareUpwardRange() },
-                start: { probe in probe.pressInTrackList(.downArrow) }
+                // It selects the song below the clicked one alone (#718).
+                start: { probe in probe.pressInTrackList(.downArrow, expecting: 1) }
             ),
             Step(
                 id: "list.clickAfterRange",
@@ -841,13 +845,19 @@ final class InteractionLatencyProbe {
             await step.finish(self)
         }
         await step.done(self)
-        // Says in the report where a click was the table selecting the row itself.
+        // Says in the report where the table made the selection a click would have made, for the
+        // click itself or for the range an arrow key starts from.
         let selectedByTheTable =
             clicksReachTheList == false
-            && ["list.firstClick", "list.click", "list.shiftClick", "list.clickAfterRange"].contains(step.id)
+            && [
+                "list.firstClick", "list.click", "list.shiftClick", "list.shiftDown", "list.down",
+                "list.clickAfterRange",
+            ]
+            .contains(step.id)
         return InteractionLatency.Measurement(
             id: step.id,
-            title: step.title + (selectedByTheTable ? " (selected by the table: clicks don't reach it here)" : ""),
+            title: step.title
+                + (selectedByTheTable ? " (the table made the selection: clicks don't reach the list here)" : ""),
             milliseconds: times,
             timedOut: problems.count,
             problems: problems
@@ -1755,12 +1765,17 @@ final class InteractionLatencyProbe {
         return true
     }
 
-    /// Presses `key` with the list holding the keyboard; shown once the selection changed.
-    private func pressInTrackList(_ key: Key, _ modifiers: NSEvent.ModifierFlags = []) -> (() -> Bool)? {
+    /// Presses `key` with the list holding the keyboard; shown once `count` songs are selected.
+    /// Where clicks don't reach the list the table made the range, and the key goes on from the
+    /// table's own idea of it: shown once the selection changed.
+    private func pressInTrackList(_ key: Key, _ modifiers: NSEvent.ModifierFlags = [], expecting count: Int)
+        -> (() -> Bool)?
+    {
         guard let browser, let table = trackList(), window?.firstResponder === table else { return nil }
         let before = browser.selectedDetailTrackIDs
         press(key, modifiers)
-        return { browser.selectedDetailTrackIDs != before }
+        if clicksReachTheList == false { return { browser.selectedDetailTrackIDs != before } }
+        return { browser.selectedDetailTrackIDs != before && browser.selectedDetailTrackIDs.count == count }
     }
 
     /// Scrolls the long list, untimed, so `row` is in the middle of what it shows.

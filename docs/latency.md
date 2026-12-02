@@ -79,20 +79,20 @@ test's arrow keys do (#718); the click lands below the range. The test's right-c
 shows the list moved. The test holds every frame of a whole flick to 50 ms; the probe holds the
 first one.
 
-Measured on 2026-12-02, Release build of 0.8.118, Mac mini M4 with other builds running. Median
-and checked time in ms:
+Measured on 2026-12-02, Release build of 0.8.118, Mac mini M4 with other builds running, two runs
+(a range where they differ). Median and checked time in ms:
 
 | Interaction | Median | Checked |
 |---|---|---|
 | `list.scroll` | 31 | 34 |
 | `list.flick` | 40 | 41 |
-| `list.firstClick` | 44 | 44 |
+| `list.firstClick` | 44-47 | 44-54 |
 | `list.click` | 40 | 41 |
-| `list.shiftClick` | 54 | 57 |
-| `list.shiftDown` | 44 | 46 |
-| `list.down` | 52 | 61 |
-| `list.clickAfterRange` | 59 | 69 |
-| `list.selectAll` | 84 | 93 |
+| `list.shiftClick` | 53-54 | 55-57 |
+| `list.shiftDown` | 44-46 | 46-58 |
+| `list.down` | 52-56 | 61-67 |
+| `list.clickAfterRange` | 59-63 | 69-71 |
+| `list.selectAll` | 77-84 | 78-93 |
 | `menu.song` | 18 | 21 |
 
 On CI's runner, as `LongListScrollCostTests` found, a click posted to the app's event queue doesn't
@@ -105,9 +105,10 @@ one run so far (46 and 140 ms) and have half again on top (69 and 210 ms). ↓, 
 click after a range aren't timed there yet (`null`): their first CI report sets them.
 
 #694 has ⌘A at 7.7 s and a shift-click over 30 songs at 98 ms in the test's 2,000-song playlist.
-Here ⌘A and the shift-click are still over 50 ms. Going from a range back to one song, with ↓ or
-a click, is too (#837). The first click was at 61 ms checked in an earlier run the same night, so
-it stays listed with #689 until a quiet Mac gets it under 40.
+Here ⌘A and the shift-click are still over 50 ms. Going from a range back to one song, with ↓ or a
+click, is too, and shift-↓ reached 58 ms checked in one of the two runs (#837). The first click
+was at 61 ms checked in an earlier run the same night, so it stays listed with #689 until a quiet
+Mac gets it under 40.
 
 ## In CI
 
