@@ -370,7 +370,8 @@ runs of 8 tries each, load 5-8, median / checked): ⇧⌘→ 46-48 / 50-51 ms, �
 were measured under 50 on a smaller window before #801 sized it. They're listed again:
 
 - ⇧⌘→ pays for the lyrics built ahead and kept in the window while closed (#674): with them off its
-  median drops to 33-36 ms, though single tries still reach 48-50. That's the same cost as ⇧⌘← and is fixed with it in #704.
+  median drops to 33-36 ms, though single tries still reach 48-50. That's the same cost as ⇧⌘←,
+  so #704 tracks both and both come out of `known` with it.
 - ⌘S isn't the lyrics: with them off it stays at 42-44 ms median. A Time Profiler trace of 80
   presses shows one layout pass of 22-27 ms in the frame that shows the sidebar, almost all of it
   SwiftUI updating the window's view graph at the new width. Wax's own view bodies in that pass
