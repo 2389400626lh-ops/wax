@@ -50,10 +50,11 @@ xcodebuild -project "$PROJECT" -scheme "$SCHEME" -parallelizeTargets \
   CODE_SIGNING_ALLOWED=NO ENABLE_BITCODE=NO DEBUG_INFORMATION_FORMAT=dwarf \
   COMPILER_INDEX_STORE_ENABLE=YES INDEX_ENABLE_DATA_STORE=YES >&2
 
-# --index-store-path implies --skip-build: periphery reads this checkout's index
-# and never touches its shared cache folder.
+# With --index-store-path (and --skip-build, which it implies; periphery warns
+# unless it is spelled out) periphery reads this checkout's index and never
+# touches its shared cache folder.
 scan=(periphery scan --project "$PROJECT" --schemes "$SCHEME" --targets "$SCHEME"
-  --index-store-path "$DERIVED_DATA/Index.noindex/DataStore")
+  --skip-build --index-store-path "$DERIVED_DATA/Index.noindex/DataStore")
 
 if ((ALL)); then
   exec "${scan[@]}"
