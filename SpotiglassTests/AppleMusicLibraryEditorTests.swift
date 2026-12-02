@@ -3589,4 +3589,86 @@ final class AppleMusicCrossingPlaylistEditsTests: XCTestCase {
         let shown = try await between.read.value.map(\.name)
         XCTAssertEqual(shown, ["C"], "the read from partway through the removal")
     }
+
+    // MARK: - #569
+
+    /// [A, B] with nothing pending. I unlike A (Music takes it out of every playlist), then add A
+    /// back to this playlist through the API. Every read until the library has both shows A once,
+    /// at the end.
+    func testASongUnlikedThenAddedBackToAPlaylistWithNothingPendingShowsOnceAtTheEnd() async throws {
+        try library("A", "B")
+        try await expectShown(["A", "B"])
+        try await provider.removeSavedTracks(ids: [songA])
+        try await expectShown(["B"], "A left the playlist with the library")
+
+        try await add(songA)
+
+        try library("A", "B")
+        try await expectShown(["B", "A"], "a read from before both edits")
+        try library("B")
+        try await expectShown(["B", "A"], "a read with the unlike but not the add")
+        try library("B", "A")
+        try await expectShown(["B", "A"], "the library has caught up")
+        try await expectShown(["B", "A"])
+    }
+
+    /// The same when this Mac's library already left A out by the time I add it back: a read
+    /// that started before the unlike and ends after the add still shows A once, at the end.
+    func testASongUnlikedThenAddedBackAfterTheLibraryLeftItOutShowsOnceAtTheEnd() async throws {
+        try library("A", "B")
+        try await expectShown(["A", "B"])
+        try await provider.removeSavedTracks(ids: [songA])
+        try library("B")
+        try await expectShown(["B"], "the library has the unlike")
+
+        try await add(songA)
+
+        try library("A", "B")
+        try await expectShown(["B", "A"], "a read from before both edits")
+        try library("B")
+        try await expectShown(["B", "A"], "a read with the unlike but not the add")
+        try library("B", "A")
+        try await expectShown(["B", "A"], "the library has caught up")
+    }
+
+    /// The same with A in the playlist twice: Music takes both copies out, and A shows once.
+    func testASongListedTwiceUnlikedThenAddedBackShowsOnceAtTheEnd() async throws {
+        try library("A", "B", "A")
+        try await provider.removeSavedTracks(ids: [songA])
+        try await expectShown(["B"], "both copies left the playlist with the library")
+
+        try await add(songA)
+
+        try library("A", "B", "A")
+        try await expectShown(["B", "A"], "a read from before both edits")
+        try library("B")
+        try await expectShown(["B", "A"], "a read with the unlike but not the add")
+        try library("B", "A")
+        try await expectShown(["B", "A"], "the library has caught up")
+    }
+
+    /// [A, B]. I add C through the Music app, E arrives from another device, I remove C, F arrives
+    /// from another device, I remove B. Every read with the rows from elsewhere shows [A, E, F].
+    func testMusicAppEditsMixedWithRowsFromElsewhereKeepEveryRemoval() async throws {
+        knowSongB()
+        knowSongCOnlyByItsPersistentID()
+        try library("A", "B")
+        try await add(songC)
+        try libraryRows(["A", "B", "E"])
+        try await expectShown(["A", "B", "E", "C"], "E from elsewhere, my add of C not in yet")
+        try await remove(songC, at: 3)
+        try libraryRows(["A", "B", "E", "F"])
+        try await expectShown(["A", "B", "E", "F"], "F from elsewhere")
+        try await remove(songB, at: 1)
+
+        try libraryRows(["A", "B", "E", "F"])
+        try await expectShown(["A", "E", "F"], "a read with none of my edits")
+        try libraryRows(["A", "B", "C", "E", "F"])
+        try await expectShown(["A", "E", "F"], "a read with my add of C but not its two removals")
+        try libraryRows(["A", "B", "E", "F"])
+        try await expectShown(["A", "E", "F"], "a read with the add and the removal of C")
+        try libraryRows(["A", "E", "F"])
+        try await expectShown(["A", "E", "F"], "the library has caught up")
+    }
+
 }
