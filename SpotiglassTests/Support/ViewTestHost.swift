@@ -39,8 +39,10 @@ enum AppKitTestSupport {
     /// ``settle(passes:)`` for async tests. Their body runs inside a main-actor job, and the
     /// synchronous barrier never lets other main-actor work (or the main queue) run however long
     /// it turns: this one suspends after each pass so that work runs too, before a check that
-    /// something did NOT happen. Swift picks it in every async context, so an async test can't
-    /// settle without it by accident.
+    /// something did NOT happen. Swift picks it wherever the call can await: in an async test
+    /// itself and in its async helpers. A synchronous helper called from an async test still gets
+    /// the synchronous barrier, so a helper that settles before such a check must be async and
+    /// await this one (#695).
     static func settle(passes: Int = 3) async {
         for _ in 0..<passes {
             settleRunLoop(passes: 1)

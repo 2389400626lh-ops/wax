@@ -155,25 +155,26 @@ final class WindowResizeCostTests: XCTestCase {
     }
 
     /// One step of a window manager's animated resize: the new size, then the frame AppKit saves.
-    private func resize(_ window: NSWindow, toWidth width: CGFloat, height: CGFloat) {
+    private func resize(_ window: NSWindow, toWidth width: CGFloat, height: CGFloat) async {
         window.setContentSize(NSSize(width: width, height: height))
         window.layoutIfNeeded()
         ViewTestHost.appStorageDefaults.set(window.frameDescriptor, forKey: Self.frameKey)
         // As in a window manager's animated resize, the run loop turns between steps, so every
-        // update this step started lands before the next one.
-        AppKitTestSupport.settle()
+        // update this step started lands before the next one, main-actor work included.
+        await AppKitTestSupport.settle()
     }
 
     func testAnAnimatedResizeFromCodeDoesNotReRenderABigPlaylist() async throws {
         let window = try await hostBrowser(on: .bigPlaylist)
-        assertAnAnimatedResizeReRendersNothing(in: window, extraViews: ["PlaylistDetailContent"])
+        await assertAnAnimatedResizeReRendersNothing(in: window, extraViews: ["PlaylistDetailContent"])
     }
 
     func testAnAnimatedResizeFromCodeDoesNotReRenderHome() async throws {
         let window = try await hostBrowser(on: .home)
         // Growing back brings shelf cards into view again, which builds them; while the window
         // only shrinks nothing new comes into view, so nothing may run.
-        assertAnAnimatedResizeReRendersNothing(in: window, extraViews: ["HomeView"], rowsMayReturnWhileGrowing: true)
+        await assertAnAnimatedResizeReRendersNothing(
+            in: window, extraViews: ["HomeView"], rowsMayReturnWhileGrowing: true)
     }
 
     /// Home's top tracks and its recently played shelf were plain stacks, which build and lay out
@@ -202,7 +203,7 @@ final class WindowResizeCostTests: XCTestCase {
 
         ViewBodyTally.counts = [:]
         for step in 0..<12 {
-            resize(window, toWidth: 1_450 - CGFloat(step) * 30, height: 900 - CGFloat(step) * 10)
+            await resize(window, toWidth: 1_450 - CGFloat(step) * 30, height: 900 - CGFloat(step) * 10)
         }
         await AppKitTestSupport.settle()
         XCTAssertEqual(offScreen(), [], "a resize built a row or card far outside the window")
@@ -210,7 +211,7 @@ final class WindowResizeCostTests: XCTestCase {
         // Back to full size: the table already has its rows, so the far row and the far card
         // stay unbuilt while the window grows too.
         for step in (0..<12).reversed() {
-            resize(window, toWidth: 1_450 - CGFloat(step) * 30, height: 900 - CGFloat(step) * 10)
+            await resize(window, toWidth: 1_450 - CGFloat(step) * 30, height: 900 - CGFloat(step) * 10)
         }
         await AppKitTestSupport.settle()
         XCTAssertEqual(offScreen(), [], "growing the window built a row or card far outside it")
@@ -279,7 +280,7 @@ final class WindowResizeCostTests: XCTestCase {
         let controller = ViewTestHost.host(view, size: CGSize(width: 900, height: 600))
         let window = try XCTUnwrap(controller.view.window, file: file, line: line)
         // The hosted page lays itself out fully once its window takes a size, as a real one does.
-        resize(window, toWidth: 900, height: 600)
+        await resize(window, toWidth: 900, height: 600)
         let second = tracks.isEmpty ? "HomeMediaCardView:found-album-1" : "TrackListRow:found-1"
         XCTAssertTrue(
             AppKitTestSupport.pumpRunLoop(until: { ViewBodyTally.counts?[second] != nil }),
@@ -290,7 +291,7 @@ final class WindowResizeCostTests: XCTestCase {
             ViewBodyTally.counts?[farOff], "Search built \(farOff) far outside the window", file: file, line: line)
 
         for step in 0..<12 {
-            resize(window, toWidth: 900 - CGFloat(step) * 20, height: 600 - CGFloat(step) * 10)
+            await resize(window, toWidth: 900 - CGFloat(step) * 20, height: 600 - CGFloat(step) * 10)
         }
         await AppKitTestSupport.settle()
         XCTAssertNil(
@@ -339,7 +340,7 @@ final class WindowResizeCostTests: XCTestCase {
         var container: NSView?
         var holdSurface: NSView?
         for (round, presented) in [true, false, true, false].enumerated() {
-            waitUntilNothingRenders()
+            await waitUntilNothingRenders()
             ViewBodyTally.counts = [:]
             lyrics.isPresented = presented
             let action = (presented ? "opening" : "closing") + " (round \(round))"
@@ -399,7 +400,7 @@ final class WindowResizeCostTests: XCTestCase {
         rowsMayReturnWhileGrowing: Bool = false,
         file: StaticString = #filePath,
         line: UInt = #line
-    ) {
+    ) async {
         // Wide to narrow and back, all of it wider than the narrowest breakpoint, so no panel
         // opens or closes and nothing on screen changes but the layout.
         let comfortable: CGFloat = SpotiglassDesign.dualSidebarComfortableMinWidth(
@@ -407,19 +408,19 @@ final class WindowResizeCostTests: XCTestCase {
         let steps = 12
         let span: CGFloat = 1_400 - (comfortable + 40)
         let widths: [CGFloat] = (1...steps).map { step in 1_400 - span * CGFloat(step) / CGFloat(steps) }
-        waitUntilNothingRenders()
+        await waitUntilNothingRenders()
         let content = window.contentView!
         let wideLimit = Self.sidebarMaximumThickness(in: content)
         ViewBodyTally.counts = [:]
         var countsWhileShrinking: [String: Int] = [:]
         for (step, width) in (widths + widths.reversed()).enumerated() {
-            resize(window, toWidth: width, height: 900 - CGFloat(step % steps) * 10)
+            await resize(window, toWidth: width, height: 900 - CGFloat(step % steps) * 10)
             if step == steps - 1 {
                 // At the narrowest step the browser must have taken the new width: its sidebar
                 // limit follows the committed width, so a resize that never reached it can't pass.
                 // However late a busy Mac commits it (#535).
                 if let wideLimit {
-                    let narrowed = AppKitTestSupport.pumpRunLoop(until: {
+                    let narrowed = await AppKitTestSupport.settle(until: {
                         (Self.sidebarMaximumThickness(in: content) ?? .infinity) < wideLimit - 100
                     })
                     XCTAssertTrue(narrowed, "the resize never reached the browser", file: file, line: line)
@@ -430,7 +431,7 @@ final class WindowResizeCostTests: XCTestCase {
                 countsWhileShrinking = ViewBodyTally.counts ?? [:]
             }
         }
-        AppKitTestSupport.settle()
+        await AppKitTestSupport.settle()
         let counts = ViewBodyTally.counts ?? [:]
 
         for container in [
@@ -472,12 +473,13 @@ final class WindowResizeCostTests: XCTestCase {
     /// update that lands late on a busy Mac can't be taken for a re-render the resize caused. It
     /// ends when the work is done, not after a quiet time (#567). A browser that never stops
     /// re-rendering fails at ``mustHappenTimeout``: a synchronous loop on the main thread would
-    /// keep the per-test limit from stopping it (#535).
-    private func waitUntilNothingRenders() {
+    /// keep the per-test limit from stopping it (#535). It awaits the async settle, so each pass lets
+    /// main-actor work run too, which the synchronous one never does from an async test (#695).
+    private func waitUntilNothingRenders() async {
         let deadline = Date().addingTimeInterval(mustHappenTimeout)
         while Date() < deadline {
             ViewBodyTally.counts = [:]
-            AppKitTestSupport.settle()
+            await AppKitTestSupport.settle()
             if ViewBodyTally.counts?.isEmpty ?? true { return }
         }
         XCTFail("the browser kept re-rendering before the resize: \(ViewBodyTally.counts ?? [:])")
@@ -602,7 +604,7 @@ final class WindowResizeCostTests: XCTestCase {
         }
         // The first time the page takes the narrower width, its list measures its rows at that
         // width once; that is not what each press costs, so it isn't counted.
-        waitUntilNothingRenders()
+        await waitUntilNothingRenders()
         ViewBodyTally.counts = [:]
         await toggle(true)
         await toggle(false)
@@ -659,6 +661,25 @@ final class WindowResizeCostTests: XCTestCase {
         return nil
     }
 
+    /// The resize step and the wait before a resize let main-actor work run before they return,
+    /// so a check after them that nothing re-rendered counts what that work renders too. They
+    /// settled synchronously, which never gives the main actor its turn inside an async test, so
+    /// such work only ran after the test had already passed (#695).
+    func testTheResizeHelpersLetMainActorWorkRunBeforeTheirChecks() async throws {
+        let controller = ViewTestHost.host(Text(verbatim: "Resize"), size: CGSize(width: 400, height: 300))
+        let window = try XCTUnwrap(controller.view.window)
+        let ran = MainActorWorkFlag()
+
+        Task { @MainActor in ran.isSet = true }
+        await resize(window, toWidth: 420, height: 320)
+        XCTAssertTrue(ran.isSet, "a resize step returned before main-actor work it was handed ran")
+
+        ran.isSet = false
+        Task { @MainActor in ran.isSet = true }
+        await waitUntilNothingRenders()
+        XCTAssertTrue(ran.isSet, "the wait before a resize returned before main-actor work ran")
+    }
+
     /// The flag behind the queue panel tells its views about its own changes only.
     func testTheQueueFlagPublishesOnlyARealChange() {
         let defaults = makeEphemeralDefaults()
@@ -690,4 +711,10 @@ final class WindowResizeCostTests: XCTestCase {
         XCTAssertFalse(StoredFlag.queuePanelVisible.isOn, "the next test would start with the queue open")
         XCTAssertEqual(StoredFlag.lyricsPopOutPinned.isOn, LyricsPopOutWindow.isPinnedByDefault)
     }
+}
+
+/// Set by main-actor work a test queues, to see whether a helper let it run.
+@MainActor
+private final class MainActorWorkFlag {
+    var isSet = false
 }
