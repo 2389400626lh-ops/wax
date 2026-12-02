@@ -84,10 +84,33 @@ final class CommandPaletteKeymapStore: ObservableObject {
     }
 
     func setBinding(commandID: String, shortcut: CommandShortcut, replaceConflicting: Bool) throws {
+        guard
+            let list = try bindingList(
+                setting: shortcut, for: commandID, replaceConflicting: replaceConflicting)
+        else { return }
+        try applyNormalizedPersisting(list)
+        lastError = nil
+    }
+
+    /// Throws what ``setBinding(commandID:shortcut:replaceConflicting:)`` would throw before it
+    /// saves anything (a clash with a menu item or another command, a key the keymap can't
+    /// store), and changes nothing. The shortcut field shows a chord that passes at once and
+    /// saves it right after that frame (#815).
+    func checkBinding(commandID: String, shortcut: CommandShortcut, replaceConflicting: Bool) throws {
+        _ = try bindingList(setting: shortcut, for: commandID, replaceConflicting: replaceConflicting)
+    }
+
+    /// The keymap with `shortcut` as `commandID`'s primary chord, or `nil` for a command
+    /// Settings can't bind.
+    private func bindingList(
+        setting shortcut: CommandShortcut,
+        for commandID: String,
+        replaceConflicting: Bool
+    ) throws -> [CommandPaletteKeyBinding]? {
         // Only commands Settings > Keyboard lists can get a shortcut there:
         // a destructive one stays off a single keypress (#47, #540).
         guard let spec = CommandPaletteCommandCatalog.bindable.first(where: { $0.commandID == commandID }) else {
-            return
+            return nil
         }
         var list = try decodedBindingsFromEditor()
         // Menu-owned chords are checked first: the key monitor consumes a match
@@ -131,8 +154,7 @@ final class CommandPaletteKeymapStore: ObservableObject {
                 )
             )
         }
-        try applyNormalizedPersisting(list)
-        lastError = nil
+        return list
     }
 
     func clearBinding(commandID: String) throws {

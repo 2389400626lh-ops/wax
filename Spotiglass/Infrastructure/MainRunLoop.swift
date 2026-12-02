@@ -12,4 +12,23 @@ enum MainRunLoop {
         }
         RunLoop.main.add(timer, forMode: .common)
     }
+
+    /// Runs `work` once, right after Core Animation commits the frame being built now. Core
+    /// Animation commits it in a run loop observer at order 2000000 before the run loop sleeps (or
+    /// leaves a nested run); this one runs after it. Unlike ``afterThisFrame(_:)`` it can't land
+    /// before that commit: a timer that is due fires on the run loop's next poll, and after it
+    /// handled an event the run loop polls once more before it commits. That put a new shortcut's
+    /// save back into the frame that shows it about one try in three (#815).
+    static func afterThisFrameIsCommitted(_ work: @escaping @MainActor () -> Void) {
+        let observer = CFRunLoopObserverCreateWithHandler(
+            kCFAllocatorDefault,
+            CFRunLoopActivity.beforeWaiting.rawValue | CFRunLoopActivity.exit.rawValue,
+            false,
+            2_000_001
+        ) { observer, _ in
+            CFRunLoopObserverInvalidate(observer)
+            MainActor.assumeIsolated { work() }
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+    }
 }

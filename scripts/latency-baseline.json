@@ -56,10 +56,6 @@
     "settings.open": {
       "issue": 676,
       "measuredMs": 61
-    },
-    "settings.shortcut": {
-      "issue": 815,
-      "measuredMs": 102
     }
   },
   "ci": {

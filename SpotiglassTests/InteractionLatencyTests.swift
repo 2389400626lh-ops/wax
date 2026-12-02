@@ -227,6 +227,11 @@ final class InteractionLatencyTests: XCTestCase {
             let press = try XCTUnwrap(
                 InteractionLatencyProbe.keyEvent(code: chord.code, chord.modifiers, arrow: false, keyDown: true))
             coordinator.handleKeyDown(press, in: view)
+            // The field saves it right after the frame that shows it (#815).
+            let deadline = Date().addingTimeInterval(2)
+            while view.savingShortcut != nil, Date() < deadline {
+                RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.01))
+            }
 
             XCTAssertEqual(conflicts, [], "⌃⌥⇧J is taken")
             XCTAssertNil(store.lastError)
