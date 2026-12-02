@@ -281,6 +281,9 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
     /// The playlists (ID and name as sent) the last library read listed, for a create whose own
     /// read fails: those are the playlists it knows were there (#596).
     private var lastListedPlaylists: [(id: String, name: String)]?
+    /// Counts the times an account's playlists were forgotten, so a read that began before
+    /// doesn't bring them back when it finishes (#712).
+    private var forgottenListings = 0
     private var renamedPlaylists: [String: (name: String, at: Date)] = [:]
     private var deletedPlaylists: [String: Date] = [:]
     /// Cloud library IDs (`p.…`) learned for library playlists, by the playlist's MusicKit ID.
@@ -325,6 +328,7 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
             removedAlbums = [:]
             createdPlaylists = []
             lastListedPlaylists = nil
+            forgottenListings += 1
             renamedPlaylists = [:]
             deletedPlaylists = [:]
             cloudPlaylistIDs = [:]
@@ -337,7 +341,15 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
     /// listed may be another account's, so a create whose own read fails can't lean on them
     /// (#712). The next read lists them again.
     func forgetListedPlaylists() {
-        locked { lastListedPlaylists = nil }
+        locked {
+            lastListedPlaylists = nil
+            forgottenListings += 1
+        }
+    }
+
+    /// Taken before a playlists read starts and handed to ``applied(toPlaylists:readSince:)``.
+    var playlistsReadMark: Int {
+        locked { forgottenListings }
     }
 
     // MARK: - Recording
@@ -755,12 +767,15 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
 
     /// Library playlists: created ones on top until a new playlist with the same name shows up
     /// (one that didn't have the name before), renamed ones under their new name, deleted ones
-    /// left out.
-    func applied(toPlaylists playlists: [MusicPlaylistSummary]) -> [MusicPlaylistSummary] {
+    /// left out. `mark` is ``playlistsReadMark`` from before the read: when the account's
+    /// playlists were forgotten since, the read may list the old account's and isn't remembered.
+    func applied(toPlaylists playlists: [MusicPlaylistSummary], readSince mark: Int? = nil) -> [MusicPlaylistSummary] {
         locked {
             expire()
             let shownIDs = Set(playlists.map(\.id))
-            lastListedPlaylists = playlists.map { ($0.id, $0.nameAsSent) }
+            if mark == nil || mark == forgottenListings {
+                lastListedPlaylists = playlists.map { ($0.id, $0.nameAsSent) }
+            }
             deletedPlaylists = deletedPlaylists.filter { shownIDs.contains($0.key) }
             // Names as sent, not the stand-in two different names may both show (#547).
             createdPlaylists.removeAll { created in

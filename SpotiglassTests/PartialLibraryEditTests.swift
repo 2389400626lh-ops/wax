@@ -356,6 +356,38 @@ final class PartialLibraryEditTests: XCTestCase {
         XCTAssertEqual(cloud.calls, [], "nothing created from the old account's playlists")
     }
 
+    /// A playlists read still running when Music is signed out finishes after it: what it listed
+    /// is the old account's, so a create whose read fails still creates nothing (#712).
+    func testAReadRunningAcrossASignOutIsNotUsedByALaterCreate() async throws {
+        let (editor, _, cloud) = appleMusicEditor()
+        let source = EditTestContentSource()
+        source.playlists = [try AppleMusicFixtures.playlist(id: "-1", name: "Mix")]
+        let provider = AppleMusicBrowsingProvider(source: source, editor: editor)
+        let gate = LibraryEditsGate()
+        let started = LibraryEditsGate()
+        source.libraryPlaylistsGate = gate
+        source.onLibraryPlaylists = { started.open() }
+        let reading = Task { try await provider.libraryPlaylists(limit: 100) }
+        await started.wait()
+        source.libraryPlaylistsGate = nil
+        source.onLibraryPlaylists = nil
+
+        let authorization = AccountMusicAuthorization()
+        authorization.signedIn = false
+        let session = AppleMusicSession(authorization: authorization, pendingEdits: editor.pending)
+        await session.refresh()
+        XCTAssertEqual(session.state, .signedOut)
+        gate.open()
+        _ = try await reading.value
+
+        source.playlistsError = URLError(.notConnectedToInternet)
+        do {
+            _ = try await provider.createPlaylist(userID: "", name: "Mix", isPublic: false, trackURIs: [])
+            XCTFail("expected a failure")
+        } catch {}
+        XCTAssertEqual(cloud.calls, [], "nothing created from a read of the old account")
+    }
+
     /// Removing Apple Music from Wax forgets the same way.
     func testACreateAfterRemovingAppleMusicDoesNotUseTheOldAccountsPlaylists() async throws {
         let (editor, _, cloud) = appleMusicEditor()
