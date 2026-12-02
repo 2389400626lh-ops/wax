@@ -55,11 +55,7 @@
     },
     "playback.next": {
       "issue": 704,
-      "measuredMs": 51
-    },
-    "playback.previous": {
-      "issue": 704,
-      "measuredMs": 53
+      "measuredMs": 52
     },
     "playback.seek": {
       "issue": 730,

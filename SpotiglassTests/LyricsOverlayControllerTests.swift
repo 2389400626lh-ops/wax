@@ -384,6 +384,162 @@ final class LyricsOverlayControllerTests: XCTestCase {
         )
     }
 
+    /// #704: the closed lyrics are built in the window, hidden, and followed every skip: at the
+    /// full window size their cover, the song's details and Next in Queue were laid out in the
+    /// skip's own frame, which pushed Previous and Next a frame late. A song change while they are
+    /// closed takes them out of the window before that frame, so it doesn't run them; they catch
+    /// up once the songs settle, and opening sooner puts them back at once.
+    func testASongChangeDoesNotRunTheClosedLyrics() {
+        let song = ClosedLyricsSong()
+        let changes = PassthroughSubject<Void, Never>()
+        let focusContainer = LyricsOverlayFocusContainerView(
+            content: ClosedLyricsProbe(song: song),
+            isActive: false,
+            keymapStore: CommandPaletteKeymapStore(fileURL: makeCommandPaletteTestsTempSettingsURL())
+        )
+        var settle: (@MainActor () -> Void)?
+        focusContainer.scheduleSettle = { _, work in
+            settle = work
+            return nil
+        }
+        focusContainer.followSongChanges(changes.eraseToAnyPublisher())
+
+        let window = OffscreenTestWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 320, height: 240),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        focusContainer.frame = NSRect(x: 0, y: 0, width: 320, height: 240)
+        focusContainer.autoresizingMask = [.width, .height]
+        window.contentView = focusContainer
+        defer {
+            focusContainer.deactivate()
+            AppKitTestSupport.closeWindowSafely(window)
+        }
+        // Built, closed and hidden, as the window holds them a second after it shows.
+        focusContainer.isHidden = false
+        AppKitTestSupport.settle()
+        focusContainer.isHidden = true
+        AppKitTestSupport.settle()
+        XCTAssertEqual(song.shown, "Song 1")
+
+        // Three skips in a row, each told before the player shows its song.
+        for number in 2...4 {
+            changes.send()
+            song.title = "Song \(number)"
+            AppKitTestSupport.settle()
+        }
+        XCTAssertFalse(focusContainer.lyricsAreInWindow)
+        XCTAssertEqual(song.shown, "Song 1", "the skips ran the closed lyrics")
+
+        // The songs settled: the lyrics come back and catch up, out of any skip's frame.
+        settle?()
+        AppKitTestSupport.settle()
+        XCTAssertTrue(focusContainer.lyricsAreInWindow)
+        XCTAssertEqual(song.shown, "Song 4")
+
+        // ⌥⌘L before the songs settled puts them back in its own frame.
+        changes.send()
+        song.title = "Song 5"
+        AppKitTestSupport.settle()
+        XCTAssertFalse(focusContainer.lyricsAreInWindow)
+        focusContainer.setActive(true)
+        XCTAssertTrue(focusContainer.lyricsAreInWindow)
+        AppKitTestSupport.settle()
+        XCTAssertEqual(song.shown, "Song 5")
+
+        // Open, they follow the song as before.
+        changes.send()
+        song.title = "Song 6"
+        AppKitTestSupport.settle()
+        XCTAssertTrue(focusContainer.lyricsAreInWindow)
+        XCTAssertEqual(song.shown, "Song 6")
+    }
+
+    /// A ⌥⌘L right after a skip finds the closed lyrics out of the window and puts them back in
+    /// its own frame. Coming back must not start them following the song in that frame: catching
+    /// up there is the 20-30 ms that #870 moved to the frame after the open.
+    func testOpeningRightAfterASkipStillFollowsTheSongFromTheNextFrame() {
+        let seen = LyricsFollowSongSeen()
+        let changes = PassthroughSubject<Void, Never>()
+        let focusContainer = LyricsOverlayFocusContainerView(
+            content: LyricsFollowSongProbe(isShowing: false, seen: seen),
+            isActive: false,
+            keymapStore: CommandPaletteKeymapStore(fileURL: makeCommandPaletteTestsTempSettingsURL())
+        )
+        focusContainer.scheduleSettle = { _, _ in nil }
+        focusContainer.followSongChanges(changes.eraseToAnyPublisher())
+
+        let window = OffscreenTestWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 320, height: 240),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        focusContainer.frame = NSRect(x: 0, y: 0, width: 320, height: 240)
+        focusContainer.autoresizingMask = [.width, .height]
+        window.contentView = focusContainer
+        defer {
+            focusContainer.deactivate()
+            AppKitTestSupport.closeWindowSafely(window)
+        }
+        focusContainer.isHidden = false
+        AppKitTestSupport.settle()
+        focusContainer.isHidden = true
+        AppKitTestSupport.settle()
+
+        // A skip takes the closed lyrics out of the window.
+        changes.send()
+        AppKitTestSupport.settle()
+        XCTAssertFalse(focusContainer.lyricsAreInWindow)
+
+        // ⌥⌘L before they came back, in the order the representable applies it.
+        focusContainer.updateContent(LyricsFollowSongProbe(isShowing: true, seen: seen))
+        focusContainer.setActive(true)
+        focusContainer.layoutSubtreeIfNeeded()
+        XCTAssertEqual(
+            seen.last, LyricsFollowSongSeen.State(isShowing: true, follows: false),
+            "the lyrics caught up with the song in ⌥⌘L's own frame")
+        XCTAssertTrue(
+            AppKitTestSupport.pumpRunLoop(until: {
+                focusContainer.layoutSubtreeIfNeeded()
+                return seen.last?.follows == true
+            }),
+            "the open lyrics never followed the song")
+    }
+
+    /// While the other service is the one you hear, the closed lyrics show its song, so its skips
+    /// take them out of the window too, not only the on-screen player's. Moving the position does
+    /// neither.
+    func testTheClosedLyricsStepAsideForEitherServicesSongChanges() {
+        let api = MockPlaybackAPI()
+        let onScreen = PlaybackSessionViewModel(
+            provider: SpotifyPlaybackProvider(playbackAPI: api, webCommander: MockWebPlaybackCommander()))
+        let other = PlaybackSessionViewModel(
+            provider: SpotifyPlaybackProvider(playbackAPI: api, webCommander: MockWebPlaybackCommander()))
+        onScreen.otherServicePlayer = other
+        func song(_ uri: String, at position: Int = 0) -> PlaybackConnectionState {
+            .playing(
+                PlaybackNowPlaying(
+                    name: uri, artists: [], albumName: nil, albumID: nil, albumArtURL: nil,
+                    durationMilliseconds: 200_000, positionMilliseconds: position, uri: uri))
+        }
+        var changes = 0
+        let subscription = LyricsOverlayLayer.songChanges(of: onScreen).sink { changes += 1 }
+        defer { subscription.cancel() }
+        XCTAssertEqual(changes, 0, "the state it started with counted as a change")
+
+        other.setConnectionState(song("other:1"))
+        XCTAssertEqual(changes, 1, "a song change on the service you hear didn't reach the closed lyrics")
+        onScreen.setConnectionState(song("own:1"))
+        XCTAssertEqual(changes, 2)
+        other.setConnectionState(song("other:1", at: 30_000))
+        XCTAssertEqual(changes, 2, "moving the position took the closed lyrics out of the window")
+    }
+
     func testLyricsFocusContainerRepresentableLifecycle() {
         let wrapper = LyricsOverlayFocusContainer(
             content: Text("Lyrics"),
@@ -511,6 +667,23 @@ final class LyricsOverlayControllerTests: XCTestCase {
         )
     }
 
+}
+
+@MainActor
+private final class ClosedLyricsSong: ObservableObject {
+    @Published var title = "Song 1"
+    /// The title the lyrics' body last ran with.
+    var shown: String?
+}
+
+/// Stands in for the lyrics: follows the player's song, and notes every time its body runs.
+private struct ClosedLyricsProbe: View {
+    @ObservedObject var song: ClosedLyricsSong
+
+    var body: some View {
+        song.shown = song.title
+        return Text(song.title)
+    }
 }
 
 @MainActor
