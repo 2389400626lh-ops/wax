@@ -539,7 +539,9 @@ struct TrackOpsMenuItems: View {
 
     /// The most artists "Open artist" lists. Since a menu acts on the whole selection (#902), a
     /// selection of a long playlist can name hundreds of artists: a submenu that long isn't one
-    /// anyone picks from, and building it took a right-click from 37 to 148 ms (#656).
+    /// anyone picks from, and building it took a right-click on 1,000 songs by 400 artists to
+    /// 148 ms (#656). Listing only some of them would leave the rest out without a word, so the
+    /// item is left out instead, the way Copy Spotify URI is on a menu for several songs.
     static let mostArtistsToOpen = 30
 
     /// The menu's actions. The pin state and the artists each walk every target, and a menu
