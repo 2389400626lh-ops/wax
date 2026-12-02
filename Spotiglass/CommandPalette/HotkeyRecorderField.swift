@@ -217,14 +217,13 @@ struct HotkeyRecorderField: NSViewRepresentable {
                 reportFailure(error, operation: "record shortcut")
                 return
             }
-            // The field shows the new keys in this frame. Saving them rewrites the settings file
-            // and refreshes the Keyboard page's rows and the menu bar, which held that frame back
-            // to about 95 ms (#815), so it runs right after the frame instead.
-            view.showSaving(shortcut)
-            view.finishRecordingAndResign()
+            // The field shows the new keys in this frame and nothing else happens in it. Saving them
+            // rewrites the settings file and refreshes the Keyboard page's rows and the menu bar,
+            // and ending the recording puts every menu item's shortcut back and updates the page:
+            // together they held that frame back to about 95 ms (#815). They run right after it.
             let store = parent.keymapStore
             let commandID = parent.commandID
-            MainRunLoop.afterThisFrame { [weak self, weak view] in
+            view.showRecorded(shortcut) { [weak self, weak view] in
                 do {
                     try store.setBinding(commandID: commandID, shortcut: shortcut, replaceConflicting: false)
                     view?.savingEnded()
@@ -344,8 +343,23 @@ final class RecorderKeyContainerView: NSView, FocusedKeyEventOwner {
         return coordinator.parent.keymapStore.primaryShortcut(for: coordinator.parent.commandID)
     }
 
-    func showSaving(_ shortcut: CommandShortcut) {
+    /// Stops recording and shows `shortcut` on the field in this frame. The rest of ending the
+    /// recording (the menu items' shortcuts put back, the page told, focus given up) and `save`
+    /// run right after that frame (#815).
+    func showRecorded(_ shortcut: CommandShortcut, then save: @escaping @MainActor () -> Void) {
+        guard isRecording else { return }
         savingShortcut = shortcut
+        isRecording = false
+        syncFromStore()
+        MainRunLoop.afterThisFrameIsCommitted { [weak self] in
+            if let self {
+                coordinator?.recordingEnded()
+                if window?.firstResponder === self {
+                    window?.makeFirstResponder(nil)
+                }
+            }
+            save()
+        }
     }
 
     func savingEnded() {

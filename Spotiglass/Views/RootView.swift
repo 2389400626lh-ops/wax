@@ -196,11 +196,11 @@ final class SpotiglassSceneRegistry: ObservableObject {
     private func forwardAfterThisFrame() {
         guard !forwardIsScheduled else { return }
         forwardIsScheduled = true
-        Self.afterThisFrame { [weak self] in
+        MainRunLoop.afterThisFrameIsCommitted { [weak self] in
             guard let self else { return }
             forwardIsScheduled = false
             objectWillChange.send()
-            Self.afterThisFrame {
+            MainRunLoop.afterThisFrameIsCommitted {
                 func update(_ menu: NSMenu) {
                     menu.update()
                     for item in menu.items { item.submenu.map(update) }
@@ -208,21 +208,6 @@ final class SpotiglassSceneRegistry: ObservableObject {
                 NSApp?.mainMenu.map(update)
             }
         }
-    }
-
-    /// Runs `work` once, after the frame being built now is committed. Core Animation commits it in
-    /// a run loop observer at order 2000000 before the run loop sleeps; this one runs after it.
-    private static func afterThisFrame(_ work: @escaping @MainActor () -> Void) {
-        let observer = CFRunLoopObserverCreateWithHandler(
-            kCFAllocatorDefault,
-            CFRunLoopActivity.beforeWaiting.rawValue | CFRunLoopActivity.exit.rawValue,
-            false,
-            2_000_001
-        ) { observer, _ in
-            CFRunLoopObserverInvalidate(observer)
-            MainActor.assumeIsolated { work() }
-        }
-        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
     }
 }
 

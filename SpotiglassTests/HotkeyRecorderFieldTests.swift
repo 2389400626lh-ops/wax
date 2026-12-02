@@ -182,7 +182,11 @@ final class ZHotkeyRecorderFieldTests: XCTestCase {
     /// save follows right after.
     func testANewChordShowsBeforeItIsSavedAndIsSavedRightAfter() throws {
         var applied = 0
-        let (_, keymap, view, _, _) = try makeHarness(onApplied: { applied += 1 })
+        var recording: [Bool] = []
+        let (_, keymap, view, _, _) = try makeHarness(
+            onRecordingChange: { recording.append($0) },
+            onApplied: { applied += 1 }
+        )
         let commandID = CommandPaletteCommandID.openSettings
         let before = keymap.primaryShortcut(for: commandID)
         let fileBefore = try? Data(contentsOf: keymap.fileURL)
@@ -205,9 +209,11 @@ final class ZHotkeyRecorderFieldTests: XCTestCase {
         XCTAssertEqual(keymap.primaryShortcut(for: commandID), before, "not saved yet")
         XCTAssertEqual(try? Data(contentsOf: keymap.fileURL), fileBefore, "the file isn't written in this frame")
         XCTAssertEqual(applied, 0)
+        XCTAssertEqual(recording, [true], "the page hears that recording ended after the frame")
 
         waitForTheSave(of: view)
 
+        XCTAssertEqual(recording, [true, false])
         XCTAssertEqual(keymap.primaryShortcut(for: commandID), new)
         XCTAssertGreaterThan(published, 0)
         XCTAssertNotEqual(try? Data(contentsOf: keymap.fileURL), fileBefore, "saved to the settings file")

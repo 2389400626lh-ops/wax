@@ -114,7 +114,7 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `palette.pin` | ⌘↩ on a highlighted palette result (the pin is there) | 67-76 | 74-79 | #797 |
 | `settings.colorScheme` | Click Light or Dark in Settings (the main window has turned) | 158-164 | 168-178 | #796 |
 | `settings.language` | Click another language in Settings (the app speaks it) | 157-169 | 162-177 | #796 |
-| `settings.shortcut` | Press a new shortcut in Settings' Keyboard page (the field shows it) | 94-96 | 102 | #815 |
+| `settings.shortcut` | Press a new shortcut in Settings' Keyboard page (the field shows it) | 94-96 → 21-29 | 102 → 36 | fixed in #815 |
 
 § Play/pause had crept up to 45-49 ms (#726), close to the line and over it in some runs with
 the long playlist open. Nothing after 0.8.68 made it slower. The table's 36-38 ms came from one
@@ -148,6 +148,10 @@ steps, on the same Mac mini under very heavy load (load 70-163): medians 93.5 an
 102 ms in the first. In the second, another app took the keyboard from Wax for four of the eight
 tries. Settings' other steps ran at their usual times in the same runs, so the shortcut's time is
 not only load.
+After #815 (three Release runs of 0.8.107 with only that step, 2026-12-02, load 10-40): medians
+20.6, 29.0 and 20.9 ms, checked 36 ms in each, every try 19-37 ms. The field shows the new keys in
+the frame of the key press; saving them, refreshing the Keyboard page and the menu bar, and ending
+the recording run right after that frame is committed.
 \* Run on its own; after the palette had been opened and closed 8 times, the letters never reached
 the field: ⌘K while the panel was still fading out brought that panel back without focusing its
 field. "→" is the time after #671, measured on 2026-11-25 in the same full run.
