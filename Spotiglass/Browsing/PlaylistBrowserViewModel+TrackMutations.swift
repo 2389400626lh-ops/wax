@@ -224,7 +224,13 @@ extension PlaylistBrowserViewModel {
 
     // MARK: - Spotify Web API round-trips
 
-    func addRowsToPlaylist(_ rows: [TrackRowViewModel], playlistID: String, playlistName: String) async {
+    /// `selectLeftOut` selects the rows whose songs didn't go in after an add stopped part way, on a
+    /// surface with its own selection (search); it returns whether it did. Without it they are
+    /// selected in the open page's list.
+    func addRowsToPlaylist(
+        _ rows: [TrackRowViewModel], playlistID: String, playlistName: String,
+        selectLeftOut: (@MainActor ([TrackRowViewModel]) -> Bool)? = nil
+    ) async {
         let uris = playableURIs(for: rows)
         guard !uris.isEmpty else {
             trackMutationToast = .done(LocalizedText(SpotiglassL10n.string("playlist.mutation.noEligibleTracks")))
@@ -232,8 +238,10 @@ extension PlaylistBrowserViewModel {
         }
         guard !playlistID.isEmpty else { return }
         guard await ensureEditAllowed(.addToPlaylist) else { return }
+        let session = detailSession
         do {
-            try await api.addTracksToPlaylist(playlistID: playlistID, uris: uris)
+            rememberSnapshotID(
+                try await api.addTracksToPlaylist(playlistID: playlistID, uris: uris), playlistID: playlistID)
             invalidateTracksCache(playlistID: playlistID)
             adjustSidebarTrackCountAfterEdit(playlistID: playlistID, by: uris.count)
             let name = shownPlaylistName(playlistID: playlistID, given: playlistName)
@@ -247,15 +255,22 @@ extension PlaylistBrowserViewModel {
         } catch let partial as MusicLibraryPartialEditError {
             // The songs that went in stay in; the playlist shows them now (#596).
             logPartialEdit(partial, playlistID: playlistID)
+            rememberSnapshotID(partial.snapshotID, playlistID: playlistID)
             invalidateTracksCache(playlistID: playlistID)
             adjustSidebarTrackCountAfterEdit(playlistID: playlistID, by: partial.completed)
             await refreshCurrentPlaylistMutationDetail(for: [playlistID])
             let name = shownPlaylistName(playlistID: playlistID, given: playlistName)
-            // No "try again": sending the same songs again would add the first ones twice.
+            // No "try again": sending the same songs again would add the first ones twice. The
+            // ones that didn't go in stay selected instead, so adding again finishes it (#711).
+            let leftOut = Array(playlistMutationRows(for: rows).dropFirst(partial.completed))
+            let selected =
+                selectLeftOut.map { $0(leftOut) }
+                ?? selectRowsLeftOut(leftOut, removedPositions: [], session: session)
             trackMutationToast = Self.failureToast(
                 partial, while: "adding songs to a playlist",
                 SpotiglassL10n.format(
-                    "playlist.mutation.partialAddToPlaylist",
+                    selected
+                        ? "playlist.mutation.partialAddToPlaylist.selected" : "playlist.mutation.partialAddToPlaylist",
                     Int64(partial.completed),
                     Int64(partial.total),
                     name.string
@@ -282,45 +297,18 @@ extension PlaylistBrowserViewModel {
         }
         guard !destinationPlaylistID.isEmpty else { return }
         guard await ensureEditAllowed(.moveBetweenPlaylists) else { return }
+        let session = detailSession
 
         do {
-            try await api.addTracksToPlaylist(playlistID: destinationPlaylistID, uris: uris)
+            rememberSnapshotID(
+                try await api.addTracksToPlaylist(playlistID: destinationPlaylistID, uris: uris),
+                playlistID: destinationPlaylistID)
             // The songs are in the destination now, even if taking them out of the source fails.
             adjustSidebarTrackCountAfterEdit(playlistID: destinationPlaylistID, by: uris.count)
-            if !sourcePlaylistID.isEmpty, !sourceIsLikedSongs {
-                let snapshotID =
-                    playlistsByID[sourcePlaylistID]?.snapshotID
-                    ?? knownPlaylistSummariesByID[sourcePlaylistID]?.snapshotID
-                do {
-                    try await api.removeTracksFromPlaylist(
-                        playlistID: sourcePlaylistID,
-                        items: removals,
-                        snapshotID: snapshotID
-                    )
-                } catch {
-                    invalidateTracksCache(playlistID: sourcePlaylistID)
-                    invalidateTracksCache(playlistID: destinationPlaylistID)
-                    await refreshCurrentPlaylistMutationDetail(
-                        for: [sourcePlaylistID, destinationPlaylistID]
-                    )
-                    let service = MusicServiceSelection.current
-                    let name = shownPlaylistName(playlistID: destinationPlaylistID, given: destinationName)
-                    trackMutationToast = Self.failureToast(
-                        error, while: "moving songs between playlists (removing from the source)",
-                        Self.isScopeFailure(error)
-                            ? Self.describeFailure(error, operation: .moveBetweenPlaylists, service: service)
-                            : SpotiglassL10n.format(
-                                "playlist.mutation.partialMove",
-                                name.string
-                            ))
-                    return
-                }
-                invalidateTracksCache(playlistID: sourcePlaylistID)
-                adjustSidebarTrackCountAfterEdit(
-                    playlistID: sourcePlaylistID,
-                    by: -removals.reduce(0) { $0 + $1.positions.count }
-                )
-            }
+            guard
+                await removeMovedRows(
+                    removals, from: sourcePlaylistID, to: destinationPlaylistID, destinationName: destinationName)
+            else { return }
             invalidateTracksCache(playlistID: destinationPlaylistID)
             await refreshCurrentPlaylistMutationDetail(
                 for: [sourcePlaylistID, destinationPlaylistID]
@@ -334,25 +322,111 @@ extension PlaylistBrowserViewModel {
                         name.string
                     )))
         } catch let partial as MusicLibraryPartialEditError {
-            // Some songs reached the destination; none left the source, so both show what they
-            // have now (#596).
+            // Some songs reached the destination (#596). Batches go in the order of the rows, so
+            // those are the first `completed`: they leave the source now, and the rest stay
+            // selected, so moving again finishes the move without adding any twice (#711).
             logPartialEdit(partial, playlistID: destinationPlaylistID)
-            invalidateTracksCache(playlistID: destinationPlaylistID)
+            rememberSnapshotID(partial.snapshotID, playlistID: destinationPlaylistID)
             adjustSidebarTrackCountAfterEdit(playlistID: destinationPlaylistID, by: partial.completed)
+            let movable = playlistMutationRows(for: rows)
+            let moved = Array(movable.prefix(partial.completed))
+            guard
+                await removeMovedRows(
+                    playlistTrackRemovals(for: moved), from: sourcePlaylistID, to: destinationPlaylistID,
+                    destinationName: destinationName)
+            else { return }
+            invalidateTracksCache(playlistID: destinationPlaylistID)
             await refreshCurrentPlaylistMutationDetail(for: [sourcePlaylistID, destinationPlaylistID])
             let name = shownPlaylistName(playlistID: destinationPlaylistID, given: destinationName)
+            let selected = selectRowsLeftOut(
+                Array(movable.dropFirst(partial.completed)),
+                removedPositions: sourceIsLikedSongs ? [] : moved.map(\.listPosition),
+                session: session
+            )
             // A move out of Liked Songs never removes anything, so it reads like an add.
+            let key =
+                switch (sourceIsLikedSongs, selected) {
+                case (true, true): "playlist.mutation.partialAddToPlaylist.selected"
+                case (true, false): "playlist.mutation.partialAddToPlaylist"
+                case (false, true): "playlist.mutation.partialMoveAdd.selected"
+                case (false, false): "playlist.mutation.partialMoveAdd"
+                }
             trackMutationToast = Self.failureToast(
-                partial, while: "adding songs to a playlist",
-                SpotiglassL10n.format(
-                    sourceIsLikedSongs ? "playlist.mutation.partialAddToPlaylist" : "playlist.mutation.partialMoveAdd",
-                    Int64(partial.completed),
-                    Int64(partial.total),
-                    name.string
-                ))
+                partial, while: "moving songs between playlists (adding to the destination)",
+                SpotiglassL10n.format(key, Int64(partial.completed), Int64(partial.total), name.string))
         } catch {
             trackMutationToast = Self.failureToast(error, operation: .moveBetweenPlaylists)
         }
+    }
+
+    /// Takes the songs a move put in the destination out of its source. When that fails, both
+    /// playlists read again, the note says the songs may be in both, and this returns false.
+    /// Liked Songs keeps its songs: a move out of it is an add.
+    private func removeMovedRows(
+        _ removals: [MusicPlaylistTrackRemoval],
+        from sourcePlaylistID: String,
+        to destinationPlaylistID: String,
+        destinationName: String
+    ) async -> Bool {
+        guard !sourcePlaylistID.isEmpty, sourcePlaylistID != SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID,
+            !removals.isEmpty
+        else { return true }
+        let snapshotID =
+            playlistsByID[sourcePlaylistID]?.snapshotID
+            ?? knownPlaylistSummariesByID[sourcePlaylistID]?.snapshotID
+        do {
+            let newSnapshotID = try await api.removeTracksFromPlaylist(
+                playlistID: sourcePlaylistID,
+                items: removals,
+                snapshotID: snapshotID
+            )
+            rememberSnapshotID(newSnapshotID, playlistID: sourcePlaylistID)
+        } catch {
+            // Songs a removal that stopped part way took out made a new snapshot too.
+            rememberSnapshotID(
+                (error as? MusicLibraryPartialEditError)?.snapshotID, playlistID: sourcePlaylistID)
+            invalidateTracksCache(playlistID: sourcePlaylistID)
+            invalidateTracksCache(playlistID: destinationPlaylistID)
+            await refreshCurrentPlaylistMutationDetail(
+                for: [sourcePlaylistID, destinationPlaylistID]
+            )
+            let service = MusicServiceSelection.current
+            let name = shownPlaylistName(playlistID: destinationPlaylistID, given: destinationName)
+            trackMutationToast = Self.failureToast(
+                error, while: "moving songs between playlists (removing from the source)",
+                Self.isScopeFailure(error)
+                    ? Self.describeFailure(error, operation: .moveBetweenPlaylists, service: service)
+                    : SpotiglassL10n.format(
+                        "playlist.mutation.partialMove",
+                        name.string
+                    ))
+            return false
+        }
+        invalidateTracksCache(playlistID: sourcePlaylistID)
+        adjustSidebarTrackCountAfterEdit(
+            playlistID: sourcePlaylistID,
+            by: -removals.reduce(0) { $0 + $1.positions.count }
+        )
+        return true
+    }
+
+    /// Selects `rows` again in the list they were picked from, once an add or move stopped part
+    /// way and they are the ones whose songs didn't go in (#711): the same menu item then
+    /// finishes the edit. `removedPositions` are the list positions (1-based) the edit took out
+    /// of that list, which moved the rows after them up. Only while the same page is open and
+    /// every row is where it was counted to be, with the same song; returns whether it selected.
+    func selectRowsLeftOut(_ rows: [TrackRowViewModel], removedPositions: [Int], session: Int) -> Bool {
+        guard !rows.isEmpty, detailSession == session, let shown = selectableDetailTracks else { return false }
+        var ids: Set<String> = []
+        for row in rows {
+            let index = row.listPosition - 1 - removedPositions.count { $0 < row.listPosition }
+            guard row.listPosition > 0, shown.indices.contains(index),
+                shown[index].playableURI == row.playableURI
+            else { return false }
+            ids.insert(shown[index].id)
+        }
+        selectedDetailTrackIDs = ids
+        return true
     }
 
     func favoriteRows(_ rows: [TrackRowViewModel]) async {

@@ -512,6 +512,23 @@ final class TrackStackSelectionTests: XCTestCase {
         XCTAssertEqual(fresh.ids, ["a"], "down with nothing selected starts at the top")
     }
 
+    /// After an add stopped part way the selection narrows to the rows left out (#711), but not
+    /// once the listener changed the selection meanwhile, even by adding a row to it.
+    func testNarrowingKeepsOnlyTheRowsLeftOutUnlessTheSelectionChanged() {
+        var selection = TrackStackSelection()
+        selection.selectAll(in: order)
+        XCTAssertTrue(selection.narrow(to: ["d", "e"], since: selection.listenerChanges))
+        XCTAssertEqual(selection.ids, ["d", "e"])
+
+        selection.click("a", in: order, modifiers: [])
+        selection.click("d", in: order, modifiers: .shift)
+        let menuOpened = selection.listenerChanges
+        selection.click("e", in: order, modifiers: .command)
+        XCTAssertFalse(
+            selection.narrow(to: ["c", "d"], since: menuOpened), "the listener added a row while the add ran")
+        XCTAssertEqual(selection.ids, ["a", "b", "c", "d", "e"])
+    }
+
     /// Only the listener's own changes count for focus: new results dropping rows don't, so the
     /// search field keeps focus while the listener types.
     func testOnlyTheListenersChangesAskForFocus() {

@@ -283,7 +283,12 @@ struct CatalogSearchView: View {
                                         await queueViewModel.addToQueue(uri: uri)
                                     },
                                     hasPlaybackDevice: hasPlaybackDevice,
-                                    copyableURI: track.playableURI
+                                    copyableURI: track.playableURI,
+                                    selectLeftOut: { [changes = trackSelection.listenerChanges] rows in
+                                        // Only while Search is still the page shown.
+                                        viewModel.sidebarSelection == .search
+                                            && trackSelection.narrow(to: rows.map(\.id), since: changes)
+                                    }
                                 ))
                         }
                     )

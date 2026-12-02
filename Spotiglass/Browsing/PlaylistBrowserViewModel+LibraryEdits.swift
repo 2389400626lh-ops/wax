@@ -89,11 +89,12 @@ extension PlaylistBrowserViewModel {
         }
         let count = removals.reduce(0) { $0 + $1.positions.count }
         do {
-            try await api.removeTracksFromPlaylist(
+            let snapshotID = try await api.removeTracksFromPlaylist(
                 playlistID: playlistID,
                 items: removals,
                 snapshotID: playlistsByID[playlistID]?.snapshotID
             )
+            rememberSnapshotID(snapshotID, playlistID: playlistID)
             invalidateTracksCache(playlistID: playlistID)
             selectedDetailTrackIDs = []
             adjustSidebarTrackCountAfterEdit(playlistID: playlistID, by: -count)
@@ -109,6 +110,7 @@ extension PlaylistBrowserViewModel {
         } catch let partial as MusicLibraryPartialEditError {
             // The songs that went stay gone; the playlist shows what it has now (#596).
             logPartialEdit(partial, playlistID: playlistID)
+            rememberSnapshotID(partial.snapshotID, playlistID: playlistID)
             invalidateTracksCache(playlistID: playlistID)
             selectedDetailTrackIDs = []
             adjustSidebarTrackCountAfterEdit(playlistID: playlistID, by: -partial.completed)
@@ -234,6 +236,19 @@ extension PlaylistBrowserViewModel {
         }
     }
 
+    /// Spotify's new snapshot after an edit, so the next edit names the playlist as it is now
+    /// (#893). The open playlist's rows are left to the read that follows the edit.
+    func rememberSnapshotID(_ snapshotID: String?, playlistID: String) {
+        guard let snapshotID, !snapshotID.isEmpty else { return }
+        if let summary = playlistsByID[playlistID] {
+            playlistsByID[playlistID] = summary.with(snapshotID: snapshotID)
+            try? cache.savePlaylists(playlistsInSidebarOrder(), cachedAt: now())
+        }
+        if let summary = knownPlaylistSummariesByID[playlistID] {
+            knownPlaylistSummariesByID[playlistID] = summary.with(snapshotID: snapshotID)
+        }
+    }
+
     /// `rows` put in `order` (`order[i]` = the current position of the row that goes to `i`),
     /// numbered anew with the same row IDs.
     private static func rows(_ rows: [TrackRowViewModel], in order: [Int]) -> [TrackRowViewModel] {
@@ -299,13 +314,7 @@ extension PlaylistBrowserViewModel {
     /// Spotify's new snapshot after a reorder, so the next edit and the track cache name the
     /// playlist as it is now.
     private func recordSnapshotID(_ snapshotID: String, playlistID: String) {
-        if let summary = playlistsByID[playlistID] {
-            playlistsByID[playlistID] = summary.with(snapshotID: snapshotID)
-            try? cache.savePlaylists(playlistsInSidebarOrder(), cachedAt: now())
-        }
-        if let summary = knownPlaylistSummariesByID[playlistID] {
-            knownPlaylistSummariesByID[playlistID] = summary.with(snapshotID: snapshotID)
-        }
+        rememberSnapshotID(snapshotID, playlistID: playlistID)
         // The open playlist's rows are in the new order now; the next drop counts from them.
         if let detail = shownPlaylistDetail(playlistID) {
             showReorderedTracks(detail.tracks, playlistID: playlistID, snapshotID: snapshotID)

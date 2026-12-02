@@ -792,11 +792,12 @@ final class LibraryEditsMockAPI: MusicBrowsingProvider {
     var removeError: Error?
 
     func removeTracksFromPlaylist(playlistID: String, items: [MusicPlaylistTrackRemoval], snapshotID: String?)
-        async throws
+        async throws -> String?
     {
         if let error = error ?? removeError { throw error }
         removals += items
         calls.append("removeTracks(\(playlistID))")
+        return nil
     }
 
     func deletePlaylist(playlistID: String) async throws {
@@ -832,9 +833,10 @@ final class LibraryEditsMockAPI: MusicBrowsingProvider {
         calls.append("removeSavedTracks(\(ids.joined(separator: ",")))")
     }
 
-    func addTracksToPlaylist(playlistID: String, uris: [String]) async throws {
+    func addTracksToPlaylist(playlistID: String, uris: [String]) async throws -> String? {
         if let error { throw error }
         calls.append("addTracks(\(playlistID),\(uris.joined(separator: ",")))")
+        return nil
     }
 
     var knownStatuses: [String: Bool] = [:]

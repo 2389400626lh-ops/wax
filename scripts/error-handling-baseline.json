@@ -867,11 +867,6 @@
   {
     "file": "Spotiglass/Services/SpotifyAPIClient+Library.swift",
     "rule": "try-reason",
-    "code": "if let response = try? decoder.decode(SpotifyPlaylistMutationResponse.self, from: responseData),"
-  },
-  {
-    "file": "Spotiglass/Services/SpotifyAPIClient+Library.swift",
-    "rule": "try-reason",
     "code": "let response = try? decoder.decode(SpotifyPlaylistMutationResponse.self, from: responseData)"
   },
   {

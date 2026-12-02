@@ -56,64 +56,93 @@ extension SpotifyAPIClient {
 
     // MARK: - Playlist track membership
 
-    /// Appends the given tracks to a playlist, batched into ≤100-URI chunks.
-    func addTracksToPlaylist(playlistID: String, uris: [String]) async throws {
+    /// Appends the given tracks to a playlist, batched into ≤100-URI chunks. Returns the snapshot
+    /// Spotify returned for the last batch (#893), nil when it returned none.
+    @discardableResult
+    func addTracksToPlaylist(playlistID: String, uris: [String]) async throws -> String? {
         let ordered = orderedURIs(uris)
-        guard !ordered.isEmpty, !playlistID.isEmpty else { return }
+        guard !ordered.isEmpty, !playlistID.isEmpty else { return nil }
         let batches = ordered.chunked(into: Self.playlistTracksMutationBatchSize)
-        try await MusicLibraryPartialEditError.sendingBatches(batches, step: "add to playlist") { chunk in
-            let body: [String: Any] = ["uris": chunk]
-            try await sendVoidWrite(
-                method: "POST",
-                path: "/v1/playlists/\(playlistID)/items",
-                queryItems: [],
-                jsonBody: body
-            )
+        var returnedSnapshotID: String?
+        do {
+            try await MusicLibraryPartialEditError.sendingBatches(batches, step: "add to playlist") { chunk in
+                let body: [String: Any] = ["uris": chunk]
+                let responseData = try await sendDataWrite(
+                    method: "POST",
+                    path: "/v1/playlists/\(playlistID)/items",
+                    queryItems: [],
+                    jsonBody: body
+                )
+                // try?: the songs went in either way; without a snapshot the next edit names the old one.
+                if let response = try? decoder.decode(SpotifyPlaylistMutationResponse.self, from: responseData),
+                    let snapshotID = response.snapshotID, !snapshotID.isEmpty
+                {
+                    returnedSnapshotID = snapshotID
+                }
+            }
+        } catch var partial as MusicLibraryPartialEditError {
+            // The batches that went in made a new snapshot too.
+            partial.snapshotID = returnedSnapshotID
+            throw partial
         }
+        return returnedSnapshotID
     }
 
     /// Removes the exact playlist positions supplied for each URI, batched into
     /// requests of at most 100 positions. A snapshot protects the mutation from
-    /// deleting the wrong occurrence after the playlist changes.
+    /// deleting the wrong occurrence after the playlist changes. Each request names the snapshot
+    /// the one before it returned, and the last one Spotify returned comes back, so the next edit
+    /// counts positions in the playlist as it is now (#893); nil when Spotify returned none.
+    @discardableResult
     func removeTracksFromPlaylist(
         playlistID: String,
         items: [MusicPlaylistTrackRemoval],
         snapshotID: String? = nil
-    ) async throws {
+    ) async throws -> String? {
         let removals = normalisedTrackRemovals(items)
-        guard !removals.isEmpty, !playlistID.isEmpty else { return }
+        guard !removals.isEmpty, !playlistID.isEmpty else { return nil }
         var currentSnapshotID = snapshotID
+        var returnedSnapshotID: String?
         let batches = removals.chunkedByPositionCount(maximum: Self.playlistTracksMutationBatchSize)
         let removedRows: ([MusicPlaylistTrackRemoval]) -> Int = { $0.reduce(0) { $0 + $1.positions.count } }
-        try await MusicLibraryPartialEditError.sendingBatches(
-            batches,
-            step: "remove from playlist",
-            count: removedRows
-        ) { chunk in
-            var body: [String: Any] = [
-                "items": chunk.map {
-                    [
-                        "uri": $0.uri,
-                        "positions": $0.positions,
-                    ]
+        do {
+            try await MusicLibraryPartialEditError.sendingBatches(
+                batches,
+                step: "remove from playlist",
+                count: removedRows
+            ) { chunk in
+                var body: [String: Any] = [
+                    "items": chunk.map {
+                        [
+                            "uri": $0.uri,
+                            "positions": $0.positions,
+                        ]
+                    }
+                ]
+                if let currentSnapshotID, !currentSnapshotID.isEmpty {
+                    body["snapshot_id"] = currentSnapshotID
                 }
-            ]
-            if let currentSnapshotID, !currentSnapshotID.isEmpty {
-                body["snapshot_id"] = currentSnapshotID
+                let responseData = try await sendDataWrite(
+                    method: "DELETE",
+                    path: "/v1/playlists/\(playlistID)/items",
+                    queryItems: [],
+                    jsonBody: body
+                )
+                // try?: the songs are out either way; without a snapshot the next batch names the last one.
+                if let response = try? decoder.decode(SpotifyPlaylistMutationResponse.self, from: responseData),
+                    let nextSnapshotID = response.snapshotID,
+                    !nextSnapshotID.isEmpty
+                {
+                    currentSnapshotID = nextSnapshotID
+                    returnedSnapshotID = nextSnapshotID
+                }
             }
-            let responseData = try await sendDataWrite(
-                method: "DELETE",
-                path: "/v1/playlists/\(playlistID)/items",
-                queryItems: [],
-                jsonBody: body
-            )
-            if let response = try? decoder.decode(SpotifyPlaylistMutationResponse.self, from: responseData),
-                let nextSnapshotID = response.snapshotID,
-                !nextSnapshotID.isEmpty
-            {
-                currentSnapshotID = nextSnapshotID
-            }
+        } catch var partial as MusicLibraryPartialEditError {
+            // The batches that went out made a new snapshot too.
+            partial.snapshotID = returnedSnapshotID
+            throw partial
         }
+        return returnedSnapshotID
     }
 
     /// Saves a new order with `PUT /v1/playlists/{id}/items` (range_start, insert_before,
