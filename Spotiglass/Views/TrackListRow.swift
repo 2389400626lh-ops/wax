@@ -135,6 +135,9 @@ struct TrackListRow: View {
     /// Spotify-side track-ops menu items appended after the existing menu.
     /// Built lazily so closures don't fire until the menu opens.
     var trackOpsMenuItems: (() -> AnyView)? = nil
+    /// Shows the play button as when the pointer is on the row. Hover follows the real pointer,
+    /// which a test can't move, so a test that clicks the play button sets this (#719).
+    var showsPlayButton: Bool = false
 
     @Environment(\.colorScheme) private var colorScheme
     /// The table that opens this row's menu, for a row that has none of its own (#729).
@@ -375,7 +378,7 @@ struct TrackListRow: View {
 
     @ViewBuilder
     private var leadingColumn: some View {
-        if isHovering, rowPlaybackInvocation.isAvailable {
+        if isHovering || showsPlayButton, rowPlaybackInvocation.isAvailable {
             // A real button, so a single click still activates even though the
             // row itself now hands single clicks to the list for selection.
             Button(action: activate) {
