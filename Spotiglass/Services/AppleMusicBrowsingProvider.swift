@@ -212,10 +212,14 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
 
     /// After a sign-in, Apple brings the library to this Mac over a minute or more: songs first,
     /// playlists and covers later (#654). The iCloud Music Library already has them, so an empty
-    /// read here while it doesn't is the library still arriving. Unknown (offline) reads as no.
-    func libraryIsStillArriving(_ part: MusicLibraryPart) async -> Bool {
+    /// read here while it doesn't is the library still arriving, unless Sync Library is off in
+    /// Music: then it never comes (#661). Unknown (offline) reads as empty.
+    func whyLibraryReadEmpty(_ part: MusicLibraryPart) async -> MusicLibraryEmptyRead {
         // try?: the read logs its own failure; an unknown answer shows the library as read.
-        (try? await source.cloudLibraryHasItems(part)) ?? false
+        guard (try? await source.cloudLibraryHasItems(part)) ?? false else { return .empty }
+        // try?: logged too; unknown counts as on, which waits a while as right after a sign-in.
+        let syncs = (try? await source.syncsLibraryToThisMac()) ?? true
+        return syncs ? .stillArriving : .syncLibraryOff
     }
 
     func playlistTrackCounts(playlistIDs: [String]) async -> [String: Int] {

@@ -135,14 +135,18 @@ extension PlaylistBrowserViewModel {
     }
 
     /// "No liked songs" only for a library that has none: while it is still arriving after a
-    /// sign-in, Liked Songs shows it loading and is read again (#654).
+    /// sign-in, Liked Songs shows it loading and is read again (#654); with Sync Library off it
+    /// says so (#661).
     private func showNoLikedSongs(session: Int) async {
-        let arriving = await isStillArriving(.songs)
+        let why = await whyReadEmpty(.songs)
         guard session == detailSession else { return }
-        if arriving {
+        switch why {
+        case .stillArriving:
             detailState = .loading
             waitForLibraryToArrive(.songs)
-        } else {
+        case .syncLibraryOff:
+            detailState = .empty(LocalizedText.syncLibraryOff)
+        case .empty:
             detailState = .empty(LocalizedText(SpotiglassL10n.string("browser.empty.noLikedSongs")))
         }
     }

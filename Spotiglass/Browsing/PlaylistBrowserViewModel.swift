@@ -191,6 +191,9 @@ final class PlaylistBrowserViewModel: ObservableObject {
     var libraryPartsArriving: Set<MusicLibraryPart> = []
     /// While the covers settle after the library arrived: how many the last look found.
     var libraryCoversSeen: Int?
+    /// The last empty read found the library in iCloud with Sync Library off in Music (#661):
+    /// the empty sidebar and Liked Songs say so instead of "No playlists".
+    @Published internal(set) var syncLibraryIsOff = false
     /// Bumped when the account is forgotten, so a look that was already reading stops there and
     /// sets up no further looks for the account that left.
     var libraryArrivalGeneration = 0
@@ -348,6 +351,7 @@ final class PlaylistBrowserViewModel: ObservableObject {
         libraryPartsArriving = []
         libraryCoversSeen = nil
         libraryArrivalGeneration += 1
+        syncLibraryIsOff = false
         playlistTrackCountTask?.cancel()
         playlistTrackCountTask = nil
         playlistTrackCountStandIns = []

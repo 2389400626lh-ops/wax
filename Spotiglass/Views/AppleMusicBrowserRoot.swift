@@ -84,9 +84,11 @@ struct AppleMusicBrowserRoot: View {
             await session.recheckWhileSignedOut()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            // Access is changed in System Settings, the sign-in in Music; pick it up when the user
-            // comes back. A sign-in Apple confirmed moments ago isn't asked for again (#666).
+            // Access is changed in System Settings, the sign-in and Sync Library in Music; pick
+            // them up when the user comes back. A sign-in Apple confirmed moments ago isn't asked
+            // for again (#666).
             Task { await session.refreshOnReturn() }
+            Task { await viewModel.readAgainIfSyncLibraryWasOff() }
         }
         .onReceive(
             NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didActivateApplicationNotification)

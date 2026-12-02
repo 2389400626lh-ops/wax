@@ -61,7 +61,8 @@ extension PlaylistBrowserViewModel {
             )
             try? cache.savePlaylists(playlists, cachedAt: now())
             invalidateLibraryContinuationCache()
-            if playlists.isEmpty, await isStillArriving(.playlists) {
+            let whyEmpty = playlists.isEmpty ? await whyReadEmpty(.playlists) : .empty
+            if whyEmpty == .stillArriving {
                 // Not "No playlists" for a library that is still on its way (#654).
                 playlistsByID = [:]
                 playlistState = .loading
@@ -71,7 +72,9 @@ extension PlaylistBrowserViewModel {
             }
             if playlists.isEmpty {
                 playlistsByID = [:]
-                playlistState = .empty(LocalizedText.noPlaylists(on: MusicServiceSelection.current))
+                playlistState = .empty(
+                    whyEmpty == .syncLibraryOff
+                        ? LocalizedText.syncLibraryOff : LocalizedText.noPlaylists(on: MusicServiceSelection.current))
                 if case .playlist(let id) = sidebarSelection,
                     knownPlaylistSummariesByID[id] != nil
                 {
@@ -133,14 +136,31 @@ extension PlaylistBrowserViewModel {
     static let libraryArrivalInterval: Duration = .seconds(5)
     static let maxLibraryArrivalReads = 60
 
-    /// Whether an empty read of this part is the library still arriving, as long as the bound
-    /// on looking again allows.
-    func isStillArriving(_ part: MusicLibraryPart) async -> Bool {
-        guard libraryArrivalReads < Self.maxLibraryArrivalReads else { return false }
+    /// Why this part read empty: still arriving only as long as the bound on looking again
+    /// allows. Sync Library off is said at once and starts no looks (#661); coming back to Wax
+    /// after turning it on reads again (``readAgainIfSyncLibraryWasOff()``).
+    func whyReadEmpty(_ part: MusicLibraryPart) async -> MusicLibraryEmptyRead {
         let generation = libraryArrivalGeneration
-        let arriving = await api.libraryIsStillArriving(part)
+        var why = await api.whyLibraryReadEmpty(part)
         // An answer about an account that left meanwhile starts no looks.
-        return arriving && generation == libraryArrivalGeneration
+        guard generation == libraryArrivalGeneration else { return .empty }
+        if why == .stillArriving, libraryArrivalReads >= Self.maxLibraryArrivalReads { why = .empty }
+        let syncOff = why == .syncLibraryOff
+        if syncLibraryIsOff != syncOff { syncLibraryIsOff = syncOff }
+        return why
+    }
+
+    /// The user comes back to Wax with Sync Library off: they may have just turned it on in
+    /// Music, so the empty parts are read again. Then the library is on its way, which shows as
+    /// loading until it is here (#654).
+    func readAgainIfSyncLibraryWasOff() async {
+        guard syncLibraryIsOff else { return }
+        if case .empty = playlistState {
+            await refreshPlaylists(trigger: .automatic)
+        }
+        if showsLikedSongs, case .empty = detailState {
+            await refreshSelectedPlaylist()
+        }
     }
 
     /// Reads the parts still arriving again after a short wait. Each read fills in what arrived
@@ -198,7 +218,7 @@ extension PlaylistBrowserViewModel {
 
     /// Liked Songs is what the window shows: not an album or artist page opened from it, which
     /// keeps it selected and must not be replaced by it.
-    private var showsLikedSongs: Bool {
+    var showsLikedSongs: Bool {
         switch currentNavigationTarget {
         case .artist, .album: return false
         case .sidebar, nil: return sidebarSelection == .likedSongs
@@ -524,5 +544,11 @@ extension LocalizedText {
     /// whichever is selected when it is shown, in the language of the moment (#548).
     static func noPlaylists(on service: MusicService) -> LocalizedText {
         LocalizedText(SpotiglassL10n.format("browser.empty.noPlaylists", service.displayName))
+    }
+
+    /// The library is in iCloud but Sync Library is off in Music, so it isn't on this Mac (#661).
+    static var syncLibraryOff: LocalizedText {
+        LocalizedText(
+            SpotiglassL10n.string("browser.syncLibraryOff.message"), comparedBy: "browser.syncLibraryOff.message")
     }
 }

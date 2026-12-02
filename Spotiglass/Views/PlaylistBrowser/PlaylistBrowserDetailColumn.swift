@@ -198,7 +198,11 @@ struct PlaylistBrowserMainDetailColumn: View {
                 }
             case .empty(let text):
                 let message = text.string
-                EmptyStateView(title: SpotiglassL10n.string("browser.noTracks.title"), message: message)
+                EmptyStateView(
+                    title: SpotiglassL10n.string(
+                        viewModel.syncLibraryIsOff && viewModel.showsLikedSongs
+                            ? "browser.syncLibraryOff.title" : "browser.noTracks.title"),
+                    message: message)
             case .error(let error):
                 if let locked = error.lockedPlaylist {
                     FollowedPlaylistLockedView(error: error, info: locked, playbackViewModel: playbackViewModel)

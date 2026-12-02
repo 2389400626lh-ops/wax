@@ -60,6 +60,17 @@ enum MusicLibraryPart: Sendable {
     case songs
 }
 
+/// Why a part of the library read empty.
+enum MusicLibraryEmptyRead: Sendable, Equatable {
+    /// The library has none.
+    case empty
+    /// The service is still bringing the library to this Mac, e.g. right after signing in (#654).
+    case stillArriving
+    /// The library is in iCloud, but Sync Library is off in Music, so it never comes to this
+    /// Mac (#661).
+    case syncLibraryOff
+}
+
 /// Everything the browser reads from (and writes to) a music service's
 /// catalog and the signed-in user's library: home feed, library playlists,
 /// playlist / album / artist detail, liked tracks and search.
@@ -82,11 +93,11 @@ protocol MusicBrowsingProvider {
     /// True when the playlist listing comes without track counts and the browser asks
     /// `playlistTrackCounts` for them (Apple Music). Spotify lists them, so nothing changes there.
     var listsPlaylistsWithoutTrackCounts: Bool { get }
-    /// True when this part of the library read empty only because the service is still bringing
-    /// the library to this Mac, e.g. right after signing in to Music (#654): the browser then
-    /// shows it loading and reads it again instead of calling it empty. Spotify reads its
-    /// library from the server, so its default is `false`.
-    func libraryIsStillArriving(_ part: MusicLibraryPart) async -> Bool
+    /// Why this part of the library read empty. While the service is still bringing the library
+    /// to this Mac, e.g. right after signing in to Music (#654), the browser shows it loading and
+    /// reads it again; with Sync Library off it says so (#661). Spotify reads its library from
+    /// the server, so its default is `.empty`.
+    func whyLibraryReadEmpty(_ part: MusicLibraryPart) async -> MusicLibraryEmptyRead
     func playlistTracks(playlistID: String, limit: Int, maxPages: Int) async throws -> [MusicPlaylistTrackItem]
     /// A playlist's tracks as the provider last read them, possibly out of date, to show while
     /// `playlistTracks` reads the current ones; `nil` when it has none (#442). The default has none.
@@ -289,7 +300,7 @@ extension MusicBrowsingProvider {
 
     func playlistTrackCounts(playlistIDs: [String]) async -> [String: Int] { [:] }
     var listsPlaylistsWithoutTrackCounts: Bool { false }
-    func libraryIsStillArriving(_ part: MusicLibraryPart) async -> Bool { false }
+    func whyLibraryReadEmpty(_ part: MusicLibraryPart) async -> MusicLibraryEmptyRead { .empty }
 
     var supportedLibraryEdits: MusicLibraryEdits { [] }
     func deletePlaylist(playlistID: String) async throws {
