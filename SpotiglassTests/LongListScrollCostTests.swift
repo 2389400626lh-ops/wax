@@ -193,9 +193,11 @@ final class LongListScrollCostTests: XCTestCase {
         // clicks can tell.
         if postedClicksSelectRows {
             XCTAssertTrue(host.window.firstResponder === table, "the click left the keyboard in the sidebar")
-            // And again, once SwiftUI has seen the list lose it and get it back.
+            // And again, once SwiftUI has seen the list lose it and get it back. This click is on
+            // the row already selected, which hands the table the keyboard a moment later (#689).
             try await giveSidebarTheKeyboard(host)
             click(host, row: middle)
+            await AppKitTestSupport.settle()
             XCTAssertTrue(host.window.firstResponder === table, "the second click left the keyboard in the sidebar")
         }
         measure("click another") { click(host, row: middle + 1) }
@@ -745,7 +747,9 @@ final class LongListScrollCostTests: XCTestCase {
 
     /// Puts the keyboard in the sidebar's list, where it is when the window opens. A click posted
     /// on the sidebar's open playlist leaves it where it was in this window, so the list takes it
-    /// directly; it is a SwiftUI list, so SwiftUI's focus moves with it.
+    /// directly; it is a SwiftUI list, so SwiftUI's focus moves with it. What the last click on a
+    /// song set off lands first: it hands the table the keyboard a moment after the click, as it
+    /// would before someone reaches for the sidebar (#689).
     private func giveSidebarTheKeyboard(_ host: Host) async throws {
         // The list left of the songs, not whichever other list (the queue's) comes first.
         let songsLeftEdge = host.table.convert(host.table.bounds, to: nil).minX
@@ -754,6 +758,7 @@ final class LongListScrollCostTests: XCTestCase {
                 $0 !== host.table && $0.convert($0.bounds, to: nil).maxX <= songsLeftEdge
             },
             "the window has no sidebar list left of the songs")
+        await AppKitTestSupport.settle()
         XCTAssertTrue(host.window.makeFirstResponder(sidebar), "the sidebar's list didn't take the keyboard")
         await AppKitTestSupport.settle()
         XCTAssertTrue(host.window.firstResponder === sidebar, "the keyboard didn't stay in the sidebar")
