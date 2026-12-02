@@ -16,13 +16,13 @@ enum UnreadableFileBackup {
     /// A copy of a file, and whether this call made it.
     struct Copy: Equatable {
         let url: URL
-        /// False when the newest copy already held these bytes: an earlier launch kept them
-        /// and said so, so there is nothing new to tell (#619).
+        /// False when a kept copy already held these bytes: an earlier launch kept them and
+        /// said so, so there is nothing new to tell (#619).
         let isNew: Bool
     }
 
     /// Writes `data` next to `url` and returns the copy's location. The same bytes are only
-    /// copied once: when the newest copy already holds them, that copy is returned.
+    /// copied once: when a kept copy already holds them, that copy is returned.
     @discardableResult
     static func preserve(
         _ data: Data,
@@ -40,9 +40,11 @@ enum UnreadableFileBackup {
         now: Date = Date(),
         fileManager: FileManager = .default
     ) throws -> Copy {
-        let existing = copies(of: url, fileManager: fileManager)
-        if let newest = existing.last, (try? Data(contentsOf: newest)) == data {
-            return Copy(url: newest, isNew: false)
+        // Any kept copy, not only the one whose name sorts last: copies from before #619 are
+        // named in local time, which can sort after a newer UTC name for an hour or two.
+        // try?: a copy that can't be read just isn't a match.
+        if let same = copies(of: url, fileManager: fileManager).last(where: { (try? Data(contentsOf: $0)) == data }) {
+            return Copy(url: same, isNew: false)
         }
 
         let formatter = DateFormatter()

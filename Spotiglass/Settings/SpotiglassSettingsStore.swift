@@ -668,7 +668,10 @@ final class SpotiglassSettingsStore: ObservableObject {
         for _ in 0..<16 {
             // try?: an error here means the path is not a link (or no longer one), which ends the walk.
             guard let destination = try? fileManager.destinationOfSymbolicLink(atPath: url.path) else { break }
-            url = URL(fileURLWithPath: destination, relativeTo: url.deletingLastPathComponent()).standardizedFileURL
+            // A relative link counts from the folder it really sits in, as macOS reads it, also
+            // when that folder is reached through a link itself.
+            let folder = url.deletingLastPathComponent().resolvingSymlinksInPath()
+            url = URL(fileURLWithPath: destination, relativeTo: folder).standardizedFileURL
             followed = true
         }
         return followed ? url : nil

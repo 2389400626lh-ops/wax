@@ -719,6 +719,54 @@ final class SpotiglassSettingsStoreTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: legacy.path))
     }
 
+    /// After the update, a copy named in local time (before #619) can sort after a newer one
+    /// named in UTC. The unchanged file must still be found as kept, not copied and announced
+    /// again on every launch until UTC catches up.
+    func testCopyNamedInLocalTimeBeforeTheUpdateDoesntHideTheKeptOne() throws {
+        let dir = makeTempDir()
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("pins.json")
+        // 12:00 Zurich (11:00 UTC), from the old build, holding A.
+        let legacy = dir.appendingPathComponent("pins.unreadable-2026-12-02-120000.json")
+        try Data("a".utf8).write(to: legacy)
+        // 11:10 UTC, from this build, holding B: it sorts before the older copy.
+        let utc = Date(timeIntervalSince1970: 1_796_209_800)
+        let kept = try UnreadableFileBackup.keep(Data("b".utf8), of: url, now: utc)
+        XCTAssertEqual(kept.url.lastPathComponent, "pins.unreadable-2026-12-02-111000.json")
+        XCTAssertTrue(kept.isNew)
+
+        let nextLaunch = try UnreadableFileBackup.keep(Data("b".utf8), of: url, now: utc.addingTimeInterval(600))
+        XCTAssertEqual(nextLaunch, UnreadableFileBackup.Copy(url: kept.url, isNew: false))
+        XCTAssertEqual(UnreadableFileBackup.copies(of: url).count, 2)
+    }
+
+    /// A relative settings link counts from the folder it really sits in. When the settings
+    /// folder is itself a link (into dotfiles), `../x` leads next to that real folder.
+    func testRelativeSymlinkInsideALinkedFolderFollowsTheRealFolder() throws {
+        let root = makeTempDir()
+        let realFolder = root.appendingPathComponent("dotfiles/wax")
+        try FileManager.default.createDirectory(at: realFolder, withIntermediateDirectories: true)
+        let shared = root.appendingPathComponent("dotfiles/shared")
+        try FileManager.default.createDirectory(at: shared, withIntermediateDirectories: true)
+        let appFolder = root.appendingPathComponent("app/Spotiglass")
+        try FileManager.default.createDirectory(
+            at: appFolder.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: appFolder, withDestinationURL: realFolder)
+        try FileManager.default.createSymbolicLink(
+            atPath: realFolder.appendingPathComponent("settings.json").path,
+            withDestinationPath: "../shared/settings.json")
+
+        let store = SpotiglassSettingsStore(fileURL: appFolder.appendingPathComponent("settings.json"))
+
+        XCTAssertNil(store.saveFailure)
+        XCTAssertNoThrow(
+            try JSONDecoder().decode(
+                SpotiglassSettingsFile.self, from: Data(contentsOf: shared.appendingPathComponent("settings.json"))))
+        XCTAssertFalse(
+            FileManager.default.fileExists(atPath: root.appendingPathComponent("app/shared").path),
+            "nothing is written next to the link's own path")
+    }
+
     func testCopiesAreMadeOncePerContentAndOnlyTheNewestAreKept() throws {
         let dir = makeTempDir()
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
