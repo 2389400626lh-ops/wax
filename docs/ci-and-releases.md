@@ -199,7 +199,16 @@ SPARKLE_RELEASE_VALIDATE_ONLY=1 ./scripts/sparkle-release.sh 0.5.0 7 docs/releas
 
 The app and test targets declare **macOS 26** as the deployment minimum. `xcodebuild test` requires the host OS to satisfy the test bundle’s deployment target. Use a GitHub runner image that matches (for example a `macos-26`-class runner), not an older `macos-latest` image whose host OS is below the project minimum.
 
-The workflow pins Xcode explicitly where needed (see the workflow file for the current action steps).
+The workflows pin Xcode explicitly where needed (see the workflow files for the current action steps).
+
+### Keeping the pins current
+
+Every action in `.github/workflows` is pinned to a commit SHA with its version in a comment (`uses: actions/checkout@<sha> # v4.4.0`). [`.github/dependabot.yml`](../.github/dependabot.yml) checks them once a month and opens one pull request with all the bumps together. Dependabot reads the `# vX.Y.Z` comment to know which version a SHA is, so a new or edited `uses:` line keeps that form; `scripts/tests/test_ci_pins.py` fails the static audits when one doesn't.
+
+Two pins aren't covered by Dependabot and are bumped by hand:
+
+- **Xcode** (`xcode-version: '26.6'` in `ci.yml` twice and in `release-artifact.yml`). Bump it when GitHub's [macOS 26 runner image](https://github.com/actions/runner-images/blob/main/images/macos/macos-26-arm64-Readme.md) lists a newer Xcode and my own Xcode on the release machine has moved to it, so CI builds with what the releases are built with. Change every `xcode-version` and the step names that say it together, update the version in the job table above, then run the macOS jobs (`gh workflow run ci.yml --ref <branch>`) before merging. The pin test fails when the workflows disagree.
+- **The Swift image** of the `format` job (`swift:<version>-noble@sha256:<digest>`). The image carries the `swift-format` that judges `make lint`, so bump it when a new Swift release is out and `make lint` with that toolchain still passes on `main` (or the same pull request reformats what changed). Take the new tag's digest from `docker buildx imagetools inspect swift:<version>-noble`, replace tag and digest in one change, and update the version in the job table above.
 
 ## Signing and notarization
 
