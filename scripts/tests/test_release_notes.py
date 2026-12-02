@@ -453,7 +453,9 @@ class Render(unittest.TestCase):
         second = writer(dict(WRITER_758, now="null"), dict(WRITER_808_WITHOUT_NUMBER, pr=808), WRITER_818)
         result = self.run_render(facts(PR_758, PR_808, PR_818), first, retry=second)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("WRITER-FALLBACK: pull request 758", result.stderr)
+        # #758 kept its first sentence: noted, but no fallback alert for the release.
+        self.assertIn("WRITER-KEPT: pull request 758", result.stderr)
+        self.assertNotIn("WRITER-FALLBACK", result.stderr)
         self.assertEqual(
             self.plain(),
             f"• {WRITER_758['in_app']}\n• {WRITER_808_WITHOUT_NUMBER['in_app']}\n• {WRITER_818['in_app']}\n",
@@ -472,6 +474,22 @@ class Render(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("pull request 758, which is not in this release", result.stderr)
         self.assertEqual(self.plain(), f"• {WRITER_818['in_app']}\n")
+        # Nothing fell back to a title, so the release job gets no fallback alert.
+        self.assertNotIn("WRITER-FALLBACK", result.stderr)
+
+    def test_a_failing_writer_command_says_why(self):
+        slip = dict(WRITER_758, in_app="")
+        lines = []
+        entries = rn.written_notes(
+            facts(PR_758, PR_818), writer(slip, WRITER_818), "echo broken >&2; exit 7", log=lines.append
+        )
+        self.assertIn("WRITER-RETRY: the writer command failed with exit code 7: broken", lines)
+        self.assertIn("WRITER-FALLBACK: titles for pull requests [758]", lines)
+        self.assertEqual(entries[818][0]["in_app"], WRITER_818["in_app"])
+
+    def test_a_pull_request_number_written_as_a_whole_float_counts(self):
+        entries = rn.parse_writer(writer(dict(WRITER_818, pr=818.0)), facts(PR_818))
+        self.assertEqual(entries[818][0]["in_app"], WRITER_818["in_app"])
 
 
 class IssueRefs(unittest.TestCase):

@@ -256,6 +256,8 @@ def _pr_number(value) -> int | None:
         return None
     if isinstance(value, int):
         return value
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
     if isinstance(value, str):
         m = re.fullmatch(r"\s*#?\s*(\d+)\s*", value)
         if m:
@@ -354,15 +356,22 @@ def retry_prompt(facts: dict, previous: str, problems: list[str]) -> str:
     )
 
 
-def ask_writer(cmd: str, text: str, timeout: int = 300) -> str:
+def ask_writer(cmd: str, text: str, timeout: int = 300, log=None) -> str:
     """Run the writer command with `text` on stdin; its stdout is the answer."""
+    log = log or (lambda line: print(line, file=sys.stderr))
     try:
         done = subprocess.run(
             cmd, shell=True, input=text, capture_output=True, text=True, timeout=timeout
         )
     except subprocess.TimeoutExpired:
+        log(f"WRITER-RETRY: the writer command took longer than {timeout} s")
         return ""
-    return done.stdout if done.returncode == 0 else ""
+    if done.returncode != 0:
+        first = (done.stderr or "").strip().splitlines()[:1]
+        why = f": {first[0]}" if first else ""
+        log(f"WRITER-RETRY: the writer command failed with exit code {done.returncode}{why}")
+        return ""
+    return done.stdout
 
 
 def written_notes(facts: dict, raw: str | None, ask: str | None, log=None) -> dict[int, list[dict]]:
@@ -376,14 +385,17 @@ def written_notes(facts: dict, raw: str | None, ask: str | None, log=None) -> di
     if problems and ask:
         for p in problems:
             log(f"WRITER-RETRY: {p}")
-        again, problems = check_writer(ask_writer(ask, retry_prompt(facts, raw, problems)), facts)
+        again, problems = check_writer(ask_writer(ask, retry_prompt(facts, raw, problems), log=log), facts)
         entries = {**entries, **again}
-    for p in problems:
-        log(f"WRITER-FALLBACK: {p}")
     titles = fallback(facts)
     lost = [pr["number"] for pr in facts["prs"] if not entries.get(pr["number"])]
+    # WRITER-FALLBACK means a pull request really shows its title (the release
+    # job alerts on it). Problems left after every pull request kept a written
+    # sentence, like a stray change that was dropped, are only noted.
     if lost:
         log(f"WRITER-FALLBACK: titles for pull requests {lost}")
+    for p in problems:
+        log(f"{'WRITER-FALLBACK' if lost else 'WRITER-KEPT'}: {p}")
     return {pr["number"]: entries.get(pr["number"]) or titles[pr["number"]] for pr in facts["prs"]}
 
 
