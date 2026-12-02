@@ -764,7 +764,7 @@ extension SpotifyPlaybackAPITests {
     /// A command that fails before any answer, with the error URLSession really gives: its
     /// address (the device in the query) rides along. One error line with the code and without
     /// the token; the Mac's log keeps the address (#734), the copy for a bug report hides the device.
-    func testAFailingSendLogsOneLineWithTheCodeAndNoneOfTheRequest() async throws {
+    func testAFailingSendLogsTheCodeWithoutTheTokenAndTheReportCopyHidesTheDevice() async throws {
         let marker = UUID().uuidString
         let http = TimingOutWithTheRequestsAddressHTTPClient(description: "timed out \(marker)")
         let api = SpotifyPlaybackAPI(
@@ -861,6 +861,30 @@ extension SpotifyPlaybackAPITests {
             http.requests.map { $0.value(forHTTPHeaderField: "Authorization") }, ["Bearer old", "Bearer new"])
     }
 
+    /// The token refresh after a 401 that URLSession cancels (-999, a newer command replaced
+    /// this one): the cancellation reaches the caller, nothing is sent again and no error line.
+    func testACancelledTokenRefreshAfterA401IsNotLoggedAsAnError() async throws {
+        let marker = UUID().uuidString
+        let http = QueueHTTPClient([
+            .json(#"{"error":{"status":401,"message":"The access token expired"}}"#, statusCode: 401)
+        ])
+        let api = SpotifyPlaybackAPI(
+            tokenProvider: CancelledRefreshTokenProvider(
+                error: URLError(.cancelled, userInfo: [NSLocalizedDescriptionKey: "cancelled \(marker)"])),
+            httpClient: http)
+
+        do {
+            try await api.pause(deviceID: "d")
+            XCTFail("expected throw")
+        } catch {
+            XCTAssertEqual((error as? URLError)?.code, .cancelled, "\(error)")
+        }
+
+        XCTAssertEqual(http.requests.count, 1)
+        let lines = try SpotiglassLogReader.lines(containing: marker)
+        XCTAssertFalse(lines.contains { $0.contains("[ERROR]") }, "\(lines)")
+    }
+
     /// A second 401 means the sign-in itself is gone: no third request, and the player hears
     /// "unauthorized" (shown as "sign in again").
     func testPlayerRead401TwiceThrowsUnauthorizedWithoutAThirdRequest() async {
@@ -884,6 +908,14 @@ private final class StaticPlaybackTokenProvider: PlaybackAccessTokenProviding {
     init(token: String) { self.token = token }
     func playbackAccessToken() async throws -> String { token }
     func refreshedPlaybackAccessToken() async throws -> String { token }
+}
+
+/// Hands out a token, then fails the refresh a 401 asks for.
+private final class CancelledRefreshTokenProvider: PlaybackAccessTokenProviding {
+    let error: Error
+    init(error: Error) { self.error = error }
+    func playbackAccessToken() async throws -> String { "t" }
+    func refreshedPlaybackAccessToken() async throws -> String { throw error }
 }
 
 /// Hands out "old" until a 401 asks for a refresh, then "new".
