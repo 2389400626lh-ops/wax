@@ -2803,7 +2803,6 @@ final class AppleMusicLibraryArrivalTests: XCTestCase {
 
         await viewModel.refreshPlaylists()
         XCTAssertEqual(viewModel.playlistState, .empty(LocalizedText.syncLibraryOff))
-        XCTAssertTrue(viewModel.syncLibraryIsOff, "the sidebar's title says Sync Library is off")
         XCTAssertNil(viewModel.libraryArrivalTask, "no looks: the library never comes")
         XCTAssertEqual(clock.sleeperCount, 0)
 
@@ -2825,16 +2824,55 @@ final class AppleMusicLibraryArrivalTests: XCTestCase {
         let clock = ManualPlaybackClock()
         let viewModel = browser(source, clock: clock)
         await viewModel.refreshPlaylists()
-        XCTAssertTrue(viewModel.syncLibraryIsOff)
+        XCTAssertEqual(viewModel.playlistState, .empty(LocalizedText.syncLibraryOff))
 
         source.syncsLibrary = true
         await viewModel.readAgainIfSyncLibraryWasOff()
         XCTAssertEqual(viewModel.playlistState, .loading)
-        XCTAssertFalse(viewModel.syncLibraryIsOff)
 
         source.playlists = [try AppleMusicFixtures.playlist(id: "p.1", name: "Road")]
         await nextLook(viewModel, clock)
         XCTAssertEqual(viewModel.playlistState.currentValue?.map(\.id), ["p.1"])
+    }
+
+    /// #661 on Liked Songs: it says Sync Library is off, then the user turns it on in Music and
+    /// comes back to Wax. Liked Songs shows loading and fills in as the songs arrive (#654).
+    @MainActor
+    func testTurningSyncLibraryOnAndComingBackShowsLikedSongsArriving() async throws {
+        let source = MockAppleMusicSource()
+        source.playlists = [try AppleMusicFixtures.playlist(id: "p.1", name: "Road")]
+        source.cloudLibraryParts = [.songs]
+        source.syncsLibrary = false
+        let clock = ManualPlaybackClock()
+        let viewModel = browser(source, clock: clock)
+        await viewModel.refreshPlaylists()
+        await viewModel.selectSidebar(.likedSongs)
+        await waitUntil("Liked Songs says Sync Library is off", changes: viewModel.$detailState) {
+            viewModel.detailState == .empty(LocalizedText.syncLibraryOff)
+        }
+
+        source.syncsLibrary = true
+        await viewModel.readAgainIfSyncLibraryWasOff()
+        await waitUntil("Liked Songs is loading", changes: viewModel.$detailState) { viewModel.detailState == .loading }
+
+        source.librarySongCount = 2
+        await nextLook(viewModel, clock)
+        await waitUntil("the songs show", changes: viewModel.$detailState) {
+            PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).count == 2
+        }
+    }
+
+    /// Only the parts that say Sync Library is off are read again on coming back: a library that
+    /// is simply empty is not read on every switch back to Wax.
+    @MainActor
+    func testComingBackDoesNotReadAnEmptyLibraryAgain() async {
+        let source = MockAppleMusicSource()
+        let viewModel = browser(source, clock: ManualPlaybackClock())
+        await viewModel.refreshPlaylists()
+        let reads = source.calls.count
+
+        await viewModel.readAgainIfSyncLibraryWasOff()
+        XCTAssertEqual(source.calls.count, reads)
     }
 
     /// Sync Library can't be checked (offline): it counts as on, so the library is treated as
@@ -2848,7 +2886,6 @@ final class AppleMusicLibraryArrivalTests: XCTestCase {
 
         await viewModel.refreshPlaylists()
         XCTAssertEqual(viewModel.playlistState, .loading)
-        XCTAssertFalse(viewModel.syncLibraryIsOff)
     }
 
     /// A library that is empty in iCloud too says "No playlists", even with Sync Library off.
@@ -2860,7 +2897,6 @@ final class AppleMusicLibraryArrivalTests: XCTestCase {
 
         await viewModel.refreshPlaylists()
         XCTAssertEqual(viewModel.playlistState, .empty(LocalizedText.noPlaylists(on: MusicServiceSelection.current)))
-        XCTAssertFalse(viewModel.syncLibraryIsOff)
         XCTAssertFalse(source.calls.contains("syncsLibraryToThisMac"), "only asked when iCloud has items")
     }
 

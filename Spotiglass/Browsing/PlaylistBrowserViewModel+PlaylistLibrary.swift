@@ -145,20 +145,17 @@ extension PlaylistBrowserViewModel {
         // An answer about an account that left meanwhile starts no looks.
         guard generation == libraryArrivalGeneration else { return .empty }
         if why == .stillArriving, libraryArrivalReads >= Self.maxLibraryArrivalReads { why = .empty }
-        let syncOff = why == .syncLibraryOff
-        if syncLibraryIsOff != syncOff { syncLibraryIsOff = syncOff }
         return why
     }
 
-    /// The user comes back to Wax with Sync Library off: they may have just turned it on in
-    /// Music, so the empty parts are read again. Then the library is on its way, which shows as
+    /// The user comes back to Wax while it says Sync Library is off: they may have just turned it
+    /// on in Music, so those parts are read again. Then the library is on its way, which shows as
     /// loading until it is here (#654).
     func readAgainIfSyncLibraryWasOff() async {
-        guard syncLibraryIsOff else { return }
-        if case .empty = playlistState {
+        if playlistState == .empty(.syncLibraryOff) {
             await refreshPlaylists(trigger: .automatic)
         }
-        if showsLikedSongs, case .empty = detailState {
+        if showsLikedSongs, detailState == .empty(.syncLibraryOff) {
             await refreshSelectedPlaylist()
         }
     }
@@ -549,6 +546,6 @@ extension LocalizedText {
     /// The library is in iCloud but Sync Library is off in Music, so it isn't on this Mac (#661).
     static var syncLibraryOff: LocalizedText {
         LocalizedText(
-            SpotiglassL10n.string("browser.syncLibraryOff.message"), comparedBy: "browser.syncLibraryOff.message")
+            SpotiglassL10n.string("browser.syncLibraryOff.message"), comparedByKey: "browser.syncLibraryOff.message")
     }
 }

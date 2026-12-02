@@ -62,7 +62,7 @@ struct PlaylistsSidebarSectionContent: View {
                 let message = text.string
                 SidebarEmptyState(
                     title: SpotiglassL10n.string(
-                        viewModel.syncLibraryIsOff ? "browser.syncLibraryOff.title" : "browser.noPlaylists.title"),
+                        text == .syncLibraryOff ? "browser.syncLibraryOff.title" : "browser.noPlaylists.title"),
                     message: message)
             case .error(let error):
                 ErrorPage(
