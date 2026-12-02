@@ -123,7 +123,7 @@ struct ArtistDetailContent: View {
             TrackListView(
                 tracks: detail.tracks,
                 selection: selection,
-                rowBuilder: { track, isSelected in trackRow(for: track, marks: marks, isSelected: isSelected) },
+                rowBuilder: { track in trackRow(for: track, marks: marks) },
                 playSelection: { selectedIDs in
                     guard let track = detail.tracks.first(where: { selectedIDs.contains($0.id) }),
                         let uri = track.playableURI
@@ -262,18 +262,16 @@ struct ArtistDetailContent: View {
 
     private func trackRow(
         for track: TrackRowViewModel,
-        marks: TrackListPlaybackMarks,
-        isSelected: Bool
+        marks: TrackListPlaybackMarks
     ) -> PlaybackValueReader<TrackRowPlaybackMark, TrackListRow> {
         marks.row(for: track) { mark in
-            trackRow(for: track, mark: mark, isSelected: isSelected)
+            trackRow(for: track, mark: mark)
         }
     }
 
     private func trackRow(
         for track: TrackRowViewModel,
-        mark: TrackRowPlaybackMark,
-        isSelected: Bool
+        mark: TrackRowPlaybackMark
     ) -> TrackListRow {
         TrackListRow(
             trackNumber: track.listPosition,
@@ -284,7 +282,6 @@ struct ArtistDetailContent: View {
             isPlaying: mark.isPlaying,
             openArtist: openArtist,
             tracksSurfaceID: tracksSurfaceID,
-            isSelected: isSelected,
             drawsRowHighlights: false,
             isKeyboardFocusable: false,
             handlesClicks: false

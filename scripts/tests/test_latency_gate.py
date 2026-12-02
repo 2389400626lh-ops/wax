@@ -141,10 +141,15 @@ class LongListTests(unittest.TestCase):
         # 55.3 ms: the test's click on one song after a range, before #683.
         self.assertEqual(self.judge("mac", m("list.click", [55.3] * 8)), ["list.click"])
 
-    def test_a_click_after_a_range_twice_as_slow_as_listed_fails_on_a_mac(self):
-        # Listed with #837 at 71 ms; at twice that it's a new slowdown, not #837.
-        failed = self.judge("mac", m("list.clickAfterRange", [150] * 8))
-        self.assertEqual(failed, ["list.clickAfterRange (listed at 71 ms for #837)"])
+    def test_a_shift_click_twice_as_slow_as_listed_fails_on_a_mac(self):
+        # Listed with #694 at 64 ms; at twice that it's a new slowdown, not #694.
+        failed = self.judge("mac", m("list.shiftClick", [150] * 8))
+        self.assertEqual(failed, ["list.shiftClick (listed at 64 ms for #694)"])
+
+    def test_going_from_a_range_back_to_one_song_over_50_ms_fails_on_a_mac(self):
+        # ↓ and a click after a range took 52-71 ms until #837; they are no longer listed.
+        for id in ["list.down", "list.clickAfterRange", "list.shiftDown"]:
+            self.assertEqual(self.judge("mac", m(id, [55] * 8)), [id])
 
     def test_select_all_as_slow_as_694_found_it_fails(self):
         # ⌘A took 7.7 s: it never shows within the probe's 3 s.

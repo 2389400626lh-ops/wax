@@ -187,8 +187,10 @@ final class LongListScrollCostTests: XCTestCase {
         try await giveSidebarTheKeyboard(host)
         measure("click") { click(host, row: middle) }
         XCTAssertEqual(browser.selectedDetailTrackIDs, [Self.songID(middle)], "the click didn't select its row")
+        // The row's selection look follows it; the row itself isn't built again for it (#837).
         XCTAssertNotNil(
-            ViewBodyTally.counts?["TrackListRow:\(Self.songID(middle))"], "the clicked row didn't show it is selected")
+            ViewBodyTally.counts?["TrackRowSelectionLook:\(Self.songID(middle)):selected"],
+            "the clicked row didn't show it is selected")
         // The keyboard comes with the click itself, so only a machine that hands the window its
         // clicks can tell.
         if postedClicksSelectRows {

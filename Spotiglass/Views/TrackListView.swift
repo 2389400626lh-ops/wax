@@ -29,9 +29,9 @@ struct TrackListView<Row: View>: View {
     /// so a click the table makes is read back before the page has built this view again. It is
     /// kept inside a closure on purpose: kept as a `Binding` it would bring #751 back.
     private let liveSelection: () -> Binding<Set<String>>
-    /// Builds a row from its track and whether it is selected. A click changes the second only for
-    /// the rows it selects or leaves, and only those are built again (#689).
-    let rowBuilder: (TrackRowViewModel, Bool) -> Row
+    /// Builds a row from its track. A row isn't built again when its selection changes: only its
+    /// ``TrackRowSelectionLook`` runs again, for the rows a click selects or leaves (#689, #837).
+    let rowBuilder: (TrackRowViewModel) -> Row
     /// Optional content rendered above the track rows in the native list.
     let headerContent: AnyView?
     /// Optional content rendered below the track rows in the native list.
@@ -60,7 +60,7 @@ struct TrackListView<Row: View>: View {
     init(
         tracks: [TrackRowViewModel],
         selection: Binding<Set<String>>,
-        rowBuilder: @escaping (TrackRowViewModel, Bool) -> Row,
+        rowBuilder: @escaping (TrackRowViewModel) -> Row,
         playSelection: ((Set<String>) -> Void)? = nil,
         moveRows: ((IndexSet, Int) -> Void)? = nil,
         rowActions: TrackListRowActions? = nil,
@@ -84,8 +84,9 @@ struct TrackListView<Row: View>: View {
     /// report as they come on screen and leave; keeping either in view state would run the body
     /// again for it. Nobody observes them.
     @State private var realizedRows = TrackListRealizedRows()
-    /// The selection as the rows read it. A row follows it by itself, so a click builds again
-    /// only the rows it selects or leaves, not the list of all of them (#689).
+    /// The selection as the rows read it. A row's selection look follows it by itself, so a click
+    /// runs again only the looks of the rows it selects or leaves, not the list of all of them
+    /// (#689), nor those rows themselves (#837).
     @State private var selectionFeed = TrackListSelectionFeed()
     /// A click selects a row but left the table without keyboard focus, so the selection stayed
     /// grey (the inactive look) and the arrow keys, Delete and ⌘A never reached the table (#628).
@@ -466,7 +467,7 @@ private struct TrackListRows<Row: View>: View, Equatable {
     let tracksGeneration: Int
     let selectionFeed: TrackListSelectionFeed
     let rowContentKey: AnyHashable?
-    let rowBuilder: (TrackRowViewModel, Bool) -> Row
+    let rowBuilder: (TrackRowViewModel) -> Row
     let moveRows: ((IndexSet, Int) -> Void)?
     let setRowRealized: (Bool, TrackRowViewModel) -> Void
 
@@ -479,18 +480,16 @@ private struct TrackListRows<Row: View>: View, Equatable {
             // isn't known to be one view, so on every play / pause the table walked
             // every song of the list to collect the rows' ids, 20 ms with 2,543 songs (#645).
             HStack(spacing: 0) {
-                PlaybackValueReader(
-                    value: { selectionFeed.isSelected(track.id) },
-                    changes: selectionFeed.selectedChanges(of: track.id)
-                ) { isSelected in
-                    TrackListRowSlot(
-                        key: TrackListRowKey(
-                            trackID: track.id, isSelected: isSelected, tracks: tracksGeneration, list: rowContentKey),
-                        track: track,
-                        content: rowBuilder
-                    )
-                    .equatable()
-                }
+                TrackListRowSlot(
+                    key: TrackListRowKey(trackID: track.id, tracks: tracksGeneration, list: rowContentKey),
+                    track: track,
+                    content: rowBuilder
+                )
+                .equatable()
+                // Not handed to the row builder: a row built again for each selection change ran
+                // its whole body and laid out its text, and ↓ after a range changes nine of them
+                // (#837). The row's selection look reads it here instead.
+                .environment(\.trackListRowSelection, TrackListRowSelection(feed: selectionFeed, trackID: track.id))
             }
             .frame(height: TrackListRow.listRowHeight)
             // With the list's own inset the row's edge lands on the
@@ -524,16 +523,15 @@ private struct TrackListRows<Row: View>: View, Equatable {
 
 /// What a row of ``TrackListView`` is built from (#655). The row's id stands for its track:
 /// within one generation of the list's rows an id always has the same track, and comparing
-/// the whole track of every row on each update cost more than the rows it saved.
+/// the whole track of every row on each update cost more than the rows it saved. Whether the row
+/// is selected isn't part of it: the row's ``TrackRowSelectionLook`` follows that (#837).
 struct TrackListRowKey: Equatable {
     var trackID: String
-    var isSelected: Bool
     var tracks: Int
     var list: AnyHashable?
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.trackID == rhs.trackID
-            && lhs.isSelected == rhs.isSelected
             && lhs.tracks == rhs.tracks
             && lhs.list == rhs.list
     }
@@ -544,10 +542,10 @@ struct TrackListRowKey: Equatable {
 private struct TrackListRowSlot<Row: View>: View, Equatable {
     let key: TrackListRowKey
     let track: TrackRowViewModel
-    let content: (TrackRowViewModel, Bool) -> Row
+    let content: (TrackRowViewModel) -> Row
 
     var body: some View {
-        content(track, key.isSelected)
+        content(track)
     }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
@@ -943,5 +941,33 @@ extension EnvironmentValues {
     var trackListTableMenus: TrackListTableFocus? {
         get { self[TrackListTableMenusKey.self] }
         set { self[TrackListTableMenusKey.self] = newValue }
+    }
+}
+
+/// Where a row of a ``TrackListView`` reads whether it is selected (#837): the list's selection
+/// feed and the row's song. The same for the row's whole life, so handing it in never runs the
+/// row again; only the row's ``TrackRowSelectionLook`` follows the feed.
+struct TrackListRowSelection: Equatable {
+    let feed: TrackListSelectionFeed
+    let trackID: String
+
+    @MainActor var isSelected: Bool { feed.isSelected(trackID) }
+    @MainActor var changes: AnyPublisher<Bool, Never> { feed.selectedChanges(of: trackID) }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.feed === rhs.feed && lhs.trackID == rhs.trackID
+    }
+}
+
+private struct TrackListRowSelectionKey: EnvironmentKey {
+    static let defaultValue: TrackListRowSelection? = nil
+}
+
+extension EnvironmentValues {
+    /// Set on each row of a ``TrackListView``; `nil` for a row stacked outside one, which is told
+    /// whether it is selected instead.
+    var trackListRowSelection: TrackListRowSelection? {
+        get { self[TrackListRowSelectionKey.self] }
+        set { self[TrackListRowSelectionKey.self] = newValue }
     }
 }

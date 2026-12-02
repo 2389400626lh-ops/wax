@@ -8,6 +8,10 @@
 #      en/es/de values.
 #   3. Referenced-key existence: every key passed to SpotiglassL10n.string,
 #      .string(forKey:), or .format in Swift code is present in the catalog.
+#   1d. Interpolated literals: a string literal with \( ) handed to Text or a modifier
+#      that takes a localized key. It looks itself up as a key in the app's
+#      language each time it is drawn, which made macOS read the whole strings
+#      file again for every track number a selection change redrew (#837).
 #   4. German sharp-s: German values spell it "ss". The project writes German
 #      without ß, so the audit fails if one is reintroduced.
 #   5. Orphaned catalog keys: every catalog key is referenced by Swift source or
@@ -62,6 +66,7 @@ unknown_key_count=0
 orphan_count=0
 sharp_s_count=0
 message_leak_count=0
+interpolated_count=0
 
 # ---- 1. English-leak scan ---------------------------------------------------
 # Match string literals passed to user-visible modifiers/initializers. Anything
@@ -149,6 +154,23 @@ PY
 message_leak_hits=$(printf "%s" "$message_leak_hits" | sed '/^$/d')
 if [[ -n "$message_leak_hits" ]]; then
   message_leak_count=$(printf "%s\n" "$message_leak_hits" | wc -l | tr -d ' ')
+fi
+
+# ---- 1d. Interpolated literals looked up as keys ----------------------------
+# `Text("\(number)")` is a LocalizedStringKey, not text: SwiftUI looks the format up in the
+# app's strings in the language the window is set to, and with a language given that way
+# macOS reads and parses the whole strings file again for each lookup. Text that isn't in the
+# catalog goes through `Text(verbatim:)` (or a `String`); text that is goes through
+# SpotiglassL10n. Interpolating a styled `Text` into another has no verbatim form and is exempt.
+INTERPOLATED_PATTERN='(\bText|\bLabel|\bButton|\bToggle|\bSection|\.help|\.accessibilityLabel|\.accessibilityHint|\.accessibilityValue|\bnavigationTitle)\(\s*"[^"]*\\\('
+interpolated_hits=$(
+  rg --line-number --no-heading -e "$INTERPOLATED_PATTERN" \
+     -g '!*Preview*' -g '!*Tests*' "${SOURCE_DIRS[@]}" 2>/dev/null \
+  | rg -v '\\\(Text\(' \
+  || true
+)
+if [[ -n "$interpolated_hits" ]]; then
+  interpolated_count=$(printf "%s\n" "$interpolated_hits" | wc -l | tr -d ' ')
 fi
 
 # ---- 1b. German sharp-s -----------------------------------------------------
@@ -353,6 +375,13 @@ else
   printf "%s\n" "$message_leak_hits" | sed 's/^/    /'
 fi
 
+if (( interpolated_count == 0 )); then
+  echo "✓ 0 interpolated literals looked up as keys"
+else
+  echo "✗ $interpolated_count interpolated literals looked up as keys (use Text(verbatim:) or SpotiglassL10n):"
+  printf "%s\n" "$interpolated_hits" | sed 's/^/    /'
+fi
+
 if (( missing_count == 0 )); then
   echo "✓ 0 missing translations"
 else
@@ -381,6 +410,6 @@ else
   printf "%s\n" "$sharp_s_report" | sed 's/^/    /'
 fi
 
-if (( leak_count + message_leak_count + missing_count + unknown_key_count + orphan_count + sharp_s_count > 0 )); then
+if (( leak_count + message_leak_count + interpolated_count + missing_count + unknown_key_count + orphan_count + sharp_s_count > 0 )); then
   exit 1
 fi
