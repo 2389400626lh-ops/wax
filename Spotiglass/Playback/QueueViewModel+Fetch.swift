@@ -259,14 +259,15 @@ extension QueueViewModel {
 
     /// While a skip's song is on the player bar before Spotify reported it (#687), Spotify's lists
     /// still start after the song it is on. Up next follows the bar instead: it continues after
-    /// the song shown, and after a previous it starts with the song the previous left.
+    /// the song shown, and after a previous it starts with the song the previous left. Only songs
+    /// the skips moved past leave its front: a later copy of the shown song doesn't cut it (#708).
     static func upcoming(
         _ upcoming: [QueueItem],
         followingSkipPreview preview: PlaybackSessionViewModel.SkipPreview?
     ) -> [QueueItem] {
         guard let preview else { return upcoming }
         var items = upcoming
-        if let shown = items.firstIndex(where: { $0.uri == preview.shownURI }) {
+        if let shown = items.prefix(max(preview.songsAhead, 0)).lastIndex(where: { $0.uri == preview.shownURI }) {
             items.removeFirst(shown + 1)
         }
         // The songs the preview knows come before the list's first one (only where the two meet,

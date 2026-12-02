@@ -258,6 +258,48 @@ final class SkipPreviewTests: XCTestCase {
         XCTAssertEqual(QueueViewModel.upcoming(spotifysList, followingSkipPreview: nil), spotifysList)
     }
 
+    // The real failure (#708): a playlist with A twice. After a previous the bar shows A, and
+    // Spotify's list (still after B) has A's second copy further down. Before, Up next dropped
+    // everything up to that copy and showed only F until Spotify reported the skip.
+    func testUpNextKeepsItsSongsWhenThePlaylistHasTheShownSongTwice() async {
+        let fixture = makeSession()
+        let spotifysList = ["c", "d", "e", "a", "f"].enumerated().map { index, id in
+            QueueItem.from(playback: Self.song(id), id: "api:\(index)")
+        }
+
+        Self.twoSecondsIn(fixture.session)
+        await fixture.session.previous()
+        XCTAssertEqual(shownURI(fixture.session), "spotify:track:a")
+        XCTAssertEqual(
+            QueueViewModel.upcoming(spotifysList, followingSkipPreview: fixture.session.skipPreview).map(\.uri),
+            ["b", "c", "d", "e", "a", "f"].map { "spotify:track:\($0)" }
+        )
+
+        // Two nexts from B to D, with D twice in the list: only C and D, the songs the skips
+        // moved past, leave its front.
+        let ahead = makeSession()
+        await ahead.session.next()
+        ahead.session.clearPendingSkipCommand()
+        await ahead.session.next()
+        XCTAssertEqual(shownURI(ahead.session), "spotify:track:d")
+        let withDTwice = ["c", "d", "e", "d", "f"].enumerated().map { index, id in
+            QueueItem.from(playback: Self.song(id), id: "api:\(index)")
+        }
+        XCTAssertEqual(
+            QueueViewModel.upcoming(withDTwice, followingSkipPreview: ahead.session.skipPreview).map(\.uri),
+            ["e", "d", "f"].map { "spotify:track:\($0)" }
+        )
+
+        // Spotify has the first skip and its list starts after C: only D leaves the front.
+        ahead.session.handle(.stateChanged(Self.song("c"), isPaused: false, nextTracks: [Self.song("d")]))
+        XCTAssertEqual(shownURI(ahead.session), "spotify:track:d")
+        XCTAssertEqual(
+            QueueViewModel.upcoming(Array(withDTwice.dropFirst()), followingSkipPreview: ahead.session.skipPreview)
+                .map(\.uri),
+            ["e", "d", "f"].map { "spotify:track:\($0)" }
+        )
+    }
+
     func testSpotifyGoingToAnotherSongWinsOverTheGuess() async {
         let fixture = makeSession()
         await fixture.session.next()
