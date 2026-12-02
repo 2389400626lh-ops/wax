@@ -558,7 +558,11 @@ struct LyricsPopOutStripLine: View {
     let track: PlaybackNowPlaying
     let notice: DisplayError?
     let positionMs: Int
-    @Environment(\.lyricsTimingHold) private var timingHold
+    /// The hold to show; by default the one the strip's `lyricsTimingHold` modifier offers.
+    var hold: LyricsTimingHold?
+    @Environment(\.lyricsTimingHold) private var offeredHold
+
+    private var timingHold: LyricsTimingHold? { hold ?? offeredHold }
 
     /// Drag that moves a timing hold in the strip by one line: about the height of its line.
     static let holdLinePitch: CGFloat = 24
@@ -569,19 +573,14 @@ struct LyricsPopOutStripLine: View {
                 session: session,
                 rawPositionMs: timingHold?.rawPositionMs() ?? positionMs
             )
+            // The box reaches a little past the text without moving it: less than the gap to
+            // the artwork, so it never touches it.
             LyricsPopOutTitleBlock(title: held.line ?? track.name, subtitle: held.label)
-                .padding(.horizontal, LyricsTimingHighlight.boxOverhang)
-                .padding(.vertical, SpotiglassDesign.spacingXS)
                 .background {
-                    RoundedRectangle(cornerRadius: SpotiglassDesign.spacingS, style: .continuous)
-                        .fill(.white.opacity(0.14))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: SpotiglassDesign.spacingS, style: .continuous)
-                                .strokeBorder(.white.opacity(0.22), lineWidth: 1)
-                        }
+                    LyricsTimingHighlight.box
+                        .padding(.horizontal, -SpotiglassDesign.spacingXS)
+                        .padding(.vertical, -SpotiglassDesign.spacingXS)
                 }
-                .padding(.horizontal, -LyricsTimingHighlight.boxOverhang)
-                .padding(.vertical, -SpotiglassDesign.spacingXS)
                 .accessibilityValue(Text(held.label))
         } else {
             liveLine

@@ -612,6 +612,9 @@ final class LyricsPopOutTests: XCTestCase {
         )
         XCTAssertEqual(LyricsPopOutLayout.layout(for: LyricsPopOutWindow.minimumSize), .strip)
         waitUntilReady(lyrics)
+        // Paused at 5 s, so the song stands still however long the machine takes.
+        let track = try XCTUnwrap(playback.connectionState.currentTrack)
+        playback.setConnectionState(.paused(track))
         AppKitTestSupport.settle()
         let surface = try XCTUnwrap(
             window.contentView?.firstDescendant(of: LyricsTimingHoldView.self),
@@ -630,9 +633,8 @@ final class LyricsPopOutTests: XCTestCase {
         XCTAssertNil(surface.route(mouse(.rightMouseDown, at: center)), "the strip's right click starts a hold")
         XCTAssertNil(surface.route(mouse(.rightMouseDragged, at: up)))
         XCTAssertNil(surface.route(mouse(.rightMouseUp, at: up)))
-        // The song is at about 5 s, so the second line now starts about 25 s sooner.
-        let saved = store.offsetMs(for: songID)
-        XCTAssertTrue((20_000...25_000).contains(saved), "saved \(saved) ms")
+        // The song is at 5 s, so the second line (30 s) now starts 25 s sooner.
+        XCTAssertEqual(store.offsetMs(for: songID), 25_000)
 
         XCTAssertNil(surface.route(mouse(.rightMouseDown, at: center)))
         XCTAssertNil(surface.route(mouse(.rightMouseUp, at: center)))
@@ -656,6 +658,21 @@ final class LyricsPopOutTests: XCTestCase {
         held = LyricsPopOutStripText.held(session: hold.session!, rawPositionMs: 5_000)
         XCTAssertEqual(held.line, "Second line")
         XCTAssertEqual(held.label, "Lyrics 25.0 s sooner")
+
+        // The strip itself shows the held line, not the one being sung, while the hold lasts.
+        let track = PlaybackNowPlaying(
+            name: "Midnight City", artists: ["M83"], albumName: nil, albumID: nil, albumArtURL: nil,
+            durationMilliseconds: 240_000, positionMilliseconds: 5_000, uri: "song:a")
+        let strip = LyricsPopOutStripLine(
+            phase: .ready(.synced(lines)), track: track, notice: nil, positionMs: 5_000
+        )
+        let heldStrip = LyricsPopOutStripLine(
+            phase: .ready(.synced(lines)), track: track, notice: nil, positionMs: 5_000, hold: hold
+        )
+        XCTAssertNoThrow(try heldStrip.inspect().find(text: "Lyrics 25.0 s sooner"))
+        XCTAssertNoThrow(try heldStrip.inspect().find(text: "Second line"))
+        XCTAssertNoThrow(try strip.inspect().find(text: "First line"), "without a hold it follows the song")
+        XCTAssertThrowsError(try strip.inspect().find(text: "Lyrics 25.0 s sooner"))
     }
 
     /// A real Space key press in the hosted pop-out reaches its player through the window's own

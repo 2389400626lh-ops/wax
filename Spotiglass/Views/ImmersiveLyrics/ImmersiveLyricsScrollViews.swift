@@ -470,6 +470,16 @@ struct LyricsTimingHighlight: ViewModifier {
     /// room beside them, in the main window and the pop-out.
     static let boxOverhang = SpotiglassDesign.spacingS
 
+    /// The box around the held line, here and in the pop-out's strip (#643).
+    static var box: some View {
+        RoundedRectangle(cornerRadius: SpotiglassDesign.spacingS, style: .continuous)
+            .fill(.white.opacity(0.14))
+            .overlay {
+                RoundedRectangle(cornerRadius: SpotiglassDesign.spacingS, style: .continuous)
+                    .strokeBorder(.white.opacity(0.22), lineWidth: 1)
+            }
+    }
+
     /// The label's width, kept clear at the end of the line so a long line wraps before it.
     @State private var labelWidth: CGFloat = 0
 
@@ -491,12 +501,7 @@ struct LyricsTimingHighlight: ViewModifier {
                         .onGeometryChange(for: CGFloat.self, of: \.size.width) { labelWidth = $0 }
                 }
                 .background {
-                    RoundedRectangle(cornerRadius: SpotiglassDesign.spacingS, style: .continuous)
-                        .fill(.white.opacity(0.14))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: SpotiglassDesign.spacingS, style: .continuous)
-                                .strokeBorder(.white.opacity(0.22), lineWidth: 1)
-                        }
+                    Self.box
                         .padding(.vertical, -SpotiglassDesign.spacingS)
                         .padding(.horizontal, -Self.boxOverhang)
                 }
