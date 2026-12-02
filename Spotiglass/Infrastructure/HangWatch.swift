@@ -34,6 +34,7 @@ final class HangWatch: @unchecked Sendable {
     private let threshold: TimeInterval
     private let stillBlockedAfter: TimeInterval
     private let backgroundInterval: TimeInterval
+    private let clock: @Sendable () -> TimeInterval
     private let queue = DispatchQueue(label: "com.isaaclins.spotiglass.hangwatch", qos: .userInitiated)
     private var timer: DispatchSourceTimer?
     private var mainThread: thread_act_t = 0
@@ -61,11 +62,13 @@ final class HangWatch: @unchecked Sendable {
         threshold: TimeInterval = HangWatch.threshold,
         stillBlockedAfter: TimeInterval = HangWatch.stillBlockedAfter,
         backgroundInterval: TimeInterval = HangWatch.backgroundInterval,
+        clock: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
         write: @escaping (String) -> Void = { SpotiglassLog.error(.performance, $0) }
     ) {
         self.threshold = threshold
         self.stillBlockedAfter = stillBlockedAfter
         self.backgroundInterval = backgroundInterval
+        self.clock = clock
         self.write = write
     }
 
@@ -114,7 +117,21 @@ final class HangWatch: @unchecked Sendable {
         timer = nil
     }
 
-    private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
+    /// Takes one look right now, as the timer does. Tests drive a watch with this and a clock
+    /// of their own, so a hang of any length takes no real time (#853).
+    // periphery:ignore
+    func look() {
+        queue.sync { tick() }
+    }
+
+    /// How often the timer looks now: ``interval``, or the background pace while the app
+    /// isn't active.
+    // periphery:ignore
+    var lookInterval: TimeInterval {
+        queue.sync { inBackground ? backgroundInterval : Self.interval }
+    }
+
+    private var now: TimeInterval { clock() }
 
     private func tick() {
         let now = now
