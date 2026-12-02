@@ -272,7 +272,8 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
         lookingUpRatings: Bool
     ) async throws -> [MusicPlaylistTrackItem] {
         let total = max(1, limit) * max(1, maxPages)
-        guard let tracks = try await readPlaylistTracks(playlistID: playlistID, limit: total) else {
+        let start = editor.pending.readStart()
+        guard let (tracks, isKept) = try await readPlaylistTracks(playlistID: playlistID, limit: total) else {
             // A playlist created from Spotiglass moments ago is only in the cloud library yet.
             if let pending = try await pendingPlaylistTracks(playlistID: playlistID) {
                 return AppleMusicItemMapping.playlistItems(pending)
@@ -286,22 +287,24 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
         }
         if lookingUpRatings { await lookUpRatings(tracks) }
         return AppleMusicItemMapping.playlistItems(
-            applyingPendingEdits(toPlaylistTracks: tracks, playlistID: playlistID, isComplete: tracks.count < total)
-        )
+            applyingPendingEdits(
+                toPlaylistTracks: tracks, playlistID: playlistID, isComplete: tracks.count < total,
+                startedAt: isKept ? nil : start))
     }
 
     /// A library playlist's tracks from the last read while it provably hasn't changed since
     /// (same `lastModifiedDate`), else from MusicKit. A read of a library playlist is kept for
-    /// `lastReadPlaylistTracks`. Other playlists are always read.
-    private func readPlaylistTracks(playlistID: String, limit: Int) async throws -> [Track]? {
+    /// `lastReadPlaylistTracks`. Other playlists are always read. `isKept` is true for the
+    /// tracks of an earlier read.
+    private func readPlaylistTracks(playlistID: String, limit: Int) async throws -> (tracks: [Track], isKept: Bool)? {
         guard MusicKitContentSource.isLibraryPlaylistID(playlistID) else {
-            return try await source.playlistTracks(playlistID: playlistID, limit: limit)
+            return try await source.playlistTracks(playlistID: playlistID, limit: limit).map { ($0, false) }
         }
         let version = (try? await source.libraryPlaylist(id: playlistID))?.lastModifiedDate
         if let version, let kept = await trackCountCache.tracks(playlistID: playlistID, version: version),
             kept.count <= limit
         {
-            return kept
+            return (kept, true)
         }
         let start = await trackCountCache.startLookup([playlistID])
         let tracks = try await source.playlistTracks(playlistID: playlistID, limit: limit)
@@ -309,7 +312,7 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
         if let tracks, tracks.count < limit {
             await trackCountCache.storeTracks(tracks, playlistID: playlistID, version: version, from: start)
         }
-        return tracks
+        return tracks.map { ($0, false) }
     }
 
     /// The songs counting or an earlier open last read for a library playlist (#442). The
