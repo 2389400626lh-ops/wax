@@ -383,6 +383,65 @@ struct MusicArtistPageExtras: Equatable {
     var topTracks: [MusicTrack] = []
     var libraryTracks: [MusicTrack] = []
     var libraryAlbums: [MusicArtistAlbum] = []
+    /// Where the "In your library" section goes on; `nil` once it lists everything saved (#690).
+    var libraryMore: MusicArtistLibraryContinuation?
+}
+
+/// The rest of an artist page's "In your library" section (#690). The page opens with the first
+/// saved albums only; "Show more" lists the songs already read but not shown yet, and then reads
+/// the next saved albums.
+struct MusicArtistLibraryContinuation: Equatable {
+    /// Songs the section shows at a time.
+    static let pageTracks = 50
+
+    /// Saved albums of the artist read so far.
+    var albumsRead: Int
+    /// The artist has saved albums not read yet.
+    var hasMoreAlbums: Bool
+    /// Saved songs already read that the section doesn't show yet.
+    var unshownTracks: [MusicTrack] = []
+
+    /// `tracks` split into what to show now and what is left, `nil` when nothing is.
+    static func split(
+        _ tracks: [MusicTrack],
+        albumsRead: Int,
+        hasMoreAlbums: Bool
+    ) -> (shown: [MusicTrack], more: MusicArtistLibraryContinuation?) {
+        let shown = Array(tracks.prefix(pageTracks))
+        let unshown = Array(tracks.dropFirst(pageTracks))
+        guard hasMoreAlbums || !unshown.isEmpty else { return (shown, nil) }
+        return (
+            shown,
+            MusicArtistLibraryContinuation(
+                albumsRead: albumsRead, hasMoreAlbums: hasMoreAlbums, unshownTracks: unshown)
+        )
+    }
+
+    /// Whether the next part is already read, so showing it needs no request.
+    var hasUnshownTracks: Bool { !unshownTracks.isEmpty }
+}
+
+extension MusicArtistPageExtras {
+    /// The section with `page` (what came after `libraryMore`) added under it: songs and albums
+    /// it already lists aren't listed twice.
+    func appendingLibrary(_ page: MusicArtistPageExtras) -> MusicArtistPageExtras {
+        var merged = self
+        let trackIDs = Set(libraryTracks.map(\.id))
+        merged.libraryTracks += page.libraryTracks.filter { !trackIDs.contains($0.id) }
+        let albumIDs = Set(libraryAlbums.map(\.id))
+        merged.libraryAlbums += page.libraryAlbums.filter { !albumIDs.contains($0.id) }
+        merged.libraryMore = page.libraryMore
+        return merged
+    }
+
+    /// The next songs already read, shown without a request; `nil` when the next part still
+    /// has to be read.
+    func showingUnshownLibraryTracks() -> MusicArtistPageExtras? {
+        guard let more = libraryMore, more.hasUnshownTracks else { return nil }
+        let (shown, rest) = MusicArtistLibraryContinuation.split(
+            more.unshownTracks, albumsRead: more.albumsRead, hasMoreAlbums: more.hasMoreAlbums)
+        return appendingLibrary(MusicArtistPageExtras(libraryTracks: shown, libraryMore: rest))
+    }
 }
 
 struct MusicArtistAlbum: Codable, Equatable, Identifiable {

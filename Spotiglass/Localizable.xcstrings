@@ -2075,6 +2075,50 @@
         }
       }
     },
+    "browser.artist.library.loadingMore": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mehr aus deiner Mediathek wird geladen …"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loading more from your library..."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cargando más de tu biblioteca..."
+          }
+        }
+      }
+    },
+    "browser.artist.library.showMore": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mehr aus deiner Mediathek anzeigen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show more from your library"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar más de tu biblioteca"
+          }
+        }
+      }
+    },
     "browser.artist.loadMore": {
       "extractionState": "stale",
       "localizations": {

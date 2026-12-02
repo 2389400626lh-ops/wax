@@ -104,14 +104,22 @@ final class AppleMusicCatalogMatches: @unchecked Sendable {
 /// copy instead, found from the saved copy; only when Apple Music has none does it show the
 /// library's. What was saved shows in the artist page's own section (`artistPageExtras`) and as
 /// a mark on the album page's songs.
+/// One saved album read for an artist's "In your library" section.
+private enum LibraryAlbumRead {
+    case read(Int, Album, [Track])
+    /// Apple Music has no such album any more.
+    case missing
+    case failed(Error)
+}
+
 extension AppleMusicBrowsingProvider {
     /// Saved songs a lookup reads to find a saved item's catalog copy.
     static let catalogMatchSongs = 5
     /// Releases of a catalog artist of the same name read to tell them from a namesake (#691).
     static let catalogMatchReleases = 100
-    /// Saved albums an artist page's "In your library" section lists songs from.
-    static let maxLibrarySectionAlbums = 20
-    static let maxLibrarySectionTracks = 50
+    /// Saved albums an artist page's "In your library" section reads songs from at a time; its
+    /// "Show more" reads the next ones (#690).
+    static let librarySectionAlbumsPerRead = 20
 
     // MARK: - Artists
 
@@ -225,11 +233,23 @@ extension AppleMusicBrowsingProvider {
         async let topTracks = catalogItem { try await artistPageTopTracks(id: id) }
         async let library = catalogItem { try await artistLibrarySection(id: id) }
         let (top, saved) = try await (topTracks, library)
-        return MusicArtistPageExtras(
-            topTracks: top ?? [],
-            libraryTracks: saved?.0 ?? [],
-            libraryAlbums: saved?.1 ?? []
-        )
+        var extras = (saved ?? nil) ?? MusicArtistPageExtras()
+        extras.topTracks = top ?? []
+        return extras
+    }
+
+    func moreArtistLibrary(id: String, after continuation: MusicArtistLibraryContinuation) async throws
+        -> MusicArtistPageExtras
+    {
+        // Songs already read go first, without reading anything.
+        if continuation.hasUnshownTracks {
+            let (shown, rest) = MusicArtistLibraryContinuation.split(
+                continuation.unshownTracks, albumsRead: continuation.albumsRead,
+                hasMoreAlbums: continuation.hasMoreAlbums)
+            return MusicArtistPageExtras(libraryTracks: shown, libraryMore: rest)
+        }
+        guard continuation.hasMoreAlbums else { return MusicArtistPageExtras() }
+        return try await artistLibrarySection(id: id, albumsFrom: continuation.albumsRead) ?? MusicArtistPageExtras()
     }
 
     /// Apple Music's top songs of the artist, the page's Songs.
@@ -240,41 +260,63 @@ extension AppleMusicBrowsingProvider {
         return songs.map(AppleMusicItemMapping.track)
     }
 
-    /// The songs and albums saved from the artist, for the page's "In your library" section;
-    /// empty when nothing is saved.
-    private func artistLibrarySection(id: String) async throws -> ([MusicTrack], [MusicArtistAlbum]) {
+    /// The songs and albums saved from the artist, for the page's "In your library" section,
+    /// read from the saved album at `albumsFrom` on; `nil` when nothing is saved.
+    private func artistLibrarySection(id: String, albumsFrom: Int = 0) async throws -> MusicArtistPageExtras? {
         // A page that shows the saved artist itself (Apple Music has no copy) already lists what
         // was saved; the section would only repeat it.
         guard try await catalogArtistID(forPageID: id) != nil,
             let savedArtist = try await savedArtist(forPageID: id)
-        else { return ([], []) }
-        let albums = try await source.albums(of: savedArtist, limit: Self.maxLibrarySectionAlbums)
+        else { return nil }
+        // One album past the read tells whether there are more (#690).
+        let listed = try await source.albums(
+            of: savedArtist, limit: albumsFrom + Self.librarySectionAlbumsPerRead + 1)
+        let albums = Array(listed.dropFirst(albumsFrom).prefix(Self.librarySectionAlbumsPerRead))
+        let albumsRead = albumsFrom + albums.count
+        let hasMoreAlbums = listed.count > albumsRead
         // The saved albums' songs, read a few albums at a time and kept in the albums' order.
         var songsByAlbum = [(album: Album, tracks: [Track])?](repeating: nil, count: albums.count)
-        try await withThrowingTaskGroup(of: (Int, Album, [Track])?.self) { group in
+        var failedReads: [Error] = []
+        try await withThrowingTaskGroup(of: LibraryAlbumRead.self) { group in
             var next = 0
             func addNext() {
                 guard next < albums.count else { return }
                 let index = next
                 next += 1
                 group.addTask {
-                    // One saved album that can't be read is left out, not the whole section.
-                    guard
-                        let detailed = try await catalogItem({ try await source.album(id: albums[index].id.rawValue) })
-                            ?? nil,
-                        let tracks = try await catalogItem({
-                            try await source.tracks(of: detailed, limit: Self.maxLibraryAlbumTracks)
-                        })
-                    else { return nil }
-                    editor.songReferences.remember(tracks)
-                    return (index, detailed, tracks)
+                    do {
+                        guard let detailed = try await source.album(id: albums[index].id.rawValue) else {
+                            return .missing
+                        }
+                        let tracks = try await source.tracks(of: detailed, limit: Self.maxLibraryAlbumTracks)
+                        editor.songReferences.remember(tracks)
+                        return .read(index, detailed, tracks)
+                    } catch is CancellationError {
+                        throw CancellationError()
+                    } catch {
+                        // One saved album that can't be read is left out, not the whole section.
+                        SpotiglassLog.info(
+                            .api,
+                            "Apple Music read of a saved album for an artist's library section failed (\(MusicKitContentSource.describe(error))); the section leaves it out"
+                        )
+                        return .failed(error)
+                    }
                 }
             }
             for _ in 0..<Self.libraryAlbumCountParallelism { addNext() }
             while let read = try await group.next() {
-                if let (index, album, tracks) = read { songsByAlbum[index] = (album, tracks) }
+                switch read {
+                case .read(let index, let album, let tracks): songsByAlbum[index] = (album, tracks)
+                case .failed(let error): failedReads.append(error)
+                case .missing: break
+                }
                 addNext()
             }
+        }
+        // A "Show more" that could read none of its albums fails, so the section stays as it was
+        // and the button asks for the same albums again instead of passing over them (#690).
+        if albumsFrom > 0, !albums.isEmpty, failedReads.count == albums.count, let error = failedReads.first {
+            throw error
         }
         // Only songs in the library: a saved album also lists songs that are only in a playlist
         // (#401), and an album with none of them isn't saved. MusicKit files a whole saved
@@ -288,14 +330,16 @@ extension AppleMusicBrowsingProvider {
             if !saved.isEmpty { savedAlbumIDs.insert(album.id.rawValue) }
             for track in albumTracks
             where saved.contains(track.id.rawValue) && Self.credits(track, artist: savedArtist.name)
-                && shown.count < Self.maxLibrarySectionTracks && seen.insert(track.id.rawValue).inserted
+                && seen.insert(track.id.rawValue).inserted
             {
                 shown.append((track, album))
             }
         }
-        // One ratings lookup for the songs shown, so the section waits for it once, not per album.
+        // One ratings lookup for the songs read, so the section waits for it once, not per album.
         await lookUpRatings(shown.map(\.track))
         let tracks = shown.map { AppleMusicItemMapping.track($0.track, album: $0.album) }
+        let (listedTracks, more) = MusicArtistLibraryContinuation.split(
+            tracks, albumsRead: albumsRead, hasMoreAlbums: hasMoreAlbums)
         let savedAlbums = albums.filter { savedAlbumIDs.contains($0.id.rawValue) }
         // A card gives the count its page shows (#400): the whole album for one that names its
         // catalog album, which its page opens, else the saved songs (an upload, say).
@@ -304,7 +348,11 @@ extension AppleMusicBrowsingProvider {
         let withCatalogCopy = Set(savedAlbums.filter { Self.catalogID(of: $0) != nil }.map(\.id.rawValue))
         let counted = try await Self.libraryCounted(mapped.filter { !withCatalogCopy.contains($0.id) }, source: source)
         let countedByID = Dictionary(counted.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        return (tracks, Self.newestFirst(mapped.map { countedByID[$0.id] ?? $0 }, dates: savedAlbums))
+        return MusicArtistPageExtras(
+            libraryTracks: listedTracks,
+            libraryAlbums: Self.newestFirst(mapped.map { countedByID[$0.id] ?? $0 }, dates: savedAlbums),
+            libraryMore: more
+        )
     }
 
     /// The saved copy of the artist a page was opened with, by either ID, else by name.

@@ -113,6 +113,7 @@ final class MockBrowsingAPI: MusicBrowsingProvider {
         var followedArtistsHandler: ((Int, Int?) async throws -> [MusicArtist])?
         var artistTopTracksHandler: ((String, String?) async throws -> [MusicTrack])?
         var artistPageExtrasHandler: ((String) async throws -> MusicArtistPageExtras?)?
+        var moreArtistLibraryHandler: ((String, MusicArtistLibraryContinuation) async throws -> MusicArtistPageExtras)?
         var recentlyPlayedCallCount = 0
         var recentlyPlayedCacheModes: [MusicRequestCacheMode] = []
         var topTracksCallCount = 0
@@ -428,6 +429,18 @@ final class MockBrowsingAPI: MusicBrowsingProvider {
     func artistPageExtras(id: String) async throws -> MusicArtistPageExtras? {
         guard let handler = artistPageExtrasHandler else { return nil }
         return try await handler(id)
+    }
+    /// The next part of an artist page's library section; nothing by default.
+    var moreArtistLibraryHandler: ((String, MusicArtistLibraryContinuation) async throws -> MusicArtistPageExtras)? {
+        get { locked { $0.moreArtistLibraryHandler } }
+        set { locked { $0.moreArtistLibraryHandler = newValue } }
+    }
+
+    func moreArtistLibrary(id: String, after continuation: MusicArtistLibraryContinuation) async throws
+        -> MusicArtistPageExtras
+    {
+        guard let handler = moreArtistLibraryHandler else { return MusicArtistPageExtras() }
+        return try await handler(id, continuation)
     }
     var recentlyPlayedCallCount: Int { locked { $0.recentlyPlayedCallCount } }
     var recentlyPlayedCacheModes: [MusicRequestCacheMode] { locked { $0.recentlyPlayedCacheModes } }

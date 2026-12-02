@@ -4815,6 +4815,107 @@ final class AppleMusicCatalogFirstPageTests: XCTestCase {
         XCTAssertFalse(credits("Tainy", ""))
     }
 
+    /// An artist saved from a lot (#690): 45 saved albums with three saved songs each. The page
+    /// opens with the first 20 albums read and 50 songs listed, as before; "Show more" reaches
+    /// every album and the last song.
+    func testShowMoreReachesEverythingSavedFromAnArtist() async throws {
+        let source = try tainy(savedUnderCatalogIDs: true)
+        var saved: [Album] = []
+        for albumIndex in 0..<45 {
+            let id = "-77\(String(format: "%017d", albumIndex))"
+            let album = try AppleMusicFixtures.album(id: id, title: "Saved album \(albumIndex)", trackCount: 3)
+            saved.append(album)
+            source.albumsByID[id] = album
+            source.libraryAlbumsByID[id] = album
+            source.extraTracksByAlbumID[id] = try (0..<3).map { songIndex in
+                Track.song(
+                    try AppleMusicFixtures.song(
+                        id: "-88\(String(format: "%015d", albumIndex * 10 + songIndex))",
+                        title: "Song \(albumIndex).\(songIndex)",
+                        artist: "Tainy",
+                        album: "Saved album \(albumIndex)"
+                    ))
+            }
+        }
+        source.extraAlbumsByArtistID[Self.savedArtistID] = saved
+        let provider = provider(source)
+
+        let opened = try await provider.artistPageExtras(id: Self.catalogArtistID)
+        var extras = try XCTUnwrap(opened)
+        // Opening reads no more saved albums than before.
+        let albumsReadAtOpen = Set(source.calls.filter { $0.hasPrefix("album(-77") })
+        XCTAssertEqual(albumsReadAtOpen.count, AppleMusicBrowsingProvider.librarySectionAlbumsPerRead)
+        XCTAssertEqual(extras.libraryAlbums.count, 20)
+        XCTAssertEqual(extras.libraryTracks.count, MusicArtistLibraryContinuation.pageTracks)
+        XCTAssertNotNil(extras.libraryMore)
+
+        var showMoreClicks = 0
+        while let more = extras.libraryMore {
+            showMoreClicks += 1
+            XCTAssertLessThan(showMoreClicks, 20, "Show more never ends")
+            if let shown = extras.showingUnshownLibraryTracks() {
+                extras = shown
+            } else {
+                extras = extras.appendingLibrary(
+                    try await provider.moreArtistLibrary(id: Self.catalogArtistID, after: more))
+            }
+        }
+
+        XCTAssertEqual(extras.libraryAlbums.count, 45)
+        XCTAssertEqual(Set(extras.libraryAlbums.map(\.name)).count, 45)
+        XCTAssertTrue(extras.libraryAlbums.contains { $0.name == "Saved album 44" })
+        XCTAssertEqual(extras.libraryTracks.count, 135)
+        XCTAssertEqual(Set(extras.libraryTracks.map(\.id)).count, 135)
+        XCTAssertEqual(extras.libraryTracks.last?.name, "Song 44.2")
+    }
+
+    /// A "Show more" that can read none of its saved albums (#690) fails, so the section keeps
+    /// its button and the next press reads the same albums instead of passing over them.
+    func testShowMoreThatCanReadNoneOfItsAlbumsFailsAndAsksAgain() async throws {
+        let source = try tainy(savedUnderCatalogIDs: true)
+        var saved: [Album] = []
+        for albumIndex in 0..<25 {
+            let id = "-77\(String(format: "%017d", albumIndex))"
+            let album = try AppleMusicFixtures.album(id: id, title: "Saved album \(albumIndex)", trackCount: 1)
+            saved.append(album)
+            source.albumsByID[id] = album
+            source.libraryAlbumsByID[id] = album
+            source.extraTracksByAlbumID[id] = [
+                Track.song(
+                    try AppleMusicFixtures.song(
+                        id: "-88\(String(format: "%015d", albumIndex))",
+                        title: "Song \(albumIndex)",
+                        artist: "Tainy",
+                        album: "Saved album \(albumIndex)"
+                    ))
+            ]
+        }
+        source.extraAlbumsByArtistID[Self.savedArtistID] = saved
+        let provider = provider(source)
+        let opened = try await provider.artistPageExtras(id: Self.catalogArtistID)
+        let more = try XCTUnwrap(try XCTUnwrap(opened).libraryMore)
+        XCTAssertFalse(more.hasUnshownTracks)
+
+        let later = saved.dropFirst(AppleMusicBrowsingProvider.librarySectionAlbumsPerRead).map(\.id.rawValue)
+        for id in later { source.albumErrorsByID[id] = URLError(.notConnectedToInternet) }
+        do {
+            _ = try await provider.moreArtistLibrary(id: Self.catalogArtistID, after: more)
+            XCTFail("a read of none of its albums fails")
+        } catch {}
+
+        for id in later { source.albumErrorsByID[id] = nil }
+        let page = try await provider.moreArtistLibrary(id: Self.catalogArtistID, after: more)
+        XCTAssertEqual(page.libraryAlbums.count, 5)
+        XCTAssertTrue(page.libraryTracks.contains { $0.name == "Song 24" })
+        XCTAssertNil(page.libraryMore)
+    }
+
+    /// An artist with no more saved than fits shows no "Show more".
+    func testASmallLibrarySectionHasNothingMoreToShow() async throws {
+        let read = try await provider(try tainy()).artistPageExtras(id: Self.savedArtistID)
+        XCTAssertNil(try XCTUnwrap(read).libraryMore)
+    }
+
     /// One saved album that can't be read leaves the rest of the section.
     func testTheLibrarySectionKeepsItsOtherAlbumsWhenOneCantBeRead() async throws {
         let source = try dataSavedWithoutCatalogIDs()
