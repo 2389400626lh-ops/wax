@@ -234,9 +234,10 @@ struct ImmersiveLyricsScrollCore<ID: Hashable, Content: View>: View {
 
     @State private var controller = LyricsAutoCenterController()
     @State private var position = ScrollPosition()
-    /// From opening until the next line starts or the user scrolls: the list and the room
-    /// around its lines are still taking their real height, and each change moves the current
-    /// line out of the middle again, so it is put back there at once (#644).
+    /// From opening until the next line starts, a timing hold starts or the user scrolls (plain
+    /// lyrics, whose line never changes, only the last two): the list and the room around its
+    /// lines are still taking their real height, and each change moves the current line out of
+    /// the middle again, so it is put back there at once (#644).
     @State private var isSettlingOpen = true
     @Environment(\.lyricsListFocus) private var listFocus
     @Environment(\.lyricsAreShowing) private var isShowing
@@ -275,6 +276,8 @@ struct ImmersiveLyricsScrollCore<ID: Hashable, Content: View>: View {
                     centerOn(new, animated: !reduceMotion)
                 }
                 .onChange(of: isHolding) { _, _ in
+                    // A hold moves the lines with its own quick glide; a snap would cut it.
+                    isSettlingOpen = false
                     controller.engageImmediately()
                     centerOn(activeID, animated: !reduceMotion)
                 }
