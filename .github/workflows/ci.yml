@@ -141,6 +141,10 @@ jobs:
       PROJECT: Spotiglass.xcodeproj
       SCHEME: Spotiglass
       DERIVED_DATA: ${{ github.workspace }}/build/DerivedData
+      # The runner hands posted clicks to the test windows, but a list's own click doesn't select
+      # a row there; LongListScrollCostTests then selects rows through the table (#748).
+      # xcodebuild passes TEST_RUNNER_ variables to the tests without the prefix.
+      TEST_RUNNER_WAX_POSTED_CLICKS_DONT_SELECT: "1"
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

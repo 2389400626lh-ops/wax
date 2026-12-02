@@ -27,9 +27,12 @@ final class LongListScrollCostTests: XCTestCase {
     private static func songID(_ index: Int) -> String { "long-list-\(index)" }
 
     private var coverURLs: [URL] = []
-    /// Whether this machine hands a posted click to a view in the test's window
-    /// (``postedClicksReachAView(_:)``).
-    private var clicksReachTheWindow = true
+    /// Whether a click posted on this machine selects the row it lands on. GitHub's runners hand
+    /// posted clicks to the window and its views, but the list's own click doesn't select a row
+    /// there (shift-clicks and keys, which the song list handles in its own code, do); CI says so
+    /// with `TEST_RUNNER_WAX_POSTED_CLICKS_DONT_SELECT=1`, which xcodebuild hands the tests as
+    /// `WAX_POSTED_CLICKS_DONT_SELECT`. Everywhere else a click that didn't select fails (#748).
+    private let postedClicksSelectRows = ProcessInfo.processInfo.environment["WAX_POSTED_CLICKS_DONT_SELECT"] != "1"
 
     override func tearDown() {
         ViewBodyTally.counts = nil
@@ -158,16 +161,15 @@ final class LongListScrollCostTests: XCTestCase {
         // the sidebar's list, a view SwiftUI's focus follows: taking it away with
         // `makeFirstResponder(nil)` left SwiftUI's focus state saying the song list still had it,
         // and the click then sometimes didn't move it back (#748).
-        clicksReachTheWindow = postedClicksReachAView(host)
-        try giveSidebarTheKeyboard(host)
+        try await giveSidebarTheKeyboard(host)
         measure("click") { click(host, row: middle) }
         XCTAssertEqual(browser.selectedDetailTrackIDs, [Self.songID(middle)], "the click didn't select its row")
         // The keyboard comes with the click itself, so only a machine that hands the window its
         // clicks can tell.
-        if clicksReachTheWindow {
+        if postedClicksSelectRows {
             XCTAssertTrue(host.window.firstResponder === table, "the click left the keyboard in the sidebar")
             // And again, once SwiftUI has seen the list lose it and get it back.
-            try giveSidebarTheKeyboard(host)
+            try await giveSidebarTheKeyboard(host)
             click(host, row: middle)
             XCTAssertTrue(host.window.firstResponder === table, "the second click left the keyboard in the sidebar")
         }
@@ -175,7 +177,7 @@ final class LongListScrollCostTests: XCTestCase {
         XCTAssertEqual(browser.selectedDetailTrackIDs, [Self.songID(middle + 1)])
         // Shift-click and ⌘A are caught on their way to the window, so they're only checked where
         // posted events reach it (not on GitHub's runners).
-        if clicksReachTheWindow {
+        if postedClicksSelectRows {
             // A shift-click 29 songs further down, scrolled to as someone would: the 30 songs from the
             // last one clicked. When the table made this selection, SwiftUI built every row it added,
             // on screen or not (#694).
@@ -212,7 +214,6 @@ final class LongListScrollCostTests: XCTestCase {
             // reach the table as a click that selects it alone.
             let bottom = start + 28
             click(host, row: bottom)
-            XCTAssertTrue(clicksReachTheWindow, "the click the arrow keys start from didn't reach the window")
             click(host, row: bottom - 7, modifiers: .shift)
             XCTAssertEqual(browser.selectedDetailTrackIDs, Set(((bottom - 7)...bottom).map { Self.songID($0) }))
             measure("shift-down") { press(host, arrow: .down, modifiers: .shift) }
@@ -278,7 +279,7 @@ final class LongListScrollCostTests: XCTestCase {
 
         // ⌘A, pressed on the table. When the table selected them itself, SwiftUI built all
         // 2,000 rows and it took seconds (#694).
-        if clicksReachTheWindow {
+        if postedClicksSelectRows {
             XCTAssertTrue(host.window.firstResponder === table, "the table lost the keyboard")
             measure("select all") { press(host, "a", modifiers: .command) }
             XCTAssertEqual(browser.selectedDetailTrackIDs.count, Self.trackCount, "⌘A didn't select every song")
@@ -286,9 +287,9 @@ final class LongListScrollCostTests: XCTestCase {
 
         let report =
             times.map { String(format: "%@ %.1f ms", $0.0, $0.1 * 1000) }.joined(separator: ", ")
-            + (clicksReachTheWindow
+            + (postedClicksSelectRows
                 ? ""
-                : " (clicks made by the table, shift-click and ⌘A not checked: this machine doesn't hand posted clicks to a view in the window)")
+                : " (clicks made by the table, shift-click and ⌘A not checked: posted clicks don't select rows on this machine)")
         XCTContext.runActivity(named: "LongListInteractions \(report)") { _ in }
         print("LongListInteractions \(report)")
         if Self.checksTimes {
@@ -677,10 +678,10 @@ final class LongListScrollCostTests: XCTestCase {
     }
 
     /// A click on `row`, posted to the app's event queue and handed out from it as the app's own
-    /// event loop does, so the app sees it as the current event. On a machine that doesn't hand
-    /// posted clicks to a view (GitHub's runners, see ``postedClicksReachAView(_:)``) the table
-    /// selects the row itself, as its own click does, and the report says so. Everywhere else a
-    /// plain click that didn't select its row fails the test (#748).
+    /// event loop does, so the app sees it as the current event. Where posted clicks don't select
+    /// rows (GitHub's runners, see ``postedClicksSelectRows``) the table selects the row itself, as
+    /// its own click does, and the report says so. Everywhere else a plain click that didn't select
+    /// its row fails the test (#748).
     private func click(
         _ host: Host, row: Int, modifiers: NSEvent.ModifierFlags = [],
         file: StaticString = #filePath, line: UInt = #line
@@ -691,34 +692,20 @@ final class LongListScrollCostTests: XCTestCase {
             click: host.table.convert(NSPoint(x: rect.minX + rect.width * 0.4, y: rect.midY), to: nil),
             in: host.window, modifiers: modifiers)
         guard modifiers.isEmpty else { return }
-        if clicksReachTheWindow {
+        if postedClicksSelectRows {
             XCTAssertEqual(
                 host.browser.selectedDetailTrackIDs, [Self.songID(row)],
-                "the click reached the window and didn't select its row", file: file, line: line)
+                "the click didn't select its row (on a Mac that never selects rows on posted clicks, set "
+                    + "TEST_RUNNER_WAX_POSTED_CLICKS_DONT_SELECT=1)", file: file, line: line)
         } else if host.browser.selectedDetailTrackIDs != [Self.songID(row)] {
             host.table.selectRowIndexes([row], byExtendingSelection: false)
         }
     }
 
-    /// Whether a click posted the way ``click(_:row:modifiers:)`` posts them reaches a plain view
-    /// in the test's window. GitHub's runners hand the mouse-down to the window but no view gets
-    /// it there; the song list can't be told apart from that by itself, so a plain view on top
-    /// of the window, taking a first click exactly when the song list does, is clicked first. If
-    /// it gets its click, the song list must too (#748).
-    private func postedClicksReachAView(_ host: Host) -> Bool {
-        guard let content = host.window.contentView else { return false }
-        let probe = ClickProbe(frame: NSRect(x: 0, y: 0, width: 24, height: 24), firstMouseLike: host.table)
-        content.addSubview(probe)
-        defer { probe.removeFromSuperview() }
-        AppKitTestSupport.settle()
-        post(click: probe.convert(NSPoint(x: 12, y: 12), to: nil), in: host.window)
-        return probe.clicks > 0
-    }
-
     /// Puts the keyboard in the sidebar's list, where it is when the window opens. A click posted
     /// on the sidebar's open playlist leaves it where it was in this window, so the list takes it
     /// directly; it is a SwiftUI list, so SwiftUI's focus moves with it.
-    private func giveSidebarTheKeyboard(_ host: Host) throws {
+    private func giveSidebarTheKeyboard(_ host: Host) async throws {
         // The list left of the songs, not whichever other list (the queue's) comes first.
         let songsLeftEdge = host.table.convert(host.table.bounds, to: nil).minX
         let sidebar = try XCTUnwrap(
@@ -727,7 +714,7 @@ final class LongListScrollCostTests: XCTestCase {
             },
             "the window has no sidebar list left of the songs")
         XCTAssertTrue(host.window.makeFirstResponder(sidebar), "the sidebar's list didn't take the keyboard")
-        AppKitTestSupport.settle()
+        await AppKitTestSupport.settle()
         XCTAssertTrue(host.window.firstResponder === sidebar, "the keyboard didn't stay in the sidebar")
     }
 
@@ -860,27 +847,6 @@ final class LongListScrollCostTests: XCTestCase {
         }
         return result
     }
-}
-
-/// A plain view that counts the mouse-downs it gets, and takes a window's first click exactly when
-/// `firstMouseLike` does.
-private final class ClickProbe: NSView {
-    private(set) var clicks = 0
-    private weak var firstMouseLike: NSView?
-
-    init(frame: NSRect, firstMouseLike: NSView) {
-        self.firstMouseLike = firstMouseLike
-        super.init(frame: frame)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { nil }
-
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
-        firstMouseLike?.acceptsFirstMouse(for: event) ?? false
-    }
-
-    override func mouseDown(with event: NSEvent) { clicks += 1 }
 }
 
 /// The app language over the hosted browser, as the main window puts it there, when a test gives one.
