@@ -417,8 +417,8 @@ instead.
   `scripts/screenshots.sh start --release`, song paused so the shift label stays still: real
   right-button events at the strip's line, with the strip's row of pixels read back until it
   changed. Over 16 tries the hold starting (a drag past 4 pt starts it without the 400 ms press
-  delay), each line up or back, and letting go each showed within 26 ms, the read-back's own 9 to
-  16 ms included.
+  delay), each line up or back, and letting go each showed within 27 ms, the read-back's own time
+  (8.9 ms per read in that run) included.
 
 Changing a shortcut in Settings is timed (`settings.shortcut`): the probe clicks Refresh's field on
 the Keyboard page (untimed), presses ⌃⌥⇧J, waits for the field to show it, and puts ⌘R back after
