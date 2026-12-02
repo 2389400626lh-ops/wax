@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.119] - 2026-12-02
+
+### Fixed
+
+- If you switched the app's language while a command palette search was waiting out a Spotify rate limit, the results Spotify had already sent kept their old-language subtitles, such as "Artist" or "Playlist", until the wait ended and you searched again. Those subtitles now change to the new language right away, without asking Spotify again. ([#576](https://github.com/isaaclins/wax/issues/576), [#825](https://github.com/isaaclins/wax/pull/825))
+
 ## [0.8.118] - 2026-12-02
 
 ### Improved
