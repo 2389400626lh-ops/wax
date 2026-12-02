@@ -457,9 +457,12 @@ final class AuthViewModel: ObservableObject {
                 if !(error is CancellationError || error is AuthTransitionInvalidatedError
                     || error is SpotifySignInPausedError)
                 {
+                    var alreadyPaused = false
+                    if case .paused = self.state { alreadyPaused = true }
                     SpotiglassLog.error(
                         .auth,
-                        "Token refresh failed (\(AuthFailureDescription.describe(error))); \(Self.refreshFailureOutcome(error))"
+                        "Token refresh failed (\(AuthFailureDescription.describe(error))); "
+                            + Self.refreshFailureOutcome(error, alreadyPaused: alreadyPaused)
                     )
                 }
                 throw error
@@ -644,10 +647,12 @@ final class AuthViewModel: ObservableObject {
     }
 
     /// What ``handleRefreshFailure(error:previousSession:)`` does about a failure, for the log.
-    nonisolated static func refreshFailureOutcome(_ error: Error) -> String {
+    /// `alreadyPaused`: a paused sign-in retrying, which a temporary failure keeps paused.
+    nonisolated static func refreshFailureOutcome(_ error: Error, alreadyPaused: Bool = false) -> String {
         switch refreshFailureKind(error) {
         case .deadGrant: return "Spotify rejected the saved sign-in: signed out, deleting it and the cached library"
-        case .temporary: return "kept the sign-in and paused it"
+        case .temporary:
+            return alreadyPaused ? "kept the sign-in paused" : "kept the sign-in and paused it"
         case .other: return "kept the saved sign-in and showed the error"
         }
     }

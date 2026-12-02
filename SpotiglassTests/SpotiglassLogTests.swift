@@ -173,6 +173,41 @@ final class SpotiglassLogTests: XCTestCase {
         XCTAssertFalse(current.contains("line 39"), "The file must stop growing once it is full")
     }
 
+    /// The second time the file fills up in one session, the earlier part was deleted before the
+    /// full file was moved there; when that move failed, the file started over and both parts of
+    /// the session were gone (#636).
+    func testAFailedInSessionMoveKeepsTheEarlierPart() throws {
+        struct MoveRefused: Error {}
+        var moves = 0
+        let sink = FileLogSink(
+            directory: { self.directory }, maxBytes: 400,
+            moveItem: { from, to in
+                moves += 1
+                // The first rotation goes through, every later one is refused.
+                guard moves == 1 else { throw MoveRefused() }
+                try FileManager.default.moveItem(at: from, to: to)
+            })
+        sink.boot()
+        sink.write(level: "ERROR", category: "auth", message: "start of the session", synchronously: true)
+        for index in 0..<40 {
+            sink.write(level: "INFO", category: "api", message: "line \(index)")
+        }
+        sink.flush()
+
+        XCTAssertGreaterThan(moves, 1, "The file must have filled up again after the first rotation")
+        let earlier = try String(
+            contentsOf: directory.appendingPathComponent(FileLogSink.earlierFileName), encoding: .utf8)
+        XCTAssertTrue(earlier.contains("start of the session"), "The earlier part is gone: \(earlier)")
+        let current = try String(
+            contentsOf: directory.appendingPathComponent(FileLogSink.currentFileName), encoding: .utf8)
+        XCTAssertTrue(current.contains("line 39"), "The newest line must be in the current file.")
+        XCTAssertTrue(current.contains("the full log could not be moved aside"), current)
+        XCTAssertFalse(
+            FileManager.default.fileExists(
+                atPath: directory.appendingPathComponent(FileLogSink.replacedEarlierFileName).path),
+            "The earlier part must be back under its own name")
+    }
+
     func testAnUnusableFolderLeavesNoFileAndDoesNotCrash() {
         struct NoFolder: Error {}
         let sink = FileLogSink(directory: { throw NoFolder() })

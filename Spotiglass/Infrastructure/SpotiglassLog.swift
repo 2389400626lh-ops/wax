@@ -268,6 +268,8 @@ final class FileLogSink {
     static let earlierFileName = "spotiglass.earlier.log"
     static let previousFileName = "spotiglass.previous.log"
     static let previousEarlierFileName = "spotiglass.previous.earlier.log"
+    /// The earlier part for the moment the full file takes its place.
+    static let replacedEarlierFileName = "spotiglass.earlier.replaced.log"
 
     private let queue = DispatchQueue(label: "com.isaaclins.spotiglass.filelog", qos: .utility)
     private let directory: () throws -> URL
@@ -450,10 +452,7 @@ final class FileLogSink {
         let stamp = Self.formatter.string(from: Date())
         let header: String
         do {
-            if FileManager.default.fileExists(atPath: earlierURL.path) {
-                try FileManager.default.removeItem(at: earlierURL)
-            }
-            try moveItem(url, earlierURL)
+            try replaceEarlierPart(with: url, at: earlierURL)
             header = "=== Log continued \(stamp), earlier lines in \(Self.earlierFileName) ===\n"
         } catch {
             if holdsPreviousSession {
@@ -483,6 +482,29 @@ final class FileLogSink {
         }
         holdsPreviousSession = false
         _ = open(url, header: header)
+    }
+
+    /// Moves the full file to `earlierURL`. The older earlier part is only deleted once that move
+    /// went through: deleting it first lost both parts of the session when the move then failed.
+    private func replaceEarlierPart(with url: URL, at earlierURL: URL) throws {
+        let fileManager = FileManager.default
+        guard fileManager.fileExists(atPath: earlierURL.path) else {
+            try moveItem(url, earlierURL)
+            return
+        }
+        let replacedURL = earlierURL.deletingLastPathComponent().appendingPathComponent(Self.replacedEarlierFileName)
+        // try?: a copy left by a session that quit between two steps, or none at all.
+        try? fileManager.removeItem(at: replacedURL)
+        try fileManager.moveItem(at: earlierURL, to: replacedURL)
+        do {
+            try moveItem(url, earlierURL)
+        } catch {
+            // try?: when even this fails the earlier part is still on disk under the other name.
+            try? fileManager.moveItem(at: replacedURL, to: earlierURL)
+            throw error
+        }
+        // try?: only space is at stake; the next rotation removes it.
+        try? fileManager.removeItem(at: replacedURL)
     }
 }
 

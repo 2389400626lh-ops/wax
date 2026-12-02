@@ -418,7 +418,7 @@ struct SpotifyPlaybackAPI: SpotifyPlaybackControlling {
                 return (data, response)
             } catch {
                 guard shouldRetryGET(error: error, path: path, attempt: attempt) else {
-                    if !(error is CancellationError) {
+                    if !Self.isCancellation(error) {
                         SpotiglassLog.error(
                             .api,
                             "Spotify GET \(path) failed on attempt \(attempt): \(SpotiglassLog.describe(error)); passed to the player"
@@ -516,7 +516,10 @@ struct SpotifyPlaybackAPI: SpotifyPlaybackControlling {
         do {
             (data, response) = try await httpClient.data(for: request)
         } catch {
-            if !(error is CancellationError) {
+            if Self.isCancellation(error) {
+                // The caller went away (a newer command replaced this one): nothing failed.
+                SpotiglassLog.info(.api, "Spotify \(method) \(path) cancelled (\(SpotiglassLog.describe(error)))")
+            } else {
                 SpotiglassLog.error(
                     .api, "Spotify \(method) \(path) failed: \(SpotiglassLog.describe(error)); passed to the caller")
             }
@@ -524,6 +527,11 @@ struct SpotifyPlaybackAPI: SpotifyPlaybackControlling {
         }
         SpotiglassLog.info(.api, "Spotify \(method) \(path) -> status=\(response.statusCode)")
         return (data, response)
+    }
+
+    /// A task cancelled in Swift, or the request URLSession cancelled for it (`URLError -999`).
+    private static func isCancellation(_ error: Error) -> Bool {
+        error is CancellationError || (error as? URLError)?.code == .cancelled
     }
 
     private func mapPlaybackError(statusCode: Int, data: Data, response: HTTPURLResponse) -> SpotifyAPIError {
