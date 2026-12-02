@@ -64,6 +64,10 @@
     "settings.open": {
       "issue": 676,
       "measuredMs": 61
+    },
+    "settings.shortcut": {
+      "issue": 815,
+      "measuredMs": 102
     }
   },
   "ci": {
@@ -97,6 +101,7 @@
     "palette.pick": null,
     "palette.pin": null,
     "settings.colorScheme": null,
-    "settings.language": null
+    "settings.language": null,
+    "settings.shortcut": null
   }
 }

@@ -114,6 +114,7 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `palette.pin` | ⌘↩ on a highlighted palette result (the pin is there) | 67-76 | 74-79 | #797 |
 | `settings.colorScheme` | Click Light or Dark in Settings (the main window has turned) | 158-164 | 168-178 | #796 |
 | `settings.language` | Click another language in Settings (the app speaks it) | 157-169 | 162-177 | #796 |
+| `settings.shortcut` | Press a new shortcut in Settings' Keyboard page (the field shows it) | 94-96 | 102 | #815 |
 
 § Play/pause had crept up to 45-49 ms (#726), close to the line and over it in some runs with
 the long playlist open. Nothing after 0.8.68 made it slower. The table's 36-38 ms came from one
@@ -142,6 +143,11 @@ The last twelve rows (#680) are from three full runs on 2026-12-01, Release 0.8.
 Mac mini while it was busy (load 8-46); the other rows ran a few ms slower than above in those runs
 too. A menu counts until it starts showing (see above). The language step checks a word every page
 shows, in the app's language.
+`settings.shortcut` (#800) is from two Release runs on 2026-12-02, 0.8.107, with only the Settings
+steps, on the same Mac mini under very heavy load (load 70-163): medians 93.5 and 96 ms, checked
+102 ms in the first. In the second, another app took the keyboard from Wax for four of the eight
+tries. Settings' other steps ran at their usual times in the same runs, so the shortcut's time is
+not only load.
 \* Run on its own; after the palette had been opened and closed 8 times, the letters never reached
 the field: ⌘K while the panel was still fading out brought that panel back without focusing its
 field. "→" is the time after #671, measured on 2026-11-25 in the same full run.
@@ -259,15 +265,47 @@ So 50 ms can't be reached for resume and skips with Apple Music. What Wax does i
 - **Next and previous on CI's runner** have no CI time yet, since they only show since #687.
   Seek, shuffle, repeat and ⌘[ have shown there since #677; their CI times are the slower median
   of two runs each (seek 27 and 41 ms, ⌘[ 59 and 79), as one run is a thin base for a 2x check.
-- **Drags, ⌃1 / ⌃2, Remove in the queue, changing a shortcut and double-clicking a queue song**
-  (#800). A drag is run by the window server with the real pointer, which the probe can't move on a
-  Mac someone is using. Screenshot mode has only Spotify, so there's no other service to switch
-  to, and Spotify's queue has no Remove (#628). A double-click the app posts to itself doesn't start
-  a queue song, so Play Now in its menu is timed instead. Changing a shortcut has no such blocker,
-  it just isn't written yet: the probe has to click the Keyboard page's field, press a new key and
-  put the old one back.
+- **What the probe can't press** (#800) is in the next section, with how each is checked instead.
 - **The new interactions on CI's runner** (#680) have no `ci` time yet: the first CI run's report
   sets them.
 
 To add an interaction, add a `Step` to `InteractionLatencyProbe.steps` with what to press and how
 to tell it showed.
+
+## What the probe can't press
+
+These interactions aren't timed by `scripts/latency-test.sh`. Each says why, and what checks it
+instead.
+
+- **Dragging a song** to the sidebar to pin it, or within a playlist to reorder it. A drag is run
+  by the window server with the real pointer: events the app posts to itself can't start one, and
+  the probe won't move the real pointer on a Mac someone is using (or on GitHub's runner, where a
+  run could move it too). What the drop does is checked instead. A reorder shows the new order
+  before the service is asked
+  (`PlaylistTrackReorderTests.testADroppedTrackShowsAtItsNewSpotAtOnceAndTheServiceGetsTheOrder`
+  holds the service's answer back and checks the rows already moved). A drop on the sidebar pins
+  with the same `PinnedItemsStore.pin` that ⌘↩ in the palette uses, which `palette.pin` times
+  (#797).
+- **⌃1 / ⌃2, switching services.** The probe's sample library has only the Spotify stand-in.
+  Screenshot mode's `--with-apple-music` adds the real Apple Music next to it, but that needs an
+  Apple Music account signed in on the Mac and a Developer ID build (see
+  [screenshots.md](screenshots.md)), which CI's runner doesn't have, and it plays from the
+  account's own library. The click that opens the switcher's list is timed (`switcher.open`). The
+  switch itself is checked by hand in `scripts/screenshots.sh start --with-apple-music`: record the
+  window at 60 fps (QuickTime's screen recording) while pressing ⌃1 and ⌃2, and count the frames
+  from the press to the other service's sidebar. An Apple Music stand-in that needs no account
+  would let the probe time it everywhere (#805).
+- **Remove in the queue.** Spotify can't remove songs from its queue (#628), so the stand-in's
+  queue offers no Remove. Apple Music's Remove takes the rows out of the panel before it asks the
+  player: `QueueRemovalTests.testRemovedRowsLeaveThePanelBeforeThePlayerAnswers` checks the player
+  still held the song when the row left, so the player's own time (see
+  [The sound](#the-sound-apple-music)) never counts toward what's on screen. The same stand-in
+  would let the probe time it (#805). Play Now in the queue is timed (`queue.playNow`).
+- **Double-clicking a song in the queue.** A double-click the app posts to itself doesn't start
+  the song (SwiftUI's double-click on a row seems to need the real mouse). The double-click runs
+  the same action as Play Now in the row's menu, so `queue.playNow` times it, without the moment
+  macOS takes to tell a double-click from a single one.
+
+Changing a shortcut in Settings is timed (`settings.shortcut`): the probe clicks Refresh's field on
+the Keyboard page (untimed), presses ⌃⌥⇧J, waits for the field to show it, and puts ⌘R back after
+each try. The run's settings file is screenshot mode's own, never the one Wax uses.

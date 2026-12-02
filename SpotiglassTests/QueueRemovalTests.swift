@@ -67,6 +67,27 @@ final class QueueRemovalTests: XCTestCase {
         XCTAssertEqual(h.player.readState().current?.uri, songs[5], "song 4 and 5 never play")
     }
 
+    /// Remove shows at once (#800): the rows leave the panel before the player has taken the songs
+    /// out, so the time to the screen is the app's and not Apple's player's. The latency probe
+    /// can't press Remove (screenshot mode's queue is Spotify's, which has none, #628), so this
+    /// checks the order, not the time.
+    func testRemovedRowsLeaveThePanelBeforeThePlayerAnswers() async throws {
+        let h = try await playing(songs)
+        var playerHeldItWhenThePanelDropped: Bool?
+        let subscription = h.queue.$upcomingItems.dropFirst().sink { items in
+            guard playerHeldItWhenThePanelDropped == nil, !items.contains(where: { $0.uri == self.songs[3] })
+            else { return }
+            playerHeldItWhenThePanelDropped = h.player.upcomingURIs.contains(self.songs[3])
+        }
+
+        let receipt = await h.queue.removeItems(withIDs: ids(h, [songs[3]]))
+        subscription.cancel()
+
+        XCTAssertEqual(receipt?.count, 1)
+        XCTAssertEqual(playerHeldItWhenThePanelDropped, true, "the row left only after the player answered")
+        XCTAssertFalse(h.player.upcomingURIs.contains(songs[3]))
+    }
+
     /// Undo puts the songs back in the same spot.
     func testUndoPutsARemovedSelectionBackWhereItWas() async throws {
         let h = try await playing(songs)
