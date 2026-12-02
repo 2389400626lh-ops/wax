@@ -2,6 +2,17 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.116] - 2026-12-02
+
+### Fixed
+
+- Dragging the scrubber while a seek was still on its way to Spotify sent every position in between. The song could jump back to an old position for a moment, and the extra requests counted against Spotify's rate limit. Only the first seek and the latest one are sent, so the song no longer jumps back to stale positions. ([#559](https://github.com/isaaclins/wax/issues/559), [#810](https://github.com/isaaclins/wax/pull/810))
+
+### Behind the scenes
+
+- The docs gave an out-of-date reason for why Wax runs without the App Sandbox and did not say which feature needs it off. The docs now explain that the equalizer is what needs the App Sandbox off, and why. ([#387](https://github.com/isaaclins/wax/issues/387), [#806](https://github.com/isaaclins/wax/pull/806))
+- Release notes were one vague line with no link to the issue or pull request, and releases that changed nothing in the app still offered an update that said small fixes were made behind the scenes. Release notes now say what was wrong, link the issue and pull request, and releases that change nothing in the app are not offered as updates. ([#763](https://github.com/isaaclins/wax/issues/763), [#803](https://github.com/isaaclins/wax/pull/803))
+
 ## [0.8.115] - 2026-12-02
 
 ### Fixed
