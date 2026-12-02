@@ -2267,6 +2267,56 @@ final class AppleMusicSelectionAndSessionTests: XCTestCase {
         XCTAssertEqual(authorization.signInChecks, 0)
     }
 
+    /// #666: without a subscription that plays, every return to the front asked Apple for a fresh
+    /// user token. Switching back and forth now asks once, and again only once that answer is
+    /// old.
+    @MainActor
+    func testComingBackToTheFrontDoesNotAskForATokenEachTime() async {
+        let authorization = MockAppleMusicAuthorization(status: .authorized, canPlay: false)
+        let clock = ManualPlaybackClock()
+        let session = AppleMusicSession(authorization: authorization, clock: clock)
+        await session.refresh()
+        XCTAssertEqual(session.state, .authorized)
+        XCTAssertEqual(authorization.signInChecks, 1)
+
+        for _ in 0..<5 { await session.refreshOnReturn() }
+        XCTAssertEqual(session.state, .authorized)
+        XCTAssertEqual(authorization.signInChecks, 1, "a fresh answer isn't asked for again")
+
+        // Permission is still read on every return.
+        authorization.status = .denied
+        await session.refreshOnReturn()
+        XCTAssertEqual(session.state, .denied)
+        authorization.status = .authorized
+        await session.refresh()
+        XCTAssertEqual(authorization.signInChecks, 2)
+
+        clock.advance(by: AppleMusicSession.signInAnswerLifetime)
+        await session.refreshOnReturn()
+        XCTAssertEqual(authorization.signInChecks, 3, "an old answer is checked again")
+    }
+
+    /// #654 still holds with #666: a sign-out right after a confirmed sign-in is picked up from
+    /// Music's account change, and the sign-in screen asks on every return.
+    @MainActor
+    func testASignOutRightAfterASignInIsStillPickedUp() async {
+        let authorization = MockAppleMusicAuthorization(status: .authorized, canPlay: false)
+        let session = AppleMusicSession(authorization: authorization, clock: ManualPlaybackClock())
+        await session.refresh()
+        XCTAssertEqual(session.state, .authorized)
+
+        let following = Task { await session.followAccountChanges() }
+        defer { following.cancel() }
+        authorization.signedIn = false
+        authorization.announceAccountChange()
+        await waitUntil("the sign-out is picked up", changes: session.$state) { session.state == .signedOut }
+
+        authorization.signedIn = true
+        await session.refreshOnReturn()
+        XCTAssertEqual(session.state, .authorized, "the sign-in screen asks on return")
+        XCTAssertEqual(authorization.signInChecks, 3)
+    }
+
     /// The sign-in check asks Apple's servers. On a slow network that can take as long as the
     /// request's timeout, so the window shows the library after the grace period instead of a
     /// spinner, and switches to the sign-in screen if the answer turns out "signed out".

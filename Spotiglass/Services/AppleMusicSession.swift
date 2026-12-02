@@ -50,6 +50,9 @@ final class AppleMusicSession: ObservableObject {
     /// Shows the library once the sign-in check takes longer than ``signInCheckGrace``; a newer
     /// refresh cancels it, since its own answer decides then.
     private var graceTask: Task<Void, Never>?
+    /// When MusicKit last confirmed that an account is signed in to Music, so coming back to the
+    /// front doesn't ask Apple again right away (#666).
+    private var lastSignedInAnswer: ContinuousClock.Instant?
 
     init(
         authorization: any AppleMusicAuthorizing = SystemAppleMusicAuthorization(),
@@ -69,6 +72,18 @@ final class AppleMusicSession: ObservableObject {
     func refresh() async {
         await apply(authorization.currentStatus())
     }
+
+    /// Like ``refresh()``, for Wax coming back to the front. Permission and subscription are read
+    /// again, but the sign-in check, a round trip to Apple, is skipped when MusicKit confirmed a
+    /// signed-in account less than ``signInAnswerLifetime`` ago: a sign-out in between arrives as
+    /// an account change (``followAccountChanges()``), which always asks. The sign-in screen
+    /// always asks, since there the answer is expected to change (#666).
+    func refreshOnReturn() async {
+        await apply(authorization.currentStatus(), reusingRecentSignIn: true)
+    }
+
+    /// How long a confirmed sign-in is trusted when Wax comes back to the front.
+    static let signInAnswerLifetime: Duration = .seconds(300)
 
     /// Shows the system prompt when the user has not answered it yet.
     func requestAccess() async {
@@ -104,7 +119,7 @@ final class AppleMusicSession: ObservableObject {
         }
     }
 
-    private func apply(_ status: MusicAuthorization.Status) async {
+    private func apply(_ status: MusicAuthorization.Status, reusingRecentSignIn: Bool = false) async {
         // Account updates, coming back to the front and the signed-out recheck can each start
         // a refresh while another one still waits for Apple; only the newest one's answer counts.
         applyGeneration += 1
@@ -113,21 +128,24 @@ final class AppleMusicSession: ObservableObject {
         graceTask = nil
         switch status {
         case .authorized:
-            let check = Task { [authorization] () -> (canPlay: Bool?, signedIn: Bool?) in
+            let trustsSignIn = reusingRecentSignIn && state == .authorized && signedInRecently
+            let check = Task { [authorization] () -> (canPlay: Bool?, signedIn: Bool?, asked: Bool) in
                 let canPlay = await authorization.canPlayCatalogContent()
-                // A subscription that plays means an account is signed in; only otherwise ask.
-                let signedIn = canPlay == true ? true : await authorization.isSignedInToMusic()
-                return (canPlay, signedIn)
+                // A subscription that plays means an account is signed in; only otherwise ask,
+                // and not again so soon after Apple said yes.
+                if canPlay == true || trustsSignIn { return (canPlay, true, false) }
+                return (canPlay, await authorization.isSignedInToMusic(), true)
             }
             // Nothing on screen yet: hold the spinner for the answer, but not for longer than
             // the grace period.
             if !Self.showsLibraryOrSignIn(state) {
                 graceTask = showLibraryAfterGrace(generation: generation)
             }
-            let (canPlay, signedIn) = await check.value
+            let (canPlay, signedIn, asked) = await check.value
             guard generation == applyGeneration else { return }
             graceTask?.cancel()
             graceTask = nil
+            if asked { lastSignedInAnswer = signedIn == true ? clock.now : nil }
             canPlayCatalogContent = canPlay
             state = signedIn == false ? .signedOut : .authorized
         case .notDetermined:
@@ -137,6 +155,11 @@ final class AppleMusicSession: ObservableObject {
         @unknown default:
             state = .denied
         }
+    }
+
+    private var signedInRecently: Bool {
+        guard let lastSignedInAnswer else { return false }
+        return clock.now < lastSignedInAnswer.advanced(by: Self.signInAnswerLifetime)
     }
 
     private static func showsLibraryOrSignIn(_ state: State) -> Bool {
