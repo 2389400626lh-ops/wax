@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.147] - 2026-12-02
+
+### Fixed
+
+- After signing out of Music and into a different Apple Account without quitting Wax, creating a playlist could make the new playlist vanish from the list if the new library had a playlist with the same name. Wax was comparing against the old account's playlists. Wax forgets the old account's playlists when the Apple Music account changes, so a new playlist stays in the list. ([#712](https://github.com/isaaclins/wax/issues/712), [#892](https://github.com/isaaclins/wax/pull/892))
+
 ## [0.8.146] - 2026-12-02
 
 ### Fixed
