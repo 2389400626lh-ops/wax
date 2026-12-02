@@ -667,19 +667,23 @@ struct LyricsFollowSongOnceShown: ViewModifier {
     func body(content: Content) -> some View {
         content
             .environment(\.lyricsAreShowing, followsSong && isShowing)
-            .onAppear { followsSong = isShowing }
-            .onChange(of: isShowing) { _, showing in
-                change += 1
-                guard showing else {
-                    followsSong = false
-                    return
-                }
-                let open = change
-                AfterThisFrame.run {
-                    guard change == open else { return }
-                    followsSong = true
-                }
-            }
+            // Appearing open (built by ⌥⌘L, or put back in the window by it after a skip, #704)
+            // is an open too: the lyrics follow the song from the frame after it.
+            .onAppear { follow(isShowing) }
+            .onChange(of: isShowing) { _, showing in follow(showing) }
+    }
+
+    private func follow(_ showing: Bool) {
+        change += 1
+        guard showing else {
+            followsSong = false
+            return
+        }
+        let open = change
+        AfterThisFrame.run {
+            guard change == open else { return }
+            followsSong = true
+        }
     }
 }
 

@@ -458,6 +458,59 @@ final class LyricsOverlayControllerTests: XCTestCase {
         XCTAssertEqual(song.shown, "Song 6")
     }
 
+    /// A ⌥⌘L right after a skip finds the closed lyrics out of the window and puts them back in
+    /// its own frame. Coming back must not start them following the song in that frame: catching
+    /// up there is the 20-30 ms that #870 moved to the frame after the open.
+    func testOpeningRightAfterASkipStillFollowsTheSongFromTheNextFrame() {
+        let seen = LyricsFollowSongSeen()
+        let changes = PassthroughSubject<Void, Never>()
+        let focusContainer = LyricsOverlayFocusContainerView(
+            content: LyricsFollowSongProbe(isShowing: false, seen: seen),
+            isActive: false,
+            keymapStore: CommandPaletteKeymapStore(fileURL: makeCommandPaletteTestsTempSettingsURL())
+        )
+        focusContainer.scheduleSettle = { _, _ in nil }
+        focusContainer.followSongChanges(changes.eraseToAnyPublisher())
+
+        let window = OffscreenTestWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 320, height: 240),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        focusContainer.frame = NSRect(x: 0, y: 0, width: 320, height: 240)
+        focusContainer.autoresizingMask = [.width, .height]
+        window.contentView = focusContainer
+        defer {
+            focusContainer.deactivate()
+            AppKitTestSupport.closeWindowSafely(window)
+        }
+        focusContainer.isHidden = false
+        AppKitTestSupport.settle()
+        focusContainer.isHidden = true
+        AppKitTestSupport.settle()
+
+        // A skip takes the closed lyrics out of the window.
+        changes.send()
+        AppKitTestSupport.settle()
+        XCTAssertFalse(focusContainer.lyricsAreInWindow)
+
+        // ⌥⌘L before they came back, in the order the representable applies it.
+        focusContainer.updateContent(LyricsFollowSongProbe(isShowing: true, seen: seen))
+        focusContainer.setActive(true)
+        focusContainer.layoutSubtreeIfNeeded()
+        XCTAssertEqual(
+            seen.last, LyricsFollowSongSeen.State(isShowing: true, follows: false),
+            "the lyrics caught up with the song in ⌥⌘L's own frame")
+        XCTAssertTrue(
+            AppKitTestSupport.pumpRunLoop(until: {
+                focusContainer.layoutSubtreeIfNeeded()
+                return seen.last?.follows == true
+            }),
+            "the open lyrics never followed the song")
+    }
+
     func testLyricsFocusContainerRepresentableLifecycle() {
         let wrapper = LyricsOverlayFocusContainer(
             content: Text("Lyrics"),
