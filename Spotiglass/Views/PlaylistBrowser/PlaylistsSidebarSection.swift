@@ -59,11 +59,16 @@ struct PlaylistsSidebarSectionContent: View {
                     playlistSidebarRow(playlist: playlist)
                 }
             case .empty(let text):
-                let message = text.string
-                SidebarEmptyState(
-                    title: SpotiglassL10n.string(
-                        text == .syncLibraryOff ? "browser.syncLibraryOff.title" : "browser.noPlaylists.title"),
-                    message: message)
+                if text == .syncLibraryOff {
+                    // Short here: the main area, e.g. Liked Songs, can show the full explanation
+                    // right next to it.
+                    SidebarEmptyState(
+                        title: SpotiglassL10n.string("browser.syncLibraryOff.title"),
+                        message: SpotiglassL10n.string("browser.syncLibraryOff.sidebarMessage"))
+                } else {
+                    SidebarEmptyState(
+                        title: SpotiglassL10n.string("browser.noPlaylists.title"), message: text.string)
+                }
             case .error(let error):
                 ErrorPage(
                     error: error,
