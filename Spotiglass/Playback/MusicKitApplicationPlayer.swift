@@ -29,9 +29,14 @@ final class MusicKitApplicationPlayer: AppleMusicPlayerControlling {
         )
     })
     /// Starts queues and gives back what last played when MusicKit refuses one (#476).
-    private lazy var starts = AppleMusicQueueStarts<RestorePoint>(player: MusicKitQueueStarter(player: player))
+    /// MusicKit's queue changes, followed across the new queue each start hands the player (#625).
+    private lazy var queueWatch = MusicKitQueueWatch(player: player)
+    private lazy var starts = AppleMusicQueueStarts<RestorePoint>(
+        player: MusicKitQueueStarter(player: player, watch: queueWatch))
     /// Checks that the player took every song the last start asked for (#736).
     private var fillInTask: Task<Void, Never>?
+    /// Holds each add to the queue until MusicKit has taken in the one before it (#613, #625).
+    private lazy var adds = AppleMusicQueueAdds(changes: queueWatch.changes)
 
     /// What the player keeps about a queue, given back with it after a refused start.
     private struct RestorePoint {
@@ -401,7 +406,19 @@ final class MusicKitApplicationPlayer: AppleMusicPlayerControlling {
         _ = try Self.leavingOutBlocked([resolved], startURI: uri, explicitBlocked: explicitBlocked)
         // Signed out during the lookup: the queue belongs to the session that ended.
         guard isCurrent() else { throw CancellationError() }
-        let rememberedKeys = remember(uri, for: resolved.entry)
+        // Each add waits until MusicKit has taken in the one before it (#625). Autoplay waits for
+        // its own too, so its next add finds the queue settled; an add made by hand returns at
+        // once and the add after it waits instead.
+        try await adds.add(waitingForIt: atEnd) {
+            // Signed out while the add before this one settled.
+            guard isCurrent() else { throw CancellationError() }
+            try await insert(resolved.entry, uri: uri, atEnd: atEnd)
+        }
+    }
+
+    /// Puts one resolved song into the queue and notes where it went.
+    private func insert(_ entry: MusicPlayer.Queue.Entry, uri: String, atEnd: Bool) async throws {
+        let rememberedKeys = remember(uri, for: entry)
         let rememberedIn = uriMapGeneration
         // After a shuffle the ids give the positions back; the add is then placed and
         // recorded by position.
@@ -410,24 +427,22 @@ final class MusicKitApplicationPlayer: AppleMusicPlayerControlling {
         let currentIndex = player.queue.currentEntry.flatMap { current in
             entries.firstIndex { $0.id == current.id }
         }
-        let row = AppleMusicQueueBook.Row(uri: uri, title: resolved.entry.title)
+        let row = AppleMusicQueueBook.Row(uri: uri, title: entry.title)
         let plan =
             atEnd
             ? book.planAppend(row, currentIndex: currentIndex, entryCount: entries.count)
             : book.planAdd(row, currentIndex: currentIndex, entryCount: entries.count)
         PlaybackTrace.shared.command(
             atEnd ? "appendToQueue" : "addToQueue", "at \(plan.index.map(String.init) ?? "after current")")
-        // Entries still waiting for their id before this add aren't this add's to wait for.
-        let stuckBefore = Set(player.queue.entries.map(\.id).filter { UUID(uuidString: $0) != nil })
         if let index = plan.index, !plan.isAfterCurrent, !atEnd {
-            player.queue.entries.insert(resolved.entry, at: index)
+            player.queue.entries.insert(entry, at: index)
         } else {
             // Autoplay's songs go in through MusicKit's own end of the queue.
             let position: MusicPlayer.Queue.EntryInsertionPosition =
                 atEnd && !plan.isAfterCurrent ? .tail : .afterCurrentEntry
             do {
                 try await Self.mapped("player queue.insert at \(position == .tail ? "end" : "after current")") {
-                    try await self.player.queue.insert(resolved.entry, position: position)
+                    try await self.player.queue.insert(entry, position: position)
                 }
             } catch {
                 // The song never joined the queue, so a later song with the same keys must
@@ -439,28 +454,7 @@ final class MusicKitApplicationPlayer: AppleMusicPlayerControlling {
             }
         }
         book.finishAdd(plan)
-        if atEnd { await waitForAddedEntries(besides: stuckBefore) }
     }
-
-    /// MusicKit takes an added entry in after `insert` returns: the entry keeps a stand-in UUID
-    /// as its id until MusicKit gives it its own (measured in #389). Autoplay adds several songs
-    /// in a row, and five adds within 3 ms stopped the playing song (#613, macOS 27), so each
-    /// of its adds waits until MusicKit has taken in what it added (entries already waiting before
-    /// it don't hold it up), at most ``addSettleLimit``.
-    private func waitForAddedEntries(besides stuck: Set<String>) async {
-        let start = ContinuousClock.now
-        func pending() -> Bool {
-            player.queue.entries.contains { UUID(uuidString: $0.id) != nil && !stuck.contains($0.id) }
-        }
-        while pending(), ContinuousClock.now - start < Self.addSettleLimit, !Task.isCancelled {
-            try? await Task.sleep(for: .milliseconds(20))
-        }
-        PlaybackTrace.shared.command(
-            "appendToQueue settled", "after \(ContinuousClock.now - start)\(pending() ? " (limit reached)" : "")"
-        )
-    }
-
-    private static let addSettleLimit: Duration = .seconds(2)
 
     func readState() -> AppleMusicPlayerState {
         // Media keys and Control Center reach MusicKit without the app: a refused queue that
@@ -927,7 +921,7 @@ protocol AppleMusicQueueStarting: AnyObject {
     /// Adds `entries`, in their order, right after the current entry or after everything queued.
     func insertEntries(_ entries: [MusicPlayer.Queue.Entry], afterCurrent: Bool) async throws
     /// Waits until `done`, or until MusicKit has had long enough to fill a started queue in.
-    func settle(until done: () -> Bool) async
+    func settle(until done: @escaping @MainActor () -> Bool) async
     func pause()
     func stop()
 }
@@ -1169,7 +1163,7 @@ final class AppleMusicQueueStarts<Rows> {
     func fillIn(_ started: Started) async -> Fill? {
         guard let pressed = started.pressed else { return nil }
         let asked = started.following.count + 1
-        await player.settle { !holdsQueue(started) || Self.missing(started, from: player)?.isEmpty == true }
+        await player.settle { [self] in !holdsQueue(started) || Self.missing(started, from: player)?.isEmpty == true }
         guard holdsQueue(started), !Task.isCancelled else { return nil }
         guard let held = Self.following(in: player), player.currentEntry?.title == pressed.title,
             let missing = Self.missing(started, from: player)
@@ -1199,7 +1193,7 @@ final class AppleMusicQueueStarts<Rows> {
             SpotiglassLog.error(.playback, "Adding the missing songs failed (\(Self.describeRefusal(error)))")
             return Fill(holds: holds, asked: asked)
         }
-        await player.settle { !holdsQueue(started) || Self.missing(started, from: player)?.isEmpty == true }
+        await player.settle { [self] in !holdsQueue(started) || Self.missing(started, from: player)?.isEmpty == true }
         guard holdsQueue(started) else { return nil }
         holds = Self.missing(started, from: player).map { asked - $0.count } ?? 0
         if holds < asked {
@@ -1394,9 +1388,11 @@ final class AppleMusicQueueStarts<Rows> {
 @MainActor
 final class MusicKitQueueStarter: AppleMusicQueueStarting {
     private let player: ApplicationMusicPlayer
+    private let watch: MusicKitQueueWatch
 
-    init(player: ApplicationMusicPlayer) {
+    init(player: ApplicationMusicPlayer, watch: MusicKitQueueWatch) {
         self.player = player
+        self.watch = watch
     }
 
     var entries: [MusicPlayer.Queue.Entry] { Array(player.queue.entries) }
@@ -1424,6 +1420,7 @@ final class MusicKitQueueStarter: AppleMusicQueueStarting {
         player.queue =
             entry.map { ApplicationMusicPlayer.Queue(entries, startingAt: $0) }
             ?? ApplicationMusicPlayer.Queue(entries)
+        watch.queueReplaced()
     }
 
     func play() async throws {
@@ -1450,14 +1447,11 @@ final class MusicKitQueueStarter: AppleMusicQueueStarting {
         ) { try await player.queue.insert(entries, position: afterCurrent ? .afterCurrentEntry : .tail) }
     }
 
-    func settle(until done: () -> Bool) async {
+    func settle(until done: @escaping @MainActor () -> Bool) async {
         let start = ContinuousClock.now
-        while !done(), ContinuousClock.now - start < Self.settleLimit, !Task.isCancelled {
-            // try?: a cancelled sleep only ends the wait; the loop checks cancellation itself.
-            try? await Task.sleep(for: .milliseconds(20))
-        }
+        let settled = await watch.changes.wait(until: done, limit: Self.settleLimit)
         PlaybackTrace.shared.command(
-            "queue settled", "after \(ContinuousClock.now - start)\(done() ? "" : " (limit reached)")")
+            "queue settled", "after \(ContinuousClock.now - start)\(settled ? "" : " (limit reached)")")
     }
 
     /// MusicKit took the rest of a started queue in within 500 ms (#736).

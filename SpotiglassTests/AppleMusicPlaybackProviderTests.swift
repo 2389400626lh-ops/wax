@@ -2685,7 +2685,7 @@ final class RefusingQueueStarter: AppleMusicQueueStarting {
     var refusesAdds = false
     private var lastPlayRefused = false
 
-    func settle(until done: () -> Bool) async {
+    func settle(until done: @escaping @MainActor () -> Bool) async {
         commands.append("settle")
         if let filledInLater {
             entries = filledInLater

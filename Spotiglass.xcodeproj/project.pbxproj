@@ -50,6 +50,8 @@
 		SRC0000000000000000000034 /* AppleMusicSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = SRC0000000000000000080034 /* AppleMusicSession.swift */; };
 		E27906117DD61FFEA5656EB3 /* AppleMusicSongArtists.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9901693E116A2D462DC2CC7E /* AppleMusicSongArtists.swift */; };
 		777F82D8BDFDCB188DCAC31F /* AppleMusicSoundWatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE613C26544548F1E5C7059B /* AppleMusicSoundWatch.swift */; };
+		F62500000000000000000001 /* AppleMusicQueueAdds.swift in Sources */ = {isa = PBXBuildFile; fileRef = F62500000000000000000101 /* AppleMusicQueueAdds.swift */; };
+		F62500000000000000000002 /* AppleMusicQueueAddsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F62500000000000000000102 /* AppleMusicQueueAddsTests.swift */; };
 		84FB6A3AEA6BF0FCAB460B6E /* AppleMusicSoundWatchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B6D7F36DF025AC0CC91A15A /* AppleMusicSoundWatchTests.swift */; };
 		SRC00000000000000000000A3 /* AppleMusicPlayableRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = SRC00000000000000000800A3 /* AppleMusicPlayableRegistry.swift */; };
 		F51800000000000000000001 /* AppleMusicContentRatings.swift in Sources */ = {isa = PBXBuildFile; fileRef = F51800000000000000000002 /* AppleMusicContentRatings.swift */; };
@@ -586,6 +588,8 @@
 		SRC0000000000000000080034 /* AppleMusicSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleMusicSession.swift; sourceTree = "<group>"; };
 		9901693E116A2D462DC2CC7E /* AppleMusicSongArtists.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleMusicSongArtists.swift; sourceTree = "<group>"; };
 		DE613C26544548F1E5C7059B /* AppleMusicSoundWatch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleMusicSoundWatch.swift; sourceTree = "<group>"; };
+		F62500000000000000000101 /* AppleMusicQueueAdds.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleMusicQueueAdds.swift; sourceTree = "<group>"; };
+		F62500000000000000000102 /* AppleMusicQueueAddsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleMusicQueueAddsTests.swift; sourceTree = "<group>"; };
 		7B6D7F36DF025AC0CC91A15A /* AppleMusicSoundWatchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleMusicSoundWatchTests.swift; sourceTree = "<group>"; };
 		SRC00000000000000000800A3 /* AppleMusicPlayableRegistry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleMusicPlayableRegistry.swift; sourceTree = "<group>"; };
 		F51800000000000000000002 /* AppleMusicContentRatings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleMusicContentRatings.swift; sourceTree = "<group>"; };
@@ -1235,6 +1239,7 @@
 				SRC00000000000000000800A1 /* AppleMusicPlaybackProvider.swift */,
 				9901693E116A2D462DC2CC7E /* AppleMusicSongArtists.swift */,
 				DE613C26544548F1E5C7059B /* AppleMusicSoundWatch.swift */,
+				F62500000000000000000101 /* AppleMusicQueueAdds.swift */,
 				SRC00000000000000000800A0 /* MusicPlaybackError.swift */,
 				E50000000000000000000012 /* SpotifyPlaybackBridge.swift */,
 				E50000000000000000000041 /* PlaybackOutputSFResolver.swift */,
@@ -1300,6 +1305,7 @@
 				TST00000000000000000101B0 /* AppleMusicLibraryEditorTests.swift */,
 				TST00000000000000000100A0 /* AppleMusicPlaybackProviderTests.swift */,
 				7B6D7F36DF025AC0CC91A15A /* AppleMusicSoundWatchTests.swift */,
+				F62500000000000000000102 /* AppleMusicQueueAddsTests.swift */,
 				TST000000000000000001012E /* MusicPlaybackProviderTests.swift */,
 				TST000000000000000001012F /* AppleMusicBrowsingProviderTests.swift */,
 				TST000000000000000001012D /* MusicBrowsingProviderTests.swift */,
@@ -1955,6 +1961,7 @@
 				SRC0000000000000000000034 /* AppleMusicSession.swift in Sources */,
 				E27906117DD61FFEA5656EB3 /* AppleMusicSongArtists.swift in Sources */,
 				777F82D8BDFDCB188DCAC31F /* AppleMusicSoundWatch.swift in Sources */,
+				F62500000000000000000001 /* AppleMusicQueueAdds.swift in Sources */,
 				SRC00000000000000000000A3 /* AppleMusicPlayableRegistry.swift in Sources */,
 				F51800000000000000000001 /* AppleMusicContentRatings.swift in Sources */,
 				F48700000000000000000001 /* AppleMusicPinAliases.swift in Sources */,
@@ -2221,6 +2228,7 @@
 				TST00000000000000000001B0 /* AppleMusicLibraryEditorTests.swift in Sources */,
 				TST00000000000000000000A0 /* AppleMusicPlaybackProviderTests.swift in Sources */,
 				84FB6A3AEA6BF0FCAB460B6E /* AppleMusicSoundWatchTests.swift in Sources */,
+				F62500000000000000000002 /* AppleMusicQueueAddsTests.swift in Sources */,
 				TST000000000000000000012E /* MusicPlaybackProviderTests.swift in Sources */,
 				TST000000000000000000012F /* AppleMusicBrowsingProviderTests.swift in Sources */,
 				TST000000000000000000012D /* MusicBrowsingProviderTests.swift in Sources */,
