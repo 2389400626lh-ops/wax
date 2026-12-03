@@ -20,66 +20,144 @@ import XCTest
 /// call site invisible. A sentinel check only catches paths a test happens to
 /// exercise, so the structural scan is what keeps new call sites honest.
 final class RealUserDefaultsIsolationTests: XCTestCase {
-    private static let guardedKeys = [
-        "spotify.clientID",
-        "spotify.grantedScope",
-        "spotiglass.playbackVolume",
-        "queue.panel.visible",
-        "lyrics.popOut.pinned",
-    ]
+    // Each behavioral test writes a value made up for this run through the code under test and
+    // checks that exactly that value is not in the real domain. The tests used to snapshot the real
+    // domain before and after and compare the two, so any other Wax process on the same Mac (a
+    // Release build running its speed tests, the app itself) that saved a setting in between failed
+    // them, though the test's own writes went to the test suite (#905). No other process can write
+    // a value made up during this run, so the marker catches every leak and nothing else.
 
-    private func snapshotRealDomain() -> [String: String] {
-        var snapshot: [String: String] = [:]
-        for key in Self.guardedKeys {
-            let value = UserDefaults.standard.object(forKey: key)
-            snapshot[key] = value.map { String(describing: $0) } ?? "<absent>"
+    /// A string no person or other process sets, made up for this run.
+    private func uniqueStringMarker() -> String { "isolation-probe-\(UUID().uuidString)" }
+
+    /// A volume no person or other process sets: a random value with full double precision.
+    private func uniqueVolumeMarker() -> Double { Double.random(in: 0.2..<0.8) }
+
+    /// Runs `work`, which writes `markers` through the code under test, and returns the keys whose
+    /// marker reached `domain` (the real preferences domain, or a stand-in for it).
+    ///
+    /// A leaked key gets back the value it held before `work`, so a failing run doesn't leave a
+    /// made-up client ID or volume in the real settings of the Mac it ran on.
+    private func keysLeaked(
+        into domain: UserDefaults,
+        markers: [String: Any],
+        during work: () async -> Void
+    ) async -> [String] {
+        let previous = markers.keys.reduce(into: [String: Any]()) { $0[$1] = domain.object(forKey: $1) }
+        await work()
+        let leaked = markers.compactMap { key, marker -> String? in
+            guard let stored = domain.object(forKey: key) else { return nil }
+            return (stored as AnyObject).isEqual(marker) ? key : nil
+        }.sorted()
+        for key in leaked {
+            if let value = previous[key] {
+                domain.set(value, forKey: key)
+            } else {
+                domain.removeObject(forKey: key)
+            }
         }
-        return snapshot
+        return leaked
     }
 
     // MARK: - Behavioral guards
 
     @MainActor
-    func testAuthClientIDWritesDoNotReachTheRealDomain() {
-        let before = snapshotRealDomain()
+    func testAuthClientIDWritesDoNotReachTheRealDomain() async {
+        let marker = uniqueStringMarker()
+        let settings = SpotifyAuthSettings(defaults: makeEphemeralDefaults())
 
-        // The exact shape of RootViewTests and ListDetailViewsTests, the call
-        // sites that overwrote the real client ID.
-        let auth = AuthViewModel(
-            settings: SpotifyAuthSettings(defaults: makeEphemeralDefaults()),
-            refreshTokenStore: MemoryOnlyRefreshTokenStore(),
-            initialState: .signedOut
-        )
-        auth.clientID = "test-client"
-
-        XCTAssertEqual(snapshotRealDomain(), before, "Setting clientID must not touch the real preferences domain.")
-    }
-
-    @MainActor
-    func testPlaybackVolumeWritesDoNotReachTheRealDomain() {
-        let before = snapshotRealDomain()
-
-        let defaults = makeEphemeralDefaults()
-        let viewModel = PlaybackSessionViewModel(
-            provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI(), webCommander: MockWebPlaybackCommander()),
-            defaults: defaults
-        )
-        viewModel.setPlaybackVolume(0.33)
-
-        XCTAssertEqual(defaults.double(forKey: "spotiglass.playbackVolume"), 0.33, accuracy: 0.000_001)
-        XCTAssertEqual(snapshotRealDomain(), before, "Persisting volume must not touch the real preferences domain.")
-    }
-
-    @MainActor
-    func testHostedAppStorageWritesDoNotReachTheRealDomain() {
-        let before = snapshotRealDomain()
-
-        ViewTestHost.appStorageDefaults.set(true, forKey: "queue.panel.visible")
-        ViewTestHost.host(Text("probe"))
+        let leaked = await keysLeaked(into: .standard, markers: ["spotify.clientID": marker]) {
+            // The exact shape of RootViewTests and ListDetailViewsTests, the call
+            // sites that overwrote the real client ID.
+            let auth = AuthViewModel(
+                settings: settings,
+                refreshTokenStore: MemoryOnlyRefreshTokenStore(),
+                initialState: .signedOut
+            )
+            auth.clientID = marker
+        }
 
         XCTAssertEqual(
-            snapshotRealDomain(), before, "Hosted @AppStorage must bind to the test suite, not the real domain.")
+            settings.clientID, marker, "The client ID must have been stored somewhere for this to prove anything.")
+        XCTAssertEqual(leaked, [], "Setting clientID must not touch the real preferences domain.")
+    }
+
+    @MainActor
+    func testPlaybackVolumeWritesDoNotReachTheRealDomain() async {
+        let marker = uniqueVolumeMarker()
+        let defaults = makeEphemeralDefaults()
+
+        let leaked = await keysLeaked(into: .standard, markers: ["spotiglass.playbackVolume": marker]) {
+            let viewModel = PlaybackSessionViewModel(
+                provider: SpotifyPlaybackProvider(
+                    playbackAPI: MockPlaybackAPI(), webCommander: MockWebPlaybackCommander()),
+                defaults: defaults
+            )
+            viewModel.setPlaybackVolume(marker)
+        }
+
+        XCTAssertEqual(defaults.double(forKey: "spotiglass.playbackVolume"), marker)
+        XCTAssertEqual(leaked, [], "Persisting volume must not touch the real preferences domain.")
+    }
+
+    @MainActor
+    func testHostedAppStorageWritesDoNotReachTheRealDomain() async {
+        let marker = uniqueStringMarker()
+
+        let leaked = await keysLeaked(into: .standard, markers: [AppStorageProbe.key: marker]) {
+            ViewTestHost.host(AppStorageProbe(marker: marker))
+            await ViewTestHost.renderPendingUpdates()
+        }
+
+        XCTAssertEqual(
+            ViewTestHost.appStorageDefaults.string(forKey: AppStorageProbe.key), marker,
+            "The hosted view must have written through @AppStorage for this to prove anything.")
+        XCTAssertEqual(leaked, [], "Hosted @AppStorage must bind to the test suite, not the real domain.")
         ViewTestHost.tearDownAll()
+    }
+
+    /// A hosted view that writes `marker` through `@AppStorage` once it appears.
+    private struct AppStorageProbe: View {
+        static let key = "wax.tests.appStorageIsolationProbe"
+        let marker: String
+        @AppStorage(Self.key) private var stored = ""
+
+        var body: some View {
+            Text("probe").onAppear { stored = marker }
+        }
+    }
+
+    /// Replays #905: another Wax on the same Mac saves the volume into the real domain while the
+    /// test runs. The check must not blame the test for that, and must still catch a real leak.
+    func testAnotherProcessSavingASettingIsNotMistakenForALeak() async {
+        // Stands in for the real domain, which a test may not write.
+        let realDomain = makeEphemeralDefaults()
+        realDomain.set(0.4, forKey: "spotiglass.playbackVolume")
+        let testDefaults = makeEphemeralDefaults()
+        let marker = uniqueVolumeMarker()
+
+        let leakedWhileAnotherWaxSaved = await keysLeaked(
+            into: realDomain, markers: ["spotiglass.playbackVolume": marker]
+        ) {
+            testDefaults.set(marker, forKey: "spotiglass.playbackVolume")
+            realDomain.set(0.9, forKey: "spotiglass.playbackVolume")  // the other Wax
+        }
+        XCTAssertEqual(leakedWhileAnotherWaxSaved, [], "Another process's write is not the test's leak.")
+
+        let leakedForReal = await keysLeaked(into: realDomain, markers: ["spotiglass.playbackVolume": marker]) {
+            realDomain.set(marker, forKey: "spotiglass.playbackVolume")  // the bug this file guards against
+        }
+        XCTAssertEqual(leakedForReal, ["spotiglass.playbackVolume"], "A write of the test's own value must still fail.")
+        XCTAssertEqual(
+            realDomain.double(forKey: "spotiglass.playbackVolume"), 0.9,
+            "A leak must not leave the test's value in the real settings.")
+
+        let clientMarker = uniqueStringMarker()
+        let leakedClientID = await keysLeaked(into: realDomain, markers: ["spotify.clientID": clientMarker]) {
+            realDomain.set(clientMarker, forKey: "spotify.clientID")
+        }
+        XCTAssertEqual(leakedClientID, ["spotify.clientID"])
+        XCTAssertNil(realDomain.object(forKey: "spotify.clientID"), "A key that wasn't there before goes away again.")
     }
 
     // MARK: - Structural guards
@@ -143,7 +221,8 @@ final class RealUserDefaultsIsolationTests: XCTestCase {
     /// No test may reach `UserDefaults.standard`. Use `makeEphemeralDefaults()`.
     func testNoTestSourceTouchesStandardUserDefaults() throws {
         let allowed: Set<String> = [
-            // This file reads the real domain deliberately, to prove it stays put.
+            // This file reads the real domain deliberately, to prove it stays put, and only writes it
+            // to put back a key a leak overwrote.
             "RealUserDefaultsIsolationTests.swift"
         ]
         var offenders: [String] = []
