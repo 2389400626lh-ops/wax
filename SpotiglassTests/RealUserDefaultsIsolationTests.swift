@@ -35,16 +35,28 @@ final class RealUserDefaultsIsolationTests: XCTestCase {
 
     /// Runs `work`, which writes `markers` through the code under test, and returns the keys whose
     /// marker reached `domain` (the real preferences domain, or a stand-in for it).
+    ///
+    /// A leaked key gets back the value it held before `work`, so a failing run doesn't leave a
+    /// made-up client ID or volume in the real settings of the Mac it ran on.
     private func keysLeaked(
         into domain: UserDefaults,
         markers: [String: Any],
         during work: () async -> Void
     ) async -> [String] {
+        let previous = markers.keys.reduce(into: [String: Any]()) { $0[$1] = domain.object(forKey: $1) }
         await work()
-        return markers.compactMap { key, marker in
+        let leaked = markers.compactMap { key, marker -> String? in
             guard let stored = domain.object(forKey: key) else { return nil }
             return (stored as AnyObject).isEqual(marker) ? key : nil
         }.sorted()
+        for key in leaked {
+            if let value = previous[key] {
+                domain.set(value, forKey: key)
+            } else {
+                domain.removeObject(forKey: key)
+            }
+        }
+        return leaked
     }
 
     // MARK: - Behavioral guards
@@ -101,9 +113,6 @@ final class RealUserDefaultsIsolationTests: XCTestCase {
             ViewTestHost.appStorageDefaults.string(forKey: AppStorageProbe.key), marker,
             "The hosted view must have written through @AppStorage for this to prove anything.")
         XCTAssertEqual(leaked, [], "Hosted @AppStorage must bind to the test suite, not the real domain.")
-        if !leaked.isEmpty {
-            UserDefaults.standard.removeObject(forKey: AppStorageProbe.key)
-        }
         ViewTestHost.tearDownAll()
     }
 
@@ -139,12 +148,16 @@ final class RealUserDefaultsIsolationTests: XCTestCase {
             realDomain.set(marker, forKey: "spotiglass.playbackVolume")  // the bug this file guards against
         }
         XCTAssertEqual(leakedForReal, ["spotiglass.playbackVolume"], "A write of the test's own value must still fail.")
+        XCTAssertEqual(
+            realDomain.double(forKey: "spotiglass.playbackVolume"), 0.9,
+            "A leak must not leave the test's value in the real settings.")
 
         let clientMarker = uniqueClientIDMarker()
         let leakedClientID = await keysLeaked(into: realDomain, markers: ["spotify.clientID": clientMarker]) {
             realDomain.set(clientMarker, forKey: "spotify.clientID")
         }
         XCTAssertEqual(leakedClientID, ["spotify.clientID"])
+        XCTAssertNil(realDomain.object(forKey: "spotify.clientID"), "A key that wasn't there before goes away again.")
     }
 
     // MARK: - Structural guards
