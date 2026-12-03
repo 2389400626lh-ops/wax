@@ -20,15 +20,15 @@ import XCTest
 /// call site invisible. A sentinel check only catches paths a test happens to
 /// exercise, so the structural scan is what keeps new call sites honest.
 final class RealUserDefaultsIsolationTests: XCTestCase {
-    /// A client ID no person or other process sets, made up for this run.
-    ///
-    /// Each behavioral test writes a value like this through the code under test. The tests used to snapshot the real domain before and after and compare the two, so any
-    /// other Wax process on the same Mac (a Release build running its speed tests, the app itself)
-    /// that saved a setting in between failed them, though the test's own writes went to the test
-    /// suite (#905). A leak puts the test's own marker into the real domain, and no other process
-    /// can write a value made up during this run, so checking for the marker catches every leak
-    /// and nothing else.
-    private func uniqueClientIDMarker() -> String { "isolation-probe-\(UUID().uuidString)" }
+    // Each behavioral test writes a value made up for this run through the code under test and
+    // checks that exactly that value is not in the real domain. The tests used to snapshot the real
+    // domain before and after and compare the two, so any other Wax process on the same Mac (a
+    // Release build running its speed tests, the app itself) that saved a setting in between failed
+    // them, though the test's own writes went to the test suite (#905). No other process can write
+    // a value made up during this run, so the marker catches every leak and nothing else.
+
+    /// A string no person or other process sets, made up for this run.
+    private func uniqueStringMarker() -> String { "isolation-probe-\(UUID().uuidString)" }
 
     /// A volume no person or other process sets: a random value with full double precision.
     private func uniqueVolumeMarker() -> Double { Double.random(in: 0.2..<0.8) }
@@ -63,7 +63,7 @@ final class RealUserDefaultsIsolationTests: XCTestCase {
 
     @MainActor
     func testAuthClientIDWritesDoNotReachTheRealDomain() async {
-        let marker = uniqueClientIDMarker()
+        let marker = uniqueStringMarker()
         let settings = SpotifyAuthSettings(defaults: makeEphemeralDefaults())
 
         let leaked = await keysLeaked(into: .standard, markers: ["spotify.clientID": marker]) {
@@ -102,7 +102,7 @@ final class RealUserDefaultsIsolationTests: XCTestCase {
 
     @MainActor
     func testHostedAppStorageWritesDoNotReachTheRealDomain() async {
-        let marker = uniqueClientIDMarker()
+        let marker = uniqueStringMarker()
 
         let leaked = await keysLeaked(into: .standard, markers: [AppStorageProbe.key: marker]) {
             ViewTestHost.host(AppStorageProbe(marker: marker))
@@ -152,7 +152,7 @@ final class RealUserDefaultsIsolationTests: XCTestCase {
             realDomain.double(forKey: "spotiglass.playbackVolume"), 0.9,
             "A leak must not leave the test's value in the real settings.")
 
-        let clientMarker = uniqueClientIDMarker()
+        let clientMarker = uniqueStringMarker()
         let leakedClientID = await keysLeaked(into: realDomain, markers: ["spotify.clientID": clientMarker]) {
             realDomain.set(clientMarker, forKey: "spotify.clientID")
         }
@@ -221,7 +221,8 @@ final class RealUserDefaultsIsolationTests: XCTestCase {
     /// No test may reach `UserDefaults.standard`. Use `makeEphemeralDefaults()`.
     func testNoTestSourceTouchesStandardUserDefaults() throws {
         let allowed: Set<String> = [
-            // This file reads the real domain deliberately, to prove it stays put.
+            // This file reads the real domain deliberately, to prove it stays put, and only writes it
+            // to put back a key a leak overwrote.
             "RealUserDefaultsIsolationTests.swift"
         ]
         var offenders: [String] = []
