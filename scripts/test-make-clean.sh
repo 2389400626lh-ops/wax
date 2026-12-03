@@ -57,14 +57,27 @@ run_make() {
   env -i PATH="$PATH" HOME="$HOME" \
     FAKE_SECURITY_LOG="$FAKE_SECURITY_LOG" FAKE_SECURITY_ITEMS="$FAKE_SECURITY_ITEMS" \
     FAKE_SECURITY_FAIL="${FAKE_SECURITY_FAIL:-}" \
-    make -s -C "$repo" "$1" DERIVED_DATA="$work/DerivedData" \
+    make -s -C "$repo" "$@" DERIVED_DATA="$work/DerivedData" \
     SPEED_DERIVED_DATA="$work/DerivedData-speed" \
-    PERIPHERY_DERIVED_DATA="$work/DerivedData-periphery" >/dev/null
+    PERIPHERY_DERIVED_DATA="$work/DerivedData-periphery"
 }
+
+# Every path `make clean` would delete must be inside this test's temp folder. Listing the
+# build folders by hand missed SPEED_DERIVED_DATA once, and each `make test` then deleted the
+# real build/DerivedData-speed, under a running `make test-speed` too (#901). A build folder
+# added to `clean` later without an override here fails this check instead.
+for target in $(run_make -n clean | grep -o '"[^"]*"' | tr -d '"'); do
+  if [[ "$target" != "$work"/* ]]; then
+    echo "FAIL: make clean in this test would delete $target, outside its temp folder" >&2
+    fail=1
+  fi
+done
+# Stop before running it: the real build output must survive a broken test too.
+if ((fail)); then exit 1; fi
 
 # make clean: build output gone, login untouched.
 reset
-run_make clean
+run_make clean >/dev/null
 for folder in DerivedData DerivedData-speed DerivedData-periphery; do
   if [[ -e "$work/$folder" ]]; then
     echo "FAIL: make clean left $folder behind" >&2
@@ -83,7 +96,7 @@ fi
 
 # make sign-out: every stored login item gone, build output untouched.
 reset
-run_make sign-out
+run_make sign-out >/dev/null
 if [[ "$(cat "$FAKE_SECURITY_ITEMS")" != 0 ]]; then
   echo "FAIL: make sign-out left $(cat "$FAKE_SECURITY_ITEMS") login item(s) in the Keychain" >&2
   fail=1
@@ -103,7 +116,7 @@ fi
 # the login still stored (the auth-reset recipe chains it with &&).
 reset
 export FAKE_SECURITY_FAIL=36
-if run_make sign-out 2>/dev/null; then
+if run_make sign-out >/dev/null 2>&1; then
   echo "FAIL: make sign-out succeeded although the Keychain refused to delete the login" >&2
   fail=1
 fi
