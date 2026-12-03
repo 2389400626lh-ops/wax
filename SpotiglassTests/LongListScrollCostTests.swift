@@ -637,7 +637,7 @@ final class LongListScrollCostTests: XCTestCase {
         await AppKitTestSupport.settle()
 
         // The first page this window shows also pays for drawing its kind of page for the first
-        // time in the test run, one-time setup that put the timed open at 47 to 48 ms of its
+        // time in the test run, one-time setup that put the timed open at 46.8 to 48.1 ms of its
         // 50 ms and failed it on a busy Mac (#901). The app pays that once per launch, not per
         // artist, so the window shows the same page once and closes it before the timed open.
         page.detail = detail(saved: savedCount - 50)

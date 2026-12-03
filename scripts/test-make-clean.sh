@@ -7,14 +7,17 @@
 # exactly what each target would have done to the Keychain without touching it.
 # Every build folder `make clean` removes (DERIVED_DATA, SPEED_DERIVED_DATA,
 # PERIPHERY_DERIVED_DATA) points at a temp folder, so the real build output is
-# left alone: `make test` runs this, and the dead-code scan's build must survive it.
+# left alone: `make test` runs this, and the speed and dead-code scan builds must
+# survive it. A fake `rm`, also first on PATH, refuses and reports any delete
+# outside that temp folder, so a build folder added to `clean` without an
+# override here fails the test instead of deleting the real one (#901).
 #
 # Needs only bash and make, so it runs on Linux too.
 set -euo pipefail
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
+trap '/bin/rm -rf "$work"' EXIT
 
 mkdir -p "$work/bin"
 cat >"$work/bin/security" <<'FAKE'
@@ -35,8 +38,33 @@ exit 1
 FAKE
 chmod +x "$work/bin/security"
 
+cat >"$work/bin/rm" <<'FAKE'
+#!/usr/bin/env bash
+# Deletes only inside FAKE_RM_ROOT; anything else is logged and left alone.
+allowed=()
+refused=0
+for arg in "$@"; do
+  case "$arg" in
+    -*) allowed+=("$arg"); continue ;;
+  esac
+  path="$arg"
+  [[ "$path" == /* ]] || path="$PWD/$path"
+  if [[ "$path" == "$FAKE_RM_ROOT"/* ]]; then
+    allowed+=("$arg")
+  else
+    echo "$arg" >>"$FAKE_RM_REFUSED"
+    refused=1
+  fi
+done
+/bin/rm "${allowed[@]}"
+exit "$refused"
+FAKE
+chmod +x "$work/bin/rm"
+
 export FAKE_SECURITY_LOG="$work/security.log"
 export FAKE_SECURITY_ITEMS="$work/items"
+export FAKE_RM_ROOT="$work"
+export FAKE_RM_REFUSED="$work/rm-refused"
 export PATH="$work/bin:$PATH"
 
 fail=0
@@ -57,27 +85,19 @@ run_make() {
   env -i PATH="$PATH" HOME="$HOME" \
     FAKE_SECURITY_LOG="$FAKE_SECURITY_LOG" FAKE_SECURITY_ITEMS="$FAKE_SECURITY_ITEMS" \
     FAKE_SECURITY_FAIL="${FAKE_SECURITY_FAIL:-}" \
+    FAKE_RM_ROOT="$FAKE_RM_ROOT" FAKE_RM_REFUSED="$FAKE_RM_REFUSED" \
     make -s -C "$repo" "$@" DERIVED_DATA="$work/DerivedData" \
     SPEED_DERIVED_DATA="$work/DerivedData-speed" \
     PERIPHERY_DERIVED_DATA="$work/DerivedData-periphery"
 }
 
-# Every path `make clean` would delete must be inside this test's temp folder. Listing the
-# build folders by hand missed SPEED_DERIVED_DATA once, and each `make test` then deleted the
-# real build/DerivedData-speed, under a running `make test-speed` too (#901). A build folder
-# added to `clean` later without an override here fails this check instead.
-while IFS= read -r target; do
-  if [[ "$target" != "$work"/* ]]; then
-    echo "FAIL: make clean in this test would delete $target, outside its temp folder" >&2
-    fail=1
-  fi
-done < <(run_make -n clean | grep -o '"[^"]*"' | tr -d '"')
-# Stop before running it: the real build output must survive a broken test too.
-if ((fail)); then exit 1; fi
-
 # make clean: build output gone, login untouched.
 reset
-run_make clean >/dev/null
+if ! run_make clean >/dev/null 2>&1 || [[ -s "$FAKE_RM_REFUSED" ]]; then
+  echo "FAIL: make clean in this test would delete outside its temp folder (or failed):" >&2
+  cat "$FAKE_RM_REFUSED" >&2 2>/dev/null || true
+  fail=1
+fi
 for folder in DerivedData DerivedData-speed DerivedData-periphery; do
   if [[ -e "$work/$folder" ]]; then
     echo "FAIL: make clean left $folder behind" >&2
