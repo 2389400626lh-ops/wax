@@ -171,7 +171,7 @@ struct TrackListView<Row: View>: View {
         }
         // The table's own menu, not each row's: a row's menu was built on every mouse-down to
         // find out whether the row wanted the click (#689).
-        .modifier(TrackListRowActionsModifier(tracks: tracks, actions: rowActions))
+        .modifier(TrackListRowActionsModifier(tracks: tracks, selection: liveSelection, actions: rowActions))
         .onKeyPress(.return) {
             guard let playSelection, !selection.isEmpty else { return .ignored }
             playSelection(selection)
@@ -460,6 +460,17 @@ struct TrackListRowActions {
     /// it opens, and an answer that arrives after that doesn't reach the open menu (#689).
     var prepareMenus: (@MainActor ([TrackRowViewModel]) -> Void)? = nil
 
+    /// The rows a right-click menu acts on, in list order. SwiftUI hands the menu only the
+    /// selected rows the table has on screen, so a selection that reaches past the screen came to
+    /// the menu cut down to them, and "Add to playlist" added 14 of 150 songs (#902). When the
+    /// row clicked is part of the selection, the menu acts on the whole selection.
+    static func menuTargets(
+        handed ids: Set<String>, selection: Set<String>, tracks: [TrackRowViewModel]
+    ) -> [TrackRowViewModel] {
+        let acted = !ids.isEmpty && ids.isSubset(of: selection) ? selection : ids
+        return tracks.filter { acted.contains($0.id) }
+    }
+
     func activate(_ track: TrackRowViewModel) {
         TrackListRow.perform(invocation(track), playURI: playURI, togglePlayPause: togglePlayPause)
     }
@@ -468,6 +479,8 @@ struct TrackListRowActions {
 /// Puts ``TrackListRowActions`` on the table.
 private struct TrackListRowActionsModifier: ViewModifier {
     let tracks: [TrackRowViewModel]
+    /// The page's selection, read when a menu opens.
+    let selection: () -> Binding<Set<String>>
     let actions: TrackListRowActions?
 
     func body(content: Content) -> some View {
@@ -482,7 +495,8 @@ private struct TrackListRowActionsModifier: ViewModifier {
 
     @ViewBuilder
     private func menu(for ids: Set<String>, actions: TrackListRowActions) -> some View {
-        let targets = tracks.filter { ids.contains($0.id) }
+        let targets = TrackListRowActions.menuTargets(
+            handed: ids, selection: selection().wrappedValue, tracks: tracks)
         if let first = targets.first {
             TrackRowMenuContent(
                 invocation: actions.invocation(first),

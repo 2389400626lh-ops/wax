@@ -592,6 +592,43 @@ final class ListDetailViewsTests: XCTestCase {
         }
     }
 
+    /// A menu on a selection that names more artists than a submenu can usefully list leaves
+    /// "Open artist" out, so a right-click on a long playlist's whole selection stays fast (#902).
+    func testOpenArtistIsLeftOutWhenTheSelectionNamesTooManyArtists() throws {
+        let browserViewModel = PlaylistBrowserViewModel(
+            api: MockBrowsingAPI(playlistResults: [], trackResults: [:]),
+            cache: MockBrowsingCache()
+        )
+        let store = pinnedStore()
+        func menu(artists: Int) -> AnyView {
+            let rows = (0..<artists).map { index in
+                TrackRowViewModel(
+                    topTrack: MusicTrack(
+                        id: "t\(index)", name: "Track \(index)", artists: ["Artist \(index)"],
+                        artistRefs: [MusicArtistRef(id: "ar\(index)", name: "Artist \(index)")],
+                        albumArtworkURL: nil, durationMilliseconds: 180_000, isExplicit: false, isPlayable: true,
+                        linkedFromID: nil, uri: "spotify:track:t\(index)"
+                    ),
+                    listPosition: index + 1
+                )
+            }
+            return AnyView(
+                TrackOpsMenuItems(targets: rows, browserViewModel: browserViewModel, openArtist: { _ in })
+                    .pinnedItemsStore(store))
+        }
+        let most = TrackOpsMenuItems.mostArtistsToOpen
+        let fits = menu(artists: most)
+        ViewTestHost.host(fits)
+        XCTAssertNoThrow(
+            try fits.inspect().find(text: SpotiglassL10n.string("browser.track.openArtist")),
+            "a selection of \(most) artists lists them")
+        let tooMany = menu(artists: most + 1)
+        ViewTestHost.host(tooMany)
+        XCTAssertThrowsError(
+            try tooMany.inspect().find(text: SpotiglassL10n.string("browser.track.openArtist")),
+            "a selection of \(most + 1) artists still lists them")
+    }
+
     // MARK: - Native track list
 
     func testTrackListViewMountsRows() throws {

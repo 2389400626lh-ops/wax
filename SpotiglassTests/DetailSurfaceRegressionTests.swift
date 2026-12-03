@@ -704,6 +704,122 @@ final class DetailSurfaceRegressionTests: XCTestCase {
             "a shift-click on a row after a click on an artist didn't select from the last clicked song")
     }
 
+    /// A right-click on a selection that reaches past the screen acts on every selected song, not
+    /// only on the selected rows the table has on screen (#902). SwiftUI hands the menu just the
+    /// rows it realized: selecting all 150 songs of a playlist and adding them to another one added
+    /// the 14 on screen and said it had added them.
+    func testTheSongMenuOfASelectionPastTheScreenActsOnEverySelectedSong() async throws {
+        let tracks = TrackRowViewModel.numberedTopTracks(
+            (0..<150).map {
+                PlaylistBrowsingTestFixtures.fallbackTrack(id: "t\($0)", name: "Track \($0)", artistId: "a")
+            })
+        final class Record { var selection: Set<String> = [] }
+        let record = Record()
+        let view = TrackListSelectionHarness(record: { record.selection = $0 }) { selection in
+            TrackListView(
+                tracks: tracks,
+                selection: selection,
+                rowBuilder: { row in
+                    TrackListRow(
+                        trackNumber: row.listPosition, track: row, playURI: { _ in }, togglePlayPause: {},
+                        isCurrent: false, isPlaying: false, openArtist: { _ in },
+                        drawsRowHighlights: false, isKeyboardFocusable: false, handlesClicks: false
+                    )
+                },
+                rowActions: TrackListRowActions(
+                    invocation: { .play(uri: $0.id) },
+                    playURI: { _ in },
+                    togglePlayPause: {},
+                    menuItems: { targets in AnyView(Button("Rows \(targets.map(\.id).joined(separator: ","))") {}) }
+                ),
+                rowContentKey: AnyHashable("list")
+            )
+        }
+        .pinnedItemsStore(pinnedStore())
+        let controller = ViewTestHost.host(view, size: CGSize(width: 700, height: 300), takesClicks: true)
+        let window = try XCTUnwrap(controller.view.window)
+        window.setContentSize(NSSize(width: 700, height: 300))
+        window.orderFrontRegardless()
+        var found: NSTableView?
+        XCTAssertTrue(
+            AppKitTestSupport.pumpRunLoop(until: {
+                found = Self.firstTableView(in: controller.view)
+                return found.map { $0.numberOfRows == tracks.count && $0.visibleRect.height > 0 } ?? false
+            }), "the table never showed the songs")
+        let table = try XCTUnwrap(found)
+        await AppKitTestSupport.settle()
+        XCTAssertLessThan(
+            table.rows(in: table.visibleRect).length, tracks.count / 2, "most songs are on screen, nothing to test")
+
+        // Select every song with ⌘A, as someone does: it sets the selection itself rather than
+        // through the table, which would build all 150 rows, so the table marks only the rows it has
+        // built, and those were all SwiftUI handed the menu.
+        table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+        XCTAssertTrue(
+            AppKitTestSupport.pumpRunLoop(until: { record.selection == ["t0"] && window.firstResponder === table }),
+            "the first song never got selected")
+        let commandA = try XCTUnwrap(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: .command,
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, characters: "a", charactersIgnoringModifiers: "a",
+                isARepeat: false, keyCode: 0
+            ))
+        NSApp.postEvent(commandA, atStart: false)
+        while let next = NSApp.nextEvent(matching: .any, until: Date(), inMode: .default, dequeue: true) {
+            NSApp.sendEvent(next)
+        }
+        XCTAssertTrue(
+            AppKitTestSupport.pumpRunLoop(until: { record.selection.count == tracks.count }),
+            "⌘A didn't select every song: \(record.selection.count)")
+        await AppKitTestSupport.settle()
+        XCTAssertLessThan(table.selectedRowIndexes.count, tracks.count, "the table marked every row, nothing to test")
+
+        let everySong = "Rows " + tracks.map(\.id).joined(separator: ",")
+        for index in [0, table.rows(in: table.visibleRect).location + 1] {
+            let rect = table.rect(ofRow: index)
+            let point = table.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
+            let event = try XCTUnwrap(
+                NSEvent.mouseEvent(
+                    with: .rightMouseDown, location: point, modifierFlags: [], timestamp: 0,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+                ))
+            var titles: [String] = []
+            var hit = window.contentView?.hitTest(point)
+            while let current = hit {
+                if let menu = current.menu(for: event) {
+                    menu.delegate?.menuNeedsUpdate?(menu)
+                    titles = menu.items.map(\.title)
+                    break
+                }
+                hit = current.superview
+            }
+            let rows = titles.first { $0.hasPrefix("Rows ") } ?? "no menu"
+            XCTAssertEqual(
+                rows, everySong,
+                "the menu on row \(index) acts on \(rows.split(separator: ",").count) of \(tracks.count) selected songs"
+            )
+        }
+    }
+
+    /// Which rows a menu acts on, from the ids SwiftUI hands it (#902).
+    func testMenuTargetsWidenToTheWholeSelectionOnlyFromASelectedRow() {
+        let tracks = TrackRowViewModel.numberedTopTracks(
+            (0..<5).map {
+                PlaylistBrowsingTestFixtures.fallbackTrack(id: "t\($0)", name: "Track \($0)", artistId: "a")
+            })
+        let selection: Set<String> = ["t0", "t2", "t4"]
+        func ids(_ handed: Set<String>) -> [String] {
+            TrackListRowActions.menuTargets(handed: handed, selection: selection, tracks: tracks).map(\.id)
+        }
+        // The selected rows on screen stand for the whole selection, in list order.
+        XCTAssertEqual(ids(["t2"]), ["t0", "t2", "t4"])
+        XCTAssertEqual(ids(["t2", "t4"]), ["t0", "t2", "t4"])
+        // A row outside the selection is a menu for that row alone.
+        XCTAssertEqual(ids(["t1"]), ["t1"])
+        XCTAssertEqual(ids([]), [])
+    }
+
     /// VoiceOver opens a song's menu with VO-Shift-M, which is the row's show-menu action. A song
     /// row in a playlist, on an artist page and in Home's top tracks offers it, the way its
     /// right-click menu is there for the mouse (#729).
