@@ -66,12 +66,12 @@ run_make() {
 # build folders by hand missed SPEED_DERIVED_DATA once, and each `make test` then deleted the
 # real build/DerivedData-speed, under a running `make test-speed` too (#901). A build folder
 # added to `clean` later without an override here fails this check instead.
-for target in $(run_make -n clean | grep -o '"[^"]*"' | tr -d '"'); do
+while IFS= read -r target; do
   if [[ "$target" != "$work"/* ]]; then
     echo "FAIL: make clean in this test would delete $target, outside its temp folder" >&2
     fail=1
   fi
-done
+done < <(run_make -n clean | grep -o '"[^"]*"' | tr -d '"')
 # Stop before running it: the real build output must survive a broken test too.
 if ((fail)); then exit 1; fi
 
