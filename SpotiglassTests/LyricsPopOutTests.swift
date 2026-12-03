@@ -1031,6 +1031,53 @@ final class LyricsPopOutTests: XCTestCase {
         XCTAssertEqual(lyrics.phase, .idle)
     }
 
+    /// #724: a song's lyrics failed offline and the window moved on to an episode. The song kept
+    /// waiting for the connection, so its wait ending or the network coming back fetched it again
+    /// in the background, for lyrics no longer on screen. Now it stops waiting with its song gone.
+    func testASongThatFailedOfflineIsNotFetchedAgainOnceTheWindowShowsNoSong() throws {
+        let (_, keymap) = makeManager()
+        let (playback, _, _, _) = playingWithLyrics()
+        let waitGate = WaitGate()
+        var fetches = 0
+        let lyrics = ImmersiveLyricsViewModel(
+            fetchLyrics: { _ in
+                fetches += 1
+                throw URLError(.notConnectedToInternet)
+            },
+            // Ends only when the test opens the gate, whatever the window did meanwhile.
+            connectionWait: { _ in await waitGate.wait() }
+        )
+        defer { ViewTestHost.tearDownAll() }
+        _ = try hostPopOut(
+            LyricsPopOutView(player: playback, keymapStore: keymap, makeLyricsModel: { lyrics }),
+            size: LyricsPopOutWindow.defaultSize
+        )
+        let waiting = AppKitTestSupport.pumpRunLoop(until: { waitGate.isWaiting })
+        XCTAssertTrue(waiting, "the song never waited for the connection")
+        XCTAssertEqual(fetches, 1)
+
+        // An episode plays: the window has no song to show lyrics for.
+        playback.setConnectionState(
+            .playing(
+                PlaybackNowPlaying(
+                    name: "The Daily", artists: ["NYT"], albumName: nil, albumID: nil, albumArtURL: nil,
+                    durationMilliseconds: 1_800_000, positionMilliseconds: 60_000, uri: "spotify:episode:1"
+                )))
+        AppKitTestSupport.settle()
+
+        // The wait ends, then the network comes back.
+        waitGate.open()
+        AppKitTestSupport.settle()
+        var networkBackHandled = false
+        Task { @MainActor in
+            await lyrics.networkCameBack()
+            networkBackHandled = true
+        }
+        XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { networkBackHandled }))
+        AppKitTestSupport.settle()
+        XCTAssertEqual(fetches, 1, "the song no longer on screen was fetched again")
+    }
+
     /// With Apple Music on screen and Spotify's song the one you hear, the window follows Spotify's
     /// song: it looks up lyrics for what you hear, like the player bar's controls act on it.
     func testWithTheOtherServicePlayingTheWindowFollowsWhatYouHear() throws {
@@ -1214,5 +1261,24 @@ private final class LockedCounter: @unchecked Sendable {
             count += 1
             return count
         }
+    }
+}
+
+/// A connection wait that ends when the test says so, not after a time (#724).
+@MainActor
+private final class WaitGate {
+    private var continuation: CheckedContinuation<Void, Never>?
+    private var isOpen = false
+    var isWaiting: Bool { continuation != nil }
+
+    func wait() async {
+        guard !isOpen else { return }
+        await withCheckedContinuation { continuation = $0 }
+    }
+
+    func open() {
+        isOpen = true
+        continuation?.resume()
+        continuation = nil
     }
 }

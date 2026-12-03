@@ -264,9 +264,17 @@ private struct LyricsPopOutPlayerView: View {
             }
         }
         .task(id: lyricTrack?.uri) {
-            guard let lyricTrack else { return }
+            guard let lyricTrack else {
+                // No song to show lyrics for (an episode, a local file, nothing playing): the song
+                // that failed offline no longer waits for the connection, or it would load in the
+                // background each time its wait ends (#724).
+                lyricsModel.stopWaitingForConnection()
+                return
+            }
             await lyricsModel.load(track: lyricTrack)
         }
+        // Window closed: the same, as the main window's lyrics do when they close.
+        .onDisappear { lyricsModel.stopWaitingForConnection() }
     }
 
     private var loadedLyrics: FetchedLyrics? {
