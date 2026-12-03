@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.152] - 2026-12-03
+
+### Fixed
+
+- On a big selection, the song menu only counted and acted on the songs drawn on screen. Adding 150 selected songs to a playlist could quietly add only 14, with no warning, and the same went for move, remove, add to queue, pin and Liked Songs. The menu counts and acts on every selected song, and Play now plays the first selected song in the list. ([#902](https://github.com/isaaclins/wax/issues/902), [#904](https://github.com/isaaclins/wax/pull/904))
+
 ## [0.8.151] - 2026-12-03
 
 ### Fixed
