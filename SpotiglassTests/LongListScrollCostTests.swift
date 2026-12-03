@@ -646,6 +646,10 @@ final class LongListScrollCostTests: XCTestCase {
             "the artist page never showed")
         await AppKitTestSupport.settle()
         page.detail = nil
+        // Else the timed open would only update a page already on screen.
+        XCTAssertTrue(
+            AppKitTestSupport.pumpRunLoop(until: { AppKitTestSupport.tables(in: window.contentView).isEmpty }),
+            "the artist page didn't close before the timed open")
         await AppKitTestSupport.settle()
 
         // Opening the page, with 250 saved songs shown.
